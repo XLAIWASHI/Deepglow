@@ -1033,6 +1033,7 @@ export class Validator {
   }
 
   private checkAssetEntries(files: Map<AssetsFileName, ParsedFile>): void {
+    const seenAssetIds = new Map<string, string>();
     for (const [name, file] of files) {
       this.checkIds(file);
       this.checkProvenance(file);
@@ -1061,9 +1062,16 @@ export class Validator {
         }
         const id = strOf(entry['id']);
         if (id) {
-          if (this.assetIds.has(id)) {
-            this.report.error(file.label, `${path}.id`, `素材 ID 跨文件重复：${id}`);
+          // 同文件内的重复由 checkIds 负责；这里只管跨文件撞号。
+          const owner = seenAssetIds.get(id);
+          if (owner !== undefined && owner !== file.label) {
+            this.report.error(
+              file.label,
+              `${path}.id`,
+              `素材 ID 跨文件重复：${id}（已见于 ${owner}）`,
+            );
           }
+          if (owner === undefined) seenAssetIds.set(id, file.label);
         }
         if (kind === 'audio') {
           this.checkAudioEntry(file.label, path, entry);

@@ -1,0 +1,67 @@
+import Phaser from 'phaser';
+import { createGameConfig } from './game/config';
+import { displayZoomFor } from './game/scaling';
+import { RunState } from './game/RunState';
+import { BootScene } from './scenes/BootScene';
+import { GameScene } from './scenes/GameScene';
+import { UIScene } from './scenes/UIScene';
+
+export interface Bootstrap {
+  game: Phaser.Game;
+  runState: RunState;
+}
+
+/**
+ * 切到后台时让 RAF 停摆，切回时由 RunState 吞掉这一大段离开时间：
+ * 否则浏览器节流后的首个 delta 会被当成连续仿真时间，出现"后台挨打"。
+ */
+function installVisibilityGuard(game: Phaser.Game, runState: RunState): void {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      runState.markHidden();
+      game.loop.sleep();
+      return;
+    }
+    runState.markVisible();
+    game.loop.wake();
+  });
+}
+
+/** 视口变化只改 zoom，不切 scale mode；去抖避免拖动窗口时每帧重排。 */
+function installZoomGuard(game: Phaser.Game): void {
+  let timer: number | undefined;
+  window.addEventListener('resize', () => {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      game.scale.setZoom(displayZoomFor(window.innerWidth, window.innerHeight).zoom);
+    }, 100);
+  });
+}
+
+/** 自动播放策略要求一次用户手势后才允许出声。 */
+function installAudioUnlock(game: Phaser.Game): void {
+  const unlock = () => {
+    game.sound.unlock();
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+  window.addEventListener('pointerdown', unlock, { once: true });
+  window.addEventListener('keydown', unlock, { once: true });
+}
+
+export function bootstrap(): Bootstrap {
+  const game = new Phaser.Game(
+    createGameConfig([BootScene, GameScene, UIScene]),
+  );
+  const runState = new RunState();
+  installVisibilityGuard(game, runState);
+  installZoomGuard(game);
+  installAudioUnlock(game);
+  if (import.meta.env.DEV) {
+    Object.assign(window, { __GAME__: game, __RUN_STATE__: runState });
+  }
+  return { game, runState };
+}
+
+bootstrap();

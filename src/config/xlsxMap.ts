@@ -444,6 +444,8 @@ export function mapItemRow(input: ItemRowInput): MappedItemRow {
     issues.push({ level: 'error', id: input.id, message: certaintyParsed.error });
   }
   notes.push(input.certaintyText);
+  // 第 7 列既逐字留在专用字段，也进 notes：notes 是给人核对设计原文的地方。
+  notes.push(input.statePayloadText);
   for (const prose of [input.physicalNoteText, input.payloadHintText, input.semanticsText]) {
     if (prose !== undefined && prose.trim().length > 0) notes.push(prose);
   }
@@ -665,7 +667,7 @@ export interface WeaponAttackSuggestion {
   base_damage: number;
   impulse: number;
   interval_ms: number;
-  /** 设计原文，逐字保留：数值是人读出来的建议，不允许程序解析散文。 */
+  /** 元素与能力#列7 使用释放载荷_建议 原文；数值不允许程序解析散文。 */
   source_quote: string;
 }
 
@@ -687,7 +689,7 @@ export const WEAPON_ATTACK_SUGGESTIONS: Readonly<Record<string, WeaponAttackSugg
     base_damage: 10,
     impulse: 60,
     interval_ms: 350,
-    source_quote: '近战基础伤害10、冲量60建议',
+    source_quote: 'base_damage=10;impulse=60',
   },
 };
 
@@ -708,7 +710,7 @@ export interface MappedWeaponRow {
  * "武器装备本体不参与场景物理"是数值说明列原话。
  */
 export function mapWeaponRow(input: WeaponRowInput): MappedWeaponRow {
-  const notes: string[] = [input.certaintyText];
+  const notes: string[] = [input.certaintyText, input.statePayloadText];
   for (const prose of [input.physicalNoteText, input.payloadHintText, input.semanticsText]) {
     if (prose !== undefined && prose.trim().length > 0) notes.push(prose);
   }
@@ -851,48 +853,120 @@ export function runtimeRuleId(designId: string, ruleName: string): string {
   return `r${match[1]}_${ruleName.trim()}`;
 }
 
+export interface MappedFieldProvenance {
+  readonly path: string;
+  readonly source: string;
+  readonly note?: string;
+}
+
+/** source 只允许单个精确 token；解释文字一律放 note，避免测试正则被自由文本击穿。 */
+export const MAPPED_FIELD_SOURCE_PATTERN =
+  /^(字段映射#r\d+|(?:道具总表|物理属性|元素与能力)#列\d+|待确认项#P\d{2}|属性字典#[a-z0-9_]+|设计文档§(?:设计大纲|交互系统设计|ASSET_CONFIG_SCHEMA|实施计划审查意见))$/;
+
 /**
- * 本模块映射结果的合法输出字段全集，来自 xlsx 字段映射 表；
- * 单测用它挡住任何未经设计表授权的新字段。
+ * 本模块映射结果的合法输出字段全集；单测用它挡住任何未经设计表授权的新字段。
+ * 每条都登记唯一出处，static_resistance / oil_amount / surface_heat 没有逐行数据列，
+ * 来源是属性字典默认值，不冒充 字段映射 的列。
  */
-export const MAPPED_FIELD_WHITELIST = [
-  'id',
-  'name',
-  'category',
-  'asset_id',
-  'icon_asset_id',
-  'use.mode',
-  'use.aim',
-  'use.speed',
-  'use.range_px',
-  'inventory.mode',
-  'tags',
-  'capabilities.pushable',
-  'capabilities.springable',
-  'capabilities.launchable',
-  'capabilities.grappleable',
-  'capabilities.heat_carrier',
-  'capabilities.rotatable',
-  'physical.mass',
-  'physical.friction',
-  'physical.restitution',
-  'physical.push_resistance',
-  'physical.static_resistance',
-  'physical.magnetic_response',
-  'physical.anchored',
-  'physical.impact_threshold',
-  'elemental.heat_capacity',
-  'elemental.flammability',
-  'elemental.heat_retention',
-  'elemental.wind_exposure',
-  'initial_state.temperature',
-  'initial_state.wetness',
-  'initial_state.oil_amount',
-  'initial_state.surface_heat',
-  'collision',
-  'related_rules',
-  'certainty',
-  'tbd_refs',
-  'notes',
-  'design_state_payload',
-] as const;
+export const MAPPED_FIELD_WHITELIST: readonly MappedFieldProvenance[] = [
+  { path: 'id', source: '道具总表#列0' },
+  { path: 'name', source: '道具总表#列1' },
+  { path: 'category', source: '道具总表#列2', note: '中文类别按 CATEGORY_BY_ZH 归一' },
+  {
+    path: 'asset_id',
+    source: '设计文档§ASSET_CONFIG_SCHEMA',
+    note: '具体文件/尺寸见素材清单 §2–§7；asset_id 不是文件名',
+  },
+  {
+    path: 'icon_asset_id',
+    source: '设计文档§ASSET_CONFIG_SCHEMA',
+    note: '图标 32×32；投射器为 base+barrel 合成单图',
+  },
+  { path: 'use.mode', source: '道具总表#列3', note: '关键词归类 throw/place/attract/tether/consume' },
+  {
+    path: 'use.aim',
+    source: '设计文档§ASSET_CONFIG_SCHEMA',
+    note: '仅投掷类取 aim="mouse"；xlsx 无独立列',
+  },
+  { path: 'use.speed', source: '字段映射#r8', note: '物理属性 速度_px每秒' },
+  { path: 'use.range_px', source: '字段映射#r8', note: '物理属性 射程_px' },
+  { path: 'inventory.mode', source: '道具总表#列8', note: '消耗及回收文本归类' },
+  { path: 'tags', source: '字段映射#r16', note: '列5 来源标签 + 列13 tag 类 token，去重排序' },
+  { path: 'capabilities.pushable', source: '道具总表#列13', note: '仅列13 token' },
+  {
+    path: 'capabilities.springable',
+    source: '字段映射#r7',
+    note: '物理属性 可弹起 优先；冲突默认 error，KNOWN_CONFLICTS 例外',
+  },
+  {
+    path: 'capabilities.launchable',
+    source: '字段映射#r7',
+    note: '物理属性 可发射 优先；冲突默认 error，KNOWN_CONFLICTS 例外',
+  },
+  { path: 'capabilities.grappleable', source: '道具总表#列13', note: '仅列13 token' },
+  { path: 'capabilities.heat_carrier', source: '字段映射#r13', note: '元素与能力 可携热' },
+  { path: 'capabilities.rotatable', source: '道具总表#列13', note: '仅列13 token' },
+  { path: 'physical.mass', source: '字段映射#r1' },
+  { path: 'physical.friction', source: '字段映射#r2' },
+  { path: 'physical.restitution', source: '字段映射#r3' },
+  { path: 'physical.push_resistance', source: '字段映射#r4', note: '物理属性 起动冲量门槛' },
+  {
+    path: 'physical.static_resistance',
+    source: '属性字典#static_resistance',
+    note: 'xlsx 无逐行数据列；统一默认 0；r4 仅提及其用途',
+  },
+  { path: 'physical.magnetic_response', source: '字段映射#r6' },
+  { path: 'physical.anchored', source: '字段映射#r5' },
+  { path: 'physical.impact_threshold', source: '字段映射#r9' },
+  { path: 'elemental.heat_capacity', source: '字段映射#r11' },
+  { path: 'elemental.flammability', source: '字段映射#r11' },
+  { path: 'elemental.heat_retention', source: '字段映射#r12' },
+  { path: 'elemental.wind_exposure', source: '字段映射#r12' },
+  { path: 'initial_state.temperature', source: '字段映射#r10' },
+  { path: 'initial_state.wetness', source: '字段映射#r10' },
+  { path: 'initial_state.oil_amount', source: '属性字典#oil_amount', note: '无逐行数据列，统一 0' },
+  { path: 'initial_state.surface_heat', source: '属性字典#surface_heat', note: '无逐行数据列，统一 0' },
+  {
+    path: 'collision',
+    source: '设计文档§ASSET_CONFIG_SCHEMA',
+    note: '尺寸下界见素材清单 §2–§7',
+  },
+  { path: 'related_rules', source: '道具总表#列12' },
+  { path: 'certainty', source: '道具总表#列11', note: '关键词顺序 待确认/待定/未定 → 建议 → confirmed；原文进 notes' },
+  {
+    path: 'tbd_refs',
+    source: '设计文档§实施计划审查意见',
+    note: '第 7 条：P01–P20 + D 命名空间',
+  },
+  {
+    path: 'notes',
+    source: '道具总表#列11',
+    note: '聚合列11 原文 + 列6 + 列5/13 中文片段 + 物理属性列14 + 元素与能力列7/8；只存档不解析',
+  },
+  { path: 'design_state_payload', source: '道具总表#列6', note: '逐字保留；禁止拆成 state_id' },
+  {
+    path: 'attack.mode',
+    source: '道具总表#列3',
+    note: '手枪“远程射击”→projectile；刀“近距离攻击”→melee',
+  },
+  {
+    path: 'attack.base_damage',
+    source: '元素与能力#列7',
+    note: '使用释放载荷_建议：pistol 8、knife 10；数值为建议，禁止 eval',
+  },
+  { path: 'attack.impulse', source: '元素与能力#列7', note: '同格：pistol 30、knife 60' },
+  { path: 'attack.interval_ms', source: '待确认项#P08', note: '设计未给射速；400/350 为工程占位' },
+  { path: 'attack.range_px', source: '字段映射#r8', note: '物理属性 射程_px' },
+  {
+    path: 'attack.projectile_speed',
+    source: '字段映射#r8',
+    note: '物理属性 速度_px每秒；pistol 为子弹速度',
+  },
+  {
+    path: 'attack.source_quote',
+    source: '元素与能力#列7',
+    note: '两武器统一引用该格原文；knife 归一为 base_damage=10;impulse=60',
+  },
+];
+
+export const MAPPED_FIELD_PATHS = MAPPED_FIELD_WHITELIST.map((field) => field.path);
