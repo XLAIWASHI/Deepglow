@@ -1,37 +1,49 @@
-# Qoder 准备去做（计划记录 · v5.6）
+# Qoder 准备去做（计划记录 · v5.8）
 
 > 本文件是计划的唯一书面记录，放在 `docs/` 目录；**以后每次更新计划，都整体覆盖本文件**（用户 2026-11-20 指示，目录调整后改放 `docs/`）。根目录旧 `qoder准备去做.md` 不再写入。
 > 内部计划文件：`C:\Users\XLAIWASHI\.qoder-cn\plans\snowy-lagoon-owl.md`（只是执行摘要；**计划口径以本文件为准**，两者冲突时按本文件执行）。
 > 硬约束：不改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`../参考图/参考图规则.md`；所有偏差只写 `实现差异清单.md`。图片不是我的工作。`docs/物品清单.xlsx` 是唯一设计源；不生成/不重导出 `交互规则表.xlsx`。
 
-> **v5.6（2026-11-20）变更摘要**：
-> 1. 检查点 0 已通过并提交 `5902965`（严格类型、整数缩放、47 条 provenance、docs 迁移；116 条测试）。
-> 2. 六项待定项已由用户定案，见 §八「已定案」；`repulsion_ball.springable=true`、`capabilities.grapple_anchor`、无 preview、objects 挂 D09、武器占位、验收追踪入库全部落地。
-> 3. 数据层第 1 步已执行：`export-xlsx-dump.py` → dump → `buildFromDesign` / `xlsx-to-data` / `run-pipeline` → 25 JSON + 验收追踪 + 规则快照。
-> 4. 实测：`validate:data` **0 error / 100 warning**（warning 数按磁盘实况动态计算）；`--strict-assets` **100 error**（无 PNG，预期）；`tsc --noEmit` 零错误；单测 **135 条全绿**（`dataContract` 19 条）。
-> 5. 数据层**尚未提交**，等待用户评审后决定。
+> **v5.8（2026-11-20）变更摘要**：
+> 1. step 2 明确为**占位素材管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`，不写成完整的「素材管线」。
+> 2. 「真实素材加载入口（manifest 或 HEAD 探测）」列为 **step 4 必做子项**；该入口完成前不跑换图测试，也不声称换图生效。
+> 3. D14 收紧：仅 `?debug=1` 精确匹配才暴露内部实例，且为只读验收钩子、不提供修改接口；D13 已接受（真实 `player_run` 6×4，单行帧号仍为 0–23，换真图不影响动画）。
+> 4. `UIScene` 仍为桩，状态文字移到右上角（`x = LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压住玩家。
+>
+> **v5.7（2026-11-20）变更摘要**：
+> 1. 数据层已提交 `de4fcca`（41 个文件），提交范围经 `git status` 核对；`temp/`、`dist/`、受保护设计文档、PNG、`交互规则表.xlsx` 均未入库。
+> 2. step 2 素材管线 + Day-1 场景已实现，**待用户评审，未提交**：内存占位纹理、动画规划、TerrainGrid、SpriteFactory、Boot/Game 场景接线；无移动/输入/战斗/道具。
+> 3. 本轮生成 **100 张占位纹理 + 12 条动画**；场景实例化 **2304 个地形 tile + 玩家 idle**；玩家脚点 `(40,40)`、origin `(0.5,1)`；相机 bounds `1024×576`。
+> 4. 实测：`tsc --noEmit` 零错误；单测 **154 条全绿**（新增 TerrainGrid 8 / animations 5 / texturePlan 6）；`npm run build` 成功；`npm run build:subpath` 成功。
+> 5. `validate:data` **0 error / 100 warning**；`--strict-assets` **100 error / exit 1**（无 PNG，预期）。
+> 6. dev 与 `/demo/` preview 实测通过：canvas 缓冲恒 `1024×576`、1×/2× 正常、无滚动条、右键菜单被阻止、切后台 delta 被钳、**零素材请求**、无失败/4xx 响应、无运行时错误。
+> 7. 新增 `?debug=1` 查询参数验收钩子（只读，精确匹配才暴露 `__GAME__/__RUN_STATE__`），登记 D14；正常访问不暴露内部实例。
 
 ---
 
 ## 一、现状（2026-11-20 实测）
 
-**已绿并已提交（检查点 0，`5902965`）**
-- 脚手架、版本钉定、`.gitignore`、子路径脚本、`git init`；基线提交 `0ee6a7f`。
-- `tsconfig` 严格项（不开 `exactOptionalPropertyTypes`）；`Scale.NONE + zoom + CENTER_BOTH` 整数缩放接线；`displayZoomFor()` 非法输入 clamp 为 1。
-- `MAPPED_FIELD_WHITELIST` 47 条 provenance（46 + `capabilities.grapple_anchor`），派生 `MAPPED_FIELD_PATHS`。
-- 检查点 0 三件套：`npx tsc --noEmit` 零错误；`npx vitest run` 116 条全绿；`npm run build` 成功；headless Edge + CDP 实测三档缩放与后台 delta 钳制。
-- 设计文档已整体移入 `docs/`。
+**已绿并已提交**
 
-**数据层已生成、待评审（未提交）**
-- 新增：`scripts/export-xlsx-dump.py`、`scripts/build/xlsx-to-data.ts`、`scripts/run-pipeline.ts`、`src/config/buildFromDesign.ts`、25 个 `src/data/**` JSON、`docs/验收追踪.md`、`tests/fixtures/rulesMatrix.generated.ts`、`tests/dataContract.test.ts`、`实现差异清单.md`。
-- 修改：`package.json`（`data:dump` / `data:build`）、`src/config/xlsxMap.ts`（47 条白名单、物理表优先、grapple_anchor、无 KNOWN_CONFLICTS）、`src/config/validate.ts`（tbd effect 豁免修复）、`src/types/{gameplay,interaction}.ts`、`tests/{xlsxMap,validate}.test.ts`。
-- `npm run validate:data`：0 error / 100 warning（动态计数），通过；warning 全部为缺素材。
-- `npm run validate:data:strict`：100 error / 0 warning，符合预期。
-- 单测 135 条全绿（xlsxMap 35 / validate 45 / pathRules 21 / game 15 / dataContract 19）；`npx tsc --noEmit` 零错误。
-- 未提交；等用户查看 `validate:data` 输出、warning 计数、25 JSON 清单与完整 diff 后再决定。
+- 检查点 0：`5902965`（严格类型、整数缩放、47 条 provenance、docs 迁移；116 条测试）。
+- 数据层：`de4fcca`（25 JSON 骨架、生成管线、验收追踪、规则快照、数据契约测试；41 文件）。
+- 基线初始化：`0ee6a7f`。
+
+**step 2 占位素材管线已实现、待评审（未提交）**
+
+- 新增：`src/assets/{texturePlan,placeholder,AssetLoader,animations}.ts`、`src/world/SpriteFactory.ts`、`src/systems/map/TerrainGrid.ts`。
+- 新增测试：`tests/{texturePlan,animations,terrainGrid}.test.ts`。
+- 修改：`src/scenes/BootScene.ts`、`src/scenes/GameScene.ts`、`src/scenes/UIScene.ts`、`src/main.ts`。
+- 运行数据：9 个 assets JSON 全部在 BootScene 生成占位纹理，**不发任何 PNG/素材请求**；audio/fonts 当前为空。
+- 场景：`cave_test` 64×36 全量铺满；玩家 idle 位于 spawn `(2,2)` 的格心脚点；相机 bounds `1024×576`。
+- `RunState` 在 `bootstrap()` 中先创建，通过构造函数注入 `GameScene`；可见性守卫与 `update()` 使用同一实例。
+- 浏览器实测：dev 与 `/demo/?debug=1` 均通过；截图见 `temp/step2-{dev,demo}-1x.png`、`temp/step2-dev-2x.png`（`temp/` 不入库）。
+- **`AssetLoader` 当前只有占位入口**，不会读取 `public/assets` 的真实 PNG；真实素材加载入口属 step 4 必做子项。
 
 **未开始**
-- step 2 素材管线 + Day-1 场景；step 3 文档与交付物（AGENTS/README/子路径验收）；step 4 逐条验收 + 换图测试。
+
+- step 3 文档与交付物：`AGENTS.md`、`README.md`、三壳子路径回归、`validate:assets`。
+- step 4 逐条验收 + **真实素材加载入口（manifest 或 HEAD 探测）** + 真 PNG 换图测试。
 - 真实 `cave`/`ocean` 布局、objects 完整路径表仍等用户/策划提供。
 
 ---
@@ -49,33 +61,44 @@
 ## 三、执行顺序
 
 **0. 修正 + 单一检查点提交（已完成）**
-- 提交 `5902965`：`src/main.ts`、`src/game/**`、`src/scenes/**`、`tests/**`、`src/config/**`、`docs/qoder准备去做.md`、`scripts/export-design-snapshot.ts` 及 docs 目录迁移。
-- 用户已确认「检查点 0 通过：116 条测试、三档缩放、后台 delta 都符合要求」。
 
-**1. 数据层（已生成，待评审；未提交）**
-- 输入可复现：`scripts/export-xlsx-dump.py`（仅标准库 `zipfile`+`ElementTree`）从 `docs/物品清单.xlsx` 生成 gitignored 的 `temp/xlsx_dump.json`；`buildFromDesign.ts`（纯函数）+ `xlsx-to-data.ts` + `run-pipeline.ts` 生成 25 JSON；不新增 `xlsx` 依赖；`npm run build` / `npm test` 不读 dump。
-- 完整映射：items 13 + weapons 2、states 16、attributes 39、assets（items 16 world + 15 icon、player 7 sheet）、objects 23、terrain 4、player、rewards 2、enemies 4、boss 1、forms 1。
-- 规则 29 条按 §4.8 生成骨架。
-- 关卡只生成 `cave_test`（64×36，D11）；`ocean.json` 空 `entries`。
-- 验收追踪 T01–T31 全部 `未运行（设计验收用例）`；矩阵 15 行；引用闭合测试已加入 `tests/dataContract.test.ts`。
-- `validate:data` 0 error / 100 warning；`--strict-assets` 100 error。
-- **交付门**：先发 `validate:data` 输出、warning 计数、25 JSON 清单、完整 git diff（含未跟踪）；**不提交**，等用户评审。
+- 提交 `5902965`；用户已确认「检查点 0 通过：116 条测试、三档缩放、后台 delta 都符合要求」。
+- 后续规则：大步骤完成后先报告，等用户确认再继续；每个检查点只做一个提交，提交前给完整 diff 与测试结果。
 
-**2. 素材管线 + Day-1 场景（未开始）**
-- `src/assets/{texturePlan,placeholder,AssetLoader,animations}.ts`：无 PNG 时 Graphics 生成内存占位（16px 网格 + 帧号），不落地假 PNG；spritesheet 按 `frame_count` 切格。
-- `src/world/SpriteFactory.ts`、`src/systems/map/TerrainGrid.ts`。
-- `BootScene` 真管线；`GameScene` 用 `levels/cave.json` 的 `cave_test` 画网格地形 + 玩家 idle + `RunState`。
-- browser-use 实测：canvas 非黑屏、整数缩放（NONE+setZoom）、右键无菜单、切后台回来不跳帧。
+**1. 数据层（已完成并提交 `de4fcca`）**
+
+- 输入可复现：`scripts/export-xlsx-dump.py`（仅标准库）→ gitignored `temp/xlsx_dump.json`；`buildFromDesign.ts`（纯函数）+ `xlsx-to-data.ts` + `run-pipeline.ts` 生成 25 JSON。
+- 规则 29 条骨架、states 16、attributes 39、items 13 + weapons 2、assets 100 条视觉素材、cave_test 64×36、ocean 空 entries。
+- rewards 修复：`supply_exchange_generic` 不引用 R25；仅 `yellow_peach_special_drop` 引用 `r25_unique_special_drop`。
+- 测试：`dataContract` 19 条；warning 数按「素材引用总数 − 磁盘已存在数」动态断言，不写死 100。
+- 用户复核通过并授权提交；提交信息 `feat: 数据层 25 JSON 骨架与生成管线`。
+
+**2. 占位素材管线 + Day-1 静态场景（已实现，待评审；未提交）**
+
+- 范围：本步只做**占位管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`。
+- `texturePlan`：纯函数，`asset_id` 即纹理键；image 单帧，spritesheet 按 `frame_count` 单行切格（D13），支持 margin/spacing。
+- `placeholder`：单帧用 Graphics + `generateTexture`；多帧用 CanvasTexture 逐帧画边框和帧号，再 `addSpriteSheet`；全程内存生成，禁止落地假 PNG。
+- `AssetLoader`：读取 9 个 assets JSON → 100 条视觉纹理 + 12 条玩家动画；BootScene 只调用这一入口。**本步不含真实 PNG 加载**。
+- `TerrainGrid`：`char → terrain_id → 定义/asset_id/first_gid`；提供 `isWalkable/collides/frictionAt`；越界按实心边界（不可走、碰撞、摩擦 1）。
+- `SpriteFactory`：只实例化地形与玩家；其他资产仅纹理。
+- `GameScene`：64×36 铺满；spawn 格心脚点 `(40,40)`；玩家 `setOrigin(0.5,1)`；相机 bounds `1024×576`；`update()` 只调 `runState.advance(delta)`。
+- 占位配色：wall 深灰、ground 暖灰、deep_water 深蓝、shallow_water 青蓝；其他资产按组配色。
+- `UIScene` 仍为桩；状态文字移至右上角（`x = LOGICAL_WIDTH - 8`、`setOrigin(1,0)`），不再压住玩家。
+- `?debug=1`：生产预览验收时读取内部时间轴的只读钩子，精确匹配才暴露，不提供修改接口（D14）。
+- **交付门**：先发完整 diff（含未跟踪）+ 三件套 + 浏览器结果；**不提交**，等用户评审。
 
 **3. 文档与交付物（未开始）**
+
 - `AGENTS.md`、`README.md`（两条数据再生成命令；设计源路径写 `docs/`）。
 - 不生成/不重导出 `交互规则表.xlsx`；派生报告只放 `temp/`，不入库、不加依赖、不进 build。
 - `scripts/build-subpath.mjs` → `/demo/` 构建 + preview；PowerShell / cmd / Git Bash 三壳一致。
 - `npm run validate:assets`：无 PNG 时如实报 0 项、exit 0。
 
-**4. 逐条验收 + 换图测试（未开始）**
+**4. 逐条验收 + 真实加载入口 + 换图测试（未开始）**
+
 - 按第七节逐条过。
-- 换图测试最后做：临时放 16×16 PNG 到 `assets/items/world/fire_bottle.png` → 不改 `.ts` 生效、占位计数减一 → 删除复原；玩家 sheet 同样一次。
+- **必做子项：真实素材加载入口（manifest 或 HEAD 探测）**。Boot 阶段检测 `public/assets` 下真实文件：存在则用真实 PNG 注册纹理并替换同名占位，缺失则保留占位；不落地假 PNG、不改 `src/data/**`。入口完成前不得声称「换图生效」。
+- 换图测试在该入口完成后做：临时放 16×16 PNG 到 `assets/items/world/fire_bottle.png` → 不改 `.ts` 生效、占位计数减一 → 删除复原；玩家 sheet 同样一次。
 
 ---
 
@@ -154,7 +177,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 
 ### 4.10 rewards / enemies / bosses / objects 骨架
 - `rewards.json`：字段 ← `道具总表` 第 9/10 列 + `字段映射#r18`；只导出已确认条件。两条：
-  - `supply_exchange_generic`（`supply_exchange`）：`items: []`、`cost: []`、`guaranteed: true`，价格/数量挂 `P02`；
+  - `supply_exchange_generic`（`supply_exchange`）：`items: []`、`cost: []`、`guaranteed: true`，价格/数量挂 `P02`；**不引用 R25**；
   - `yellow_peach_special_drop`（`encounter_drop`）：`items:[{"item_id":"yellow_peach","count":1}]`（count 为工程占位）、`max_per_run:1`、`related_rule_id:"r25_unique_special_drop"`，挂 `P02`/`P18`。
   - 不编价格、不编兑换表。
 - `enemies.json`：行为/数值 ← `P17` 等；全部 `certainty:"tbd"`；行为用 `BEHAVIOR_STRATEGY_IDS` 占位策略名；数值字段用工程占位（0/1）并在 notes 说明。
@@ -170,6 +193,17 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - `scripts/export-xlsx-dump.py` 用标准库读取 `docs/物品清单.xlsx`，输出 12 张表；`字段映射` 必须 19 行、`交互规则` 30 行、`交互矩阵` 16 行、`验收场景` 32 行。
 - 当前状态：dump 为 gitignored 派生文件；`npm test` 不读 dump；入库快照（规则设计字段、矩阵、验收、designRows）用于防手工漂移。**尚未实现**「dump 存在时比对行数/关键格/哈希」的自动测试，留待后续 CI/脚本步骤。
 - `data:build` 输出确定性：键排序稳定、UTF-8 无 BOM、统一换行；25 个 JSON 的 diff 可审。
+
+### 4.13 占位素材管线（step 2）
+- `texturePlan` 纯函数：`asset_id` 直接作纹理键；image 单帧，spritesheet 按 `frame_count` **单行**切格；支持 `margin_px/spacing_px`；`audio/font` 跳过。单行排布是工程选择，D13 已接受；真实 `player_run` 为 6×4，单行帧号仍 0–23，换真图不影响动画。
+- `placeholder`：单帧用 `Graphics.generateTexture`；多帧创建 CanvasTexture，逐帧画填色/边框/帧号，再 `addSpriteSheet`。不调用 Loader，不落 PNG。
+- `AssetLoader`：9 个 assets JSON → 100 条视觉纹理 + 12 条动画；BootScene 将计划数/生成数/动画数写入 registry，供验收读取。**本步只有占位入口，不读真实 PNG**。
+- 真实素材加载入口（manifest 或 HEAD 探测）是 **step 4 必做子项**：存在真实文件则替换同名占位，缺失保留占位；完成前不跑换图测试。
+- `TerrainGrid`：构造时校验行数/列宽/调色板/地形 ID；越界查询返回 `null`/`-1`，`isWalkable=false`、`collides=true`、`friction=1`。
+- `SpriteFactory`：地形按格心逐张放置 16×16 image；玩家 origin 取素材 anchor（`0.5,1`）；其他资产不进场景。
+- `GameScene`：`cave_test` 全部 2304 格铺满；玩家脚点取 spawn 格心 `(40,40)`；相机 bounds `0,0,1024,576`；`update()` 仅推进 RunState，无移动/输入/战斗/道具。
+- `UIScene`：仍为桩，状态文字移右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），避免压玩家。
+- `?debug=1`：生产预览验收的只读钩子，`get('debug') === '1'` 精确匹配才暴露 `__GAME__/__RUN_STATE__`；`?debug=0` 或其它值不暴露，也不提供修改接口（D14）。
 
 ---
 
@@ -234,11 +268,21 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 
 ## 六、受影响文件
 
-**新增/填充（数据层，未提交）**：25 个 `src/data/**` JSON；`src/config/buildFromDesign.ts`；`scripts/build/xlsx-to-data.ts`、`scripts/run-pipeline.ts`、`scripts/export-xlsx-dump.py`；`tests/fixtures/rulesMatrix.generated.ts`；`tests/dataContract.test.ts`；`docs/验收追踪.md`；`实现差异清单.md`。
+**数据层（已提交 `de4fcca`）**：25 个 `src/data/**` JSON；`src/config/buildFromDesign.ts`；`scripts/build/xlsx-to-data.ts`、`scripts/run-pipeline.ts`、`scripts/export-xlsx-dump.py`；`tests/fixtures/rulesMatrix.generated.ts`；`tests/dataContract.test.ts`；`docs/验收追踪.md`；`实现差异清单.md`；`src/config/xlsxMap.ts`、`src/config/validate.ts`、`src/types/{gameplay,interaction}.ts`、`tests/{xlsxMap,validate}.test.ts`、`package.json`、本文件。
 
-**修改（数据层，未提交）**：`src/config/xlsxMap.ts`（47 条白名单、物理表优先、grapple_anchor）、`src/types/gameplay.ts`（grapple_anchor / projectile_speed）、`src/types/interaction.ts`（`tbd` effect/dedup 占位）、`src/config/validate.ts`（`tbd` 不要求 calculator，修复 `strOf` null 判断）、`tests/{xlsxMap,validate}.test.ts`、`package.json`（`data:dump` / `data:build`）、`docs/qoder准备去做.md`（本文件）。
+**step 2 新增（未提交）**：
+- `src/assets/texturePlan.ts`、`src/assets/placeholder.ts`、`src/assets/AssetLoader.ts`、`src/assets/animations.ts`
+- `src/world/SpriteFactory.ts`
+- `src/systems/map/TerrainGrid.ts`
+- `tests/texturePlan.test.ts`、`tests/animations.test.ts`、`tests/terrainGrid.test.ts`
 
-**后续新增（step 2–3）**：`src/assets/*`、`src/world/SpriteFactory.ts`、`src/systems/map/TerrainGrid.ts`；`AGENTS.md`、`README.md`。
+**step 2 修改（未提交）**：
+- `src/scenes/BootScene.ts`、`src/scenes/GameScene.ts`、`src/scenes/UIScene.ts`、`src/main.ts`
+- `docs/qoder准备去做.md`（本文件）、`实现差异清单.md`
+
+**后续新增（step 3）**：`AGENTS.md`、`README.md`。
+
+**后续新增/修改（step 4）**：真实素材加载入口（manifest 或 HEAD 探测），落在 `src/assets/AssetLoader.ts` 或相邻模块；不改 `src/data/**`。
 
 **不创建**：`public/assets/` 下任何 PNG（仅目录 + `.gitkeep`）；`src/data/assets/ui.json`；`交互规则表.xlsx`。
 
@@ -247,23 +291,31 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 ## 七、验收清单
 
 **已通过（2026-11-20）**
-- [x] `docs/qoder准备去做.md` 已整体更新为 v5.6；本文件为口径基准。
-- [x] 检查点 0 已提交 `5902965`；`git status` 核对后再提交，只有一个提交。
-- [x] `npx tsc --noEmit` 零错误；`npm test` 135 条全绿；检查点 0 的 `npm run build` 成功。
-- [x] tsconfig、整数缩放、47 条白名单 + 测试全部落地；检查点 diff 已给用户看过并获批。
-- [x] `validate:data` 0 error；缺素材 warning 数 = assets 中 image/spritesheet/audio/font 引用总数 − 磁盘已存在数（当前 100）；`--strict-assets` 同步转 error（必红）。
+
+- [x] `docs/qoder准备去做.md` 已整体更新为 v5.8；本文件为口径基准。
+- [x] 数据层提交 `de4fcca`，范围 41 文件；`temp/`、`dist/` 未入库。
+- [x] `npx tsc --noEmit` 零错误；`npx vitest run` **154 条全绿**。
+- [x] `npm run build` 成功；`npm run build:subpath` 成功（base `/demo/`）。
+- [x] `validate:data` **0 error / 100 warning**；warning 数按磁盘实况动态；`--strict-assets` **100 error / exit 1**。
 - [x] states 恰好 16、无 preview；player 恰好 7 sheet、无 player_death；items 16 world + 15 icon；`shell`/`resource_shell` 分开；`item_launcher` 不含 `capabilities.launchable` 且含 `grapple_anchor`；objects 全挂 D09。
 - [x] 规则 29 条、certainty 17/11/1、design_* 与入库快照逐字一致、`effects/dedup` 全 tbd；矩阵 15 行 × 10 列，引用的 Rxx 全部闭合。
-- [x] `cave_test` 为 64×36（1024×576）、挂 D11；`ocean.json` 空 entries；rewards/enemies/bosses/objects 无空 entries 骗绿，待定项全部 tbd + P/D。
-- [x] `docs/验收追踪.md` T01–T31 初始全部“未运行”；未运行前没有“通过”。
-- [x] 差异清单已记录：目录调整、六项定案、分数缩放点击误差、1× 无 inline style、headless Edge + CDP 原因、占位值、D 项、状态通道扩展、白名单 provenance、数据管线复现、规则/关卡/奖励骨架性质。
+- [x] `cave_test` 为 64×36（1024×576）、挂 D11；`ocean.json` 空 entries；rewards 两条引用正确。
+- [x] 占位纹理 **100 张全部内存生成**；玩家动画 **12 条**；场景 **2304 地形 tile + 玩家 idle**；零素材请求。
+- [x] `texturePlan`/`animations`/`TerrainGrid` 单测覆盖帧规格、单行切格、动画键、越界与调色板防御。
+- [x] dev + `/demo/?debug=1`：canvas 缓冲 `1024×576`、1×/2× 正确、无滚动条、右键菜单阻止、后台 delta 钳制、RunState 共享实例、无失败/4xx 响应、无运行时错误。
+- [x] `?debug=1` 精确匹配才暴露内部实例，`?debug=0` 不暴露；钩子只读、无修改接口。
+- [x] `UIScene` 仍为桩；状态文字在右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压玩家。
+- [x] 截图确认：非黑屏、64×36 占位洞穴 + 玩家 idle；无移动/战斗/交互。
+- [x] 差异清单记录：目录调整、六项定案、分数缩放点击误差、1× 无 inline style、headless Edge + CDP、占位值、D 项、状态通道扩展、白名单 provenance、数据管线、规则/关卡/奖励骨架、step 2 占位与 `?debug=1` 钩子。
 
 **待后续步骤**
-- [ ] 浏览器：整数缩放 1×/2×（canvas 缓冲 1024×576、CSS 尺寸正确、点击坐标一致）、无黑屏、右键无菜单、切后台不补算；dev 与 `/demo/` preview 均过。
-- [ ] 换图测试：真 PNG 临时放入生效、占位计数减一、删除复原（道具 + 玩家 sheet 各一次）。
+
+- [ ] **真实素材加载入口（manifest 或 HEAD 探测）**：存在真实 PNG 则替换同名占位，缺失保留占位。
+- [ ] 换图测试（须在真实加载入口完成后）：真 PNG 临时放入生效、占位计数减一、删除复原（道具 + 玩家 sheet 各一次）。
 - [ ] `npm run build:subpath` + preview `/demo/`：PowerShell / cmd / Git Bash 三壳一致。
 - [ ] `npm run validate:assets`：无 PNG 时如实报 0 项、exit 0。
 - [ ] dump 行数/关键格/哈希防漂移自动检查。
+- [ ] 真实 `cave`/`ocean` 布局与 objects 完整路径表。
 
 ---
 
@@ -276,6 +328,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 5. ~~武器占位~~ **已定案（2026-11-20）**：接受 400/350 射速、Q 切换、刀范围作为 P08 前工程占位。
 6. ~~`docs/验收追踪.md` 是否入库~~ **已定案（2026-11-20）**：入库，T01–T31 初始全部“未运行”。
 7. 真实 `cave`/`ocean` 布局 rows：仍由用户/策划提供，或另开「关卡布局」步骤。
+8. ~~D13~~ **已接受（2026-11-20）**：占位 spritesheet 按 `frame_count` 单行排布；真实 `player_run` 为 6×4，单行帧号仍 0–23，换真图不影响动画。D14 已按评审收紧为 `?debug=1` 精确匹配的只读钩子；真实素材加载入口列为 step 4 必做子项。
 
 ---
 

@@ -19,10 +19,12 @@ export class UIScene extends Phaser.Scene {
       `schema_version ${SCHEMA_VERSION}`,
     ].join('  ');
 
-    this.add.text(8, 8, status, {
-      fontFamily: 'monospace',
-      fontSize: '12px',
-      color: '#8aa0bb',
-    });
+    this.add
+      .text(LOGICAL_WIDTH - 8, 8, status, {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#8aa0bb',
+      })
+      .setOrigin(1, 0);
   }
 }

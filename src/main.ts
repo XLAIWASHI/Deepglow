@@ -51,15 +51,21 @@ function installAudioUnlock(game: Phaser.Game): void {
 }
 
 export function bootstrap(): Bootstrap {
-  const game = new Phaser.Game(
-    createGameConfig([BootScene, GameScene, UIScene]),
-  );
   const runState = new RunState();
+  const game = new Phaser.Game(
+    createGameConfig([BootScene, new GameScene(runState), UIScene]),
+  );
   installVisibilityGuard(game, runState);
   installZoomGuard(game);
   installAudioUnlock(game);
-  if (import.meta.env.DEV) {
-    Object.assign(window, { __GAME__: game, __RUN_STATE__: runState });
+  // 验收钩子只读：仅 ?debug=1 暴露内部实例引用，不提供任何修改接口。
+  const debugEnabled =
+    import.meta.env.DEV || new URLSearchParams(window.location.search).get('debug') === '1';
+  if (debugEnabled) {
+    Object.defineProperties(window, {
+      __GAME__: { value: game, writable: false, configurable: true },
+      __RUN_STATE__: { value: runState, writable: false, configurable: true },
+    });
   }
   return { game, runState };
 }
