@@ -33,6 +33,7 @@
 ```bash
 npx tsc --noEmit
 npm test
+npm run assets:manifest       # public/assets → src/assets/publicAssets.generated.json
 npm run build
 npm run build:subpath
 npm run validate:data          # 0 error / 100 warning（无 PNG）
@@ -40,7 +41,9 @@ npm run validate:data:strict   # 100 error / exit 1（无 PNG，预期）
 npm run validate:assets        # 无 PNG 时如实报 0 项、exit 0
 ```
 
-- 单测当前 154 条（8 个文件）。
+- 单测当前 164 条（10 个文件）。
+- `dev` / `build` / `build:subpath` 会自动重生成 manifest；`test` / `typecheck` 使用已提交版本。
+- 换图流程：放文件 → `npm run assets:manifest` → 重启 dev；删文件后再执行一次 manifest 复原。
 - 三壳构建（Git Bash / cmd / PowerShell）都应执行 `npm run build:subpath` 成功，且 `dist/index.html` 引用 `/demo/assets/...`。
 - 子路径预览：`npm run preview:subpath` → `http://localhost:4173/demo/`。
 
@@ -60,22 +63,24 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - 严格 TypeScript（`noUncheckedIndexedAccess`、`noImplicitOverride`、`noUnusedLocals`）；`exactOptionalPropertyTypes` 关闭。
 - JSON 在模块边界用 `unknown` + 类型断言接入；形状由 `validate:data` 守护，运行时不再复制整套校验。
 - 纯规划/查询模块（如 `texturePlan`、`TerrainGrid`）不依赖 Phaser，保持 Node 单测可跑；Phaser 类型用 `import type`。
-- 占位纹理不得调用 Loader 或产生素材网络请求；玩家 origin 取素材 JSON 的 `anchor`。
+- 占位纹理只在内存生成、不得产生额外素材请求；真实素材仅按 manifest + assets JSON `path` 加载，失败回退占位。
+- 玩家 origin 取素材 JSON 的 `anchor`；spritesheet 用 `frame_size` + `sheet` 的 `frame_count` / `margin_px` / `spacing_px`。
 - `TerrainGrid` 越界语义：`null`/`-1`、不可走、碰撞、摩擦 1。
 - 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。
 
 ## 当前状态（2026-11-20）
 
-- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`。
-- 已完成：占位纹理 100 张、玩家动画 12 条、2304 地形 tile、玩家脚点 `(40,40)` / origin `(0.5,1)`。
-- **未实现真实素材加载入口**；它是 step 4 首个必做子项。入口完成前不得声称「放一张 PNG 不改代码即生效」。
-- 换图测试排在真实加载入口之后；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供。
+- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`。
+- step 4 已实测、待确认提交：manifest 真实素材加载、占位回退、道具与玩家 sheet 换图均通过；单测 164 条。
+- 真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
 
 ## 关键文件
 
 - 计划：`docs/qoder准备去做.md`
 - 差异与占位登记：`实现差异清单.md`
 - 验收用例：`docs/验收追踪.md`
-- 素材入口：`src/assets/AssetLoader.ts`（当前仅占位）
+- 素材入口：`src/assets/AssetLoader.ts`（manifest → 真实 image/spritesheet，缺失回退占位）
+- 素材清单生成：`scripts/export-asset-manifest.ts` → `src/assets/publicAssets.generated.json`
+- URL 拼接：`src/assets/assetUrl.ts`
 - 地形查询：`src/systems/map/TerrainGrid.ts`
 - 场景：`src/scenes/{BootScene,GameScene,UIScene}.ts`

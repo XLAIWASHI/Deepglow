@@ -8,11 +8,12 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "build:subpath": "node scripts/build-subpath.mjs build",
+    "dev": "npm run assets:manifest && vite",
+    "build": "npm run assets:manifest && tsc --noEmit && vite build",
+    "build:subpath": "npm run assets:manifest && node scripts/build-subpath.mjs build",
     "preview": "vite preview",
     "preview:subpath": "node scripts/build-subpath.mjs preview",
+    "assets:manifest": "tsx scripts/export-asset-manifest.ts",
     "typecheck": "tsc --noEmit",
     "data:dump": "python scripts/export-xlsx-dump.py",
     "data:build": "tsx scripts/run-pipeline.ts",

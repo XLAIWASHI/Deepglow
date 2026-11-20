@@ -5,11 +5,12 @@ Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
 
 ## 当前进度（2026-11-20）
 
-- 检查点 0、数据层 25 JSON、占位素材管线与 Day-1 静态场景已提交。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收均已提交。
+- step 4 已实现真实素材加载入口（manifest），道具换图与玩家 sheet 换图均实测通过；待用户确认后提交。
 - Day-1 场景：`cave_test` 64×36 占位洞穴 + 玩家 idle；无移动/输入/战斗/道具。
-- 100 条视觉素材全部为**内存占位纹理**，不请求任何 PNG；玩家 7 张 sheet 注册 12 条动画。
+- 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
+- 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
 - `UIScene` 仍是桩，只在右上角显示画布尺寸与 `schema_version`。
-- **真实素材加载入口尚未实现**，属 step 4 必做；在此之前换图不会生效。
 
 ## 环境要求
 
@@ -29,13 +30,14 @@ npm run dev
 
 | 命令 | 用途 |
 |---|---|
-| `npm run dev` | Vite 开发服务器 |
-| `npm run build` | `tsc --noEmit` + 生产构建（base `/`） |
-| `npm run build:subpath` | 子路径生产构建（默认 base `/demo/`） |
+| `npm run dev` | 生成素材 manifest + Vite 开发服务器 |
+| `npm run build` | 生成 manifest + `tsc --noEmit` + 生产构建（base `/`） |
+| `npm run build:subpath` | 生成 manifest + 子路径生产构建（默认 base `/demo/`） |
 | `npm run preview` | 预览 `dist/`（base `/`） |
 | `npm run preview:subpath` | 预览子路径产物（`/demo/`） |
-| `npm run typecheck` | 只跑 `tsc --noEmit` |
-| `npm test` | Vitest 全量单测 |
+| `npm run typecheck` | 只跑 `tsc --noEmit`（使用已提交 manifest） |
+| `npm test` | Vitest 全量单测（使用已提交 manifest） |
+| `npm run assets:manifest` | 扫描 `public/assets` → `src/assets/publicAssets.generated.json` |
 | `npm run data:dump` | `docs/物品清单.xlsx` → `temp/xlsx_dump.json`（gitignored） |
 | `npm run data:build` | 导出 dump 并生成 25 个 JSON、验收追踪、规则快照 |
 | `npm run validate:data` | 数据契约校验（缺素材记 warning） |
@@ -56,10 +58,13 @@ npm run dev
 
 ## 素材策略
 
-- `asset_id` 不是文件名；真实 URL 只来自 assets JSON 的 `path`。
+- `asset_id` 不是文件名；真实 URL 只由 assets JSON 的 `path` + Vite `BASE_URL` 生成。
+- `scripts/export-asset-manifest.ts` 扫描 `public/assets`，按字典序生成 `src/assets/publicAssets.generated.json`，无时间戳。
+- Boot 阶段只加载「assets JSON 引用」且「manifest 存在」的 image/spritesheet；真实纹理优先，缺失或加载失败回退内存占位。
+- manifest 由 `dev` / `build` / `build:subpath` 自动重生成；`test` / `typecheck` 使用已提交版本。
 - 当前没有真 PNG：`public/assets/` 下只有目录与 `.gitkeep`，不落任何假图。
-- 占位纹理在 BootScene 内存生成（`texturePlan` → `placeholder`），spritesheet 按 `frame_count` 单行切格并画帧号（D13）。
-- 真实素材加载入口（manifest 或 HEAD 探测）是 step 4 的首个必做子项；完成后才做换图测试。
+- spritesheet 按素材 JSON 的 `frame_size` 与 `sheet` 的 `frame_count` / `margin_px` / `spacing_px` 切格（占位按单行，D13）。
+- registry `assets.status = { planned, real, generated, failed }` 供验收读取；另有 `placeholder.*` 兼容键。
 
 ## 目录结构
 
@@ -91,5 +96,6 @@ tests            Vitest 单测与生成快照
 
 ## 下一步
 
-1. step 4：真实素材加载入口 → 换图测试 → 逐条验收。
+1. step 4 结果经用户确认后做唯一提交：`feat: 真实素材加载入口与换图验收`。
 2. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
+3. audio/fonts 真实加载在对应素材交付后补。

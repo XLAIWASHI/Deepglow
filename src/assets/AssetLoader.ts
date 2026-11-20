@@ -10,6 +10,8 @@ import terrainAssets from '../data/assets/terrain.json';
 import audioAssets from '../data/assets/audio.json';
 import type { AssetFile, AssetsFileName } from '../types/assets';
 import { collectAnimationPlans, registerAnimations } from './animations';
+import { assetUrl } from './assetUrl';
+import publicAssetsRaw from './publicAssets.generated.json';
 import { generatePlaceholderTextures } from './placeholder';
 import { planTextures, type AssetSource } from './texturePlan';
 
@@ -22,7 +24,7 @@ function assetFile(raw: unknown): AssetFile {
   return raw as AssetFile;
 }
 
-/** 运行时素材清单；JSON 形状由 validate:data 守护，这里不再复制校验规则。 */
+/** 运行时素材清单；JSON 形状由 validate:data 与 manifest 一致性测试守护。 */
 const ASSET_FILE_SOURCES: readonly AssetFileSource[] = [
   { group: 'player', file: assetFile(playerAssets) },
   { group: 'enemies', file: assetFile(enemiesAssets) },
@@ -41,20 +43,134 @@ export const ASSET_SOURCES: readonly AssetSource[] = ASSET_FILE_SOURCES.map(
   ({ group, file }) => ({ group, entries: file.entries }),
 );
 
-export interface PlaceholderInstallResult {
+export interface PublicAssetsManifest {
+  schema_version: number;
+  files: string[];
+}
+
+/** 由 npm run assets:manifest 生成；test / typecheck 使用已提交版本。 */
+export const PUBLIC_ASSET_MANIFEST = publicAssetsRaw as PublicAssetsManifest;
+
+export interface RealAssetLoadPlan {
+  key: string;
+  path: string;
+  kind: 'image' | 'spritesheet';
+  frameWidth: number;
+  frameHeight: number;
+  frameCount: number;
+  margin: number;
+  spacing: number;
+}
+
+function normalizedAssetPath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+/**
+ * 只规划 assets JSON 引用且真实存在于 manifest 的视觉素材。
+ * asset_id 是纹理键；path 只用来拼 URL，二者不混用。
+ */
+export function planRealAssetLoads(
+  manifestFiles: readonly string[],
+  sources: readonly AssetSource[] = ASSET_SOURCES,
+): RealAssetLoadPlan[] {
+  const available = new Set(manifestFiles.map(normalizedAssetPath));
+  const plans: RealAssetLoadPlan[] = [];
+  for (const source of sources) {
+    for (const entry of source.entries) {
+      if (entry.kind !== 'image' && entry.kind !== 'spritesheet') continue;
+      if (!available.has(normalizedAssetPath(entry.path))) continue;
+      if (entry.kind === 'image') {
+        plans.push({
+          key: entry.id,
+          path: entry.path,
+          kind: 'image',
+          frameWidth: entry.frame_size.width,
+          frameHeight: entry.frame_size.height,
+          frameCount: 1,
+          margin: 0,
+          spacing: 0,
+        });
+        continue;
+      }
+      plans.push({
+        key: entry.id,
+        path: entry.path,
+        kind: 'spritesheet',
+        frameWidth: entry.frame_size.width,
+        frameHeight: entry.frame_size.height,
+        frameCount: entry.sheet.frame_count,
+        margin: entry.sheet.margin_px,
+        spacing: entry.sheet.spacing_px,
+      });
+    }
+  }
+  return plans;
+}
+
+export interface RealAssetPreloadResult {
+  plans: readonly RealAssetLoadPlan[];
+  requestedKeys: readonly string[];
+}
+
+/** BootScene.preload 调用：只把 manifest 中真实存在的视觉素材加入 Loader。 */
+export function preloadRealAssets(scene: Phaser.Scene): RealAssetPreloadResult {
+  const plans = planRealAssetLoads(PUBLIC_ASSET_MANIFEST.files);
+  for (const plan of plans) {
+    const url = assetUrl(plan.path);
+    if (plan.kind === 'image') {
+      scene.load.image(plan.key, url);
+    } else {
+      scene.load.spritesheet(plan.key, url, {
+        frameWidth: plan.frameWidth,
+        frameHeight: plan.frameHeight,
+        margin: plan.margin,
+        spacing: plan.spacing,
+        endFrame: plan.frameCount - 1,
+      });
+    }
+  }
+  return { plans, requestedKeys: plans.map((plan) => plan.key) };
+}
+
+export interface AssetInstallOptions {
+  realKeys?: readonly string[];
+  failedKeys?: readonly string[];
+}
+
+export interface AssetInstallResult {
   plannedTextures: number;
+  realTextures: number;
   generatedTextures: number;
+  failedTextures: number;
   plannedAnimations: number;
   registeredAnimations: number;
 }
 
-/** BootScene 的唯一素材入口：内存占位纹理 + 动画注册，不发起素材请求。 */
-export function installPlaceholderAssets(scene: Phaser.Scene): PlaceholderInstallResult {
+/**
+ * BootScene.create 调用：先清理加载失败的纹理，再只给缺失键生成占位，
+ * 最后统一注册动画。真实纹理不会被占位覆盖。
+ */
+export function installPlaceholderAssets(
+  scene: Phaser.Scene,
+  options: AssetInstallOptions = {},
+): AssetInstallResult {
+  const failedKeys = new Set(options.failedKeys ?? []);
+  for (const key of failedKeys) {
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+  }
+
+  const realKeys = new Set(options.realKeys ?? []);
   const texturePlans = planTextures(ASSET_SOURCES);
+  const realTextures = texturePlans.filter(
+    (spec) => realKeys.has(spec.key) && scene.textures.exists(spec.key),
+  ).length;
   const animationPlans = collectAnimationPlans(ASSET_SOURCES);
   return {
     plannedTextures: texturePlans.length,
+    realTextures,
     generatedTextures: generatePlaceholderTextures(scene, texturePlans),
+    failedTextures: failedKeys.size,
     plannedAnimations: animationPlans.length,
     registeredAnimations: registerAnimations(scene, animationPlans),
   };

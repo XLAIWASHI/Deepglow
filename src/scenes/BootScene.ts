@@ -1,18 +1,49 @@
 import Phaser from 'phaser';
-import { installPlaceholderAssets } from '../assets/AssetLoader';
+import {
+  installPlaceholderAssets,
+  preloadRealAssets,
+  type RealAssetPreloadResult,
+} from '../assets/AssetLoader';
 import { GAME_SCENE_KEY } from './GameScene';
 import { UI_SCENE_KEY } from './UIScene';
 
 export const BOOT_SCENE_KEY = 'BootScene';
 
-/** 真实素材尚未交付：Boot 阶段只在内存里生成占位纹理与动画，不发素材请求。 */
 export class BootScene extends Phaser.Scene {
+  private preloadResult: RealAssetPreloadResult = { plans: [], requestedKeys: [] };
+  private readonly failedRealKeys = new Set<string>();
+
   constructor() {
     super(BOOT_SCENE_KEY);
   }
 
+  preload(): void {
+    this.failedRealKeys.clear();
+    this.preloadResult = preloadRealAssets(this);
+    this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, this.handleLoadError, this);
+  }
+
+  private handleLoadError(file: Phaser.Loader.File): void {
+    this.failedRealKeys.add(file.key);
+  }
+
   create(): void {
-    const result = installPlaceholderAssets(this);
+    this.load.off(Phaser.Loader.Events.FILE_LOAD_ERROR, this.handleLoadError, this);
+    // 解码失败不会触发 loaderror，只会在纹理缓存里缺失；两种失败都按缺失计。
+    const failedKeys = new Set(this.failedRealKeys);
+    for (const key of this.preloadResult.requestedKeys) {
+      if (!this.textures.exists(key)) failedKeys.add(key);
+    }
+    const result = installPlaceholderAssets(this, {
+      realKeys: this.preloadResult.requestedKeys,
+      failedKeys: [...failedKeys],
+    });
+    this.registry.set('assets.status', {
+      planned: result.plannedTextures,
+      real: result.realTextures,
+      generated: result.generatedTextures,
+      failed: result.failedTextures,
+    });
     this.registry.set('placeholder.plannedTextures', result.plannedTextures);
     this.registry.set('placeholder.generatedTextures', result.generatedTextures);
     this.registry.set('placeholder.plannedAnimations', result.plannedAnimations);
