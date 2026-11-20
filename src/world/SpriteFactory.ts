@@ -1,13 +1,19 @@
 import type Phaser from 'phaser';
 import { TILE_SIZE } from '../game/scaling';
 import type { TerrainGrid } from '../systems/map/TerrainGrid';
-import type { Anchor } from '../types/common';
+import type { Anchor, FrameSize } from '../types/common';
 import type { AssetFile } from '../types/assets';
 import type { PlayerDefinition } from '../types/gameplay';
+
+export interface TerrainLayer {
+  count: number;
+  blockers: Phaser.Physics.Arcade.StaticGroup;
+}
 
 /** 只把地形与玩家实例化成场景对象；其余资产仅保留内存纹理。 */
 export class SpriteFactory {
   private readonly anchors = new Map<string, Anchor>();
+  private readonly frameSizes = new Map<string, FrameSize>();
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -17,25 +23,38 @@ export class SpriteFactory {
       for (const entry of file.entries) {
         if (entry.kind === 'image' || entry.kind === 'spritesheet') {
           this.anchors.set(entry.id, entry.anchor);
+          this.frameSizes.set(entry.id, entry.frame_size);
         }
       }
     }
   }
 
-  /** 每个格心放一张 16×16 地形图，铺满整张地图；返回实例数量。 */
-  createTerrainLayer(grid: TerrainGrid): number {
-    let created = 0;
+  frameSizeOf(assetId: string): FrameSize {
+    const frameSize = this.frameSizes.get(assetId);
+    if (!frameSize) throw new Error(`素材未登记：${assetId}`);
+    return frameSize;
+  }
+
+  /** 每格一张 16×16 地形图；不可行走格同时注册静态 body 作为墙体。 */
+  createTerrainLayer(grid: TerrainGrid): TerrainLayer {
+    const blockers = this.scene.physics.add.staticGroup();
+    let count = 0;
     for (let y = 0; y < grid.heightTiles; y += 1) {
       for (let x = 0; x < grid.widthTiles; x += 1) {
         const assetId = grid.assetIdAt(x, y);
         if (!assetId) continue;
-        this.scene.add
-          .image(x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2, assetId)
-          .setDepth(0);
-        created += 1;
+        const centerX = x * TILE_SIZE + TILE_SIZE / 2;
+        const centerY = y * TILE_SIZE + TILE_SIZE / 2;
+        if (grid.isWalkable(x, y)) {
+          this.scene.add.image(centerX, centerY, assetId).setDepth(0);
+        } else {
+          const blocker = blockers.create(centerX, centerY, assetId) as Phaser.Physics.Arcade.Sprite;
+          blocker.setDepth(0);
+        }
+        count += 1;
       }
     }
-    return created;
+    return { count, blockers };
   }
 
   /** 脚点由调用方给出；origin 取素材 JSON 的 anchor（玩家为 0.5,1）。 */
@@ -43,10 +62,10 @@ export class SpriteFactory {
     definition: PlayerDefinition,
     x: number,
     y: number,
-  ): Phaser.GameObjects.Sprite {
+  ): Phaser.Physics.Arcade.Sprite {
     const anchor = this.anchors.get(definition.asset_id);
     if (!anchor) throw new Error(`玩家素材未登记：${definition.asset_id}`);
-    return this.scene.add
+    return this.scene.physics.add
       .sprite(x, y, definition.asset_id)
       .setOrigin(anchor.x, anchor.y)
       .setDepth(10);

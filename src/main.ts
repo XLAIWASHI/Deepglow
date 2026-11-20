@@ -23,6 +23,8 @@ function installVisibilityGuard(game: Phaser.Game, runState: RunState): void {
       return;
     }
     runState.markVisible();
+    // Arcade 会把离开期间的时间整段积分；先重置 Phaser 时间基准，避免恢复首帧跳步。
+    game.loop.resetDelta();
     game.loop.wake();
   });
 }

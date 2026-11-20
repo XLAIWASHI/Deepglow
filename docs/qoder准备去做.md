@@ -1,32 +1,41 @@
-# Qoder 准备去做（计划记录 · v6.0）
+# Qoder 准备去做（计划记录 · v6.1）
 
 > 本文件是计划的唯一书面记录，放在 `docs/` 目录；**以后每次更新计划，都整体覆盖本文件**（用户 2026-11-20 指示，目录调整后改放 `docs/`）。根目录旧 `qoder准备去做.md` 不再写入。
 > 内部计划文件：`C:\Users\XLAIWASHI\.qoder-cn\plans\snowy-lagoon-owl.md`（只是执行摘要；**计划口径以本文件为准**，两者冲突时按本文件执行）。
 > 硬约束：不改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`../参考图/参考图规则.md`；所有偏差只写 `实现差异清单.md`。图片不是我的工作。`docs/物品清单.xlsx` 是唯一设计源；不生成/不重导出 `交互规则表.xlsx`。
 
+> **v6.1（2026-11-20）变更摘要**：
+> 1. step 4 已按 `feat: 真实素材加载入口与换图验收` 提交 `3303f88`（13 文件，469 insertions / 68 deletions）；提交后工作树干净。
+> 2. step 5 范围固定：WASD 八向移动、脚点位置、相机跟随、墙体碰撞、idle/run 动画；不做攻击、道具、交互、敌人、UI、真实地图、音效。
+> 3. step 5 采用 Arcade Physics（gravity 0）只做 XY 速度/碰撞，不重复积分；玩家 body 按 schema 公式计算，当前应为 `left=10 / top=20`（32×32、anchor 0.5/1、12×12、center_offset 0/-6）。
+> 4. 逻辑拆到 `src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`；`GameScene` 只接线、写 registry，不把移动逻辑塞进场景。
+> 5. 速度直接用 `gameplay/player.json` 的 120；移动播 `player_run:run_<dir>`，停止播 `player_idle:idle`；朝向取主方向，`|dx| == |dy|` 时优先横向。
+> 6. 切后台回来不得瞬移。先实测现有 `loop.sleep()/wake()` 下 Arcade 首帧 delta；若仍跳步，做最小 delta/step 守卫并登记差异清单（新增偏差从 D15 起），不静默拍板。
+> 7. step 5 完成前不提交；交付门为完整 diff + tsc / vitest / build / build:subpath + 浏览器验收，用户确认后再做唯一一次 `feat: 八向移动、脚位相机与地形碰撞`。
+> 8. **实施结果（2026-11-20）**：step 5 已实现并全量实测通过（tsc 零错误、13 文件 / 175 条单测、`build` 与 `build:subpath` 成功、dev 与 `/demo/?debug=1` 浏览器验收通过），当前**未提交**，等用户确认后执行唯一一次提交。
+
 > **v6.0（2026-11-20）变更摘要**：
-> 1. step 3 已按 `docs: 补齐协作文档与子路径验收记录` 提交 `fa5d9a2`（4 文件：`AGENTS.md`、`README.md`、本文件、`实现差异清单.md`）；提交后工作树干净。
+> 1. step 3 已按 `docs: 补齐协作文档与子路径验收记录` 提交 `fa5d9a2`（4 文件）；工作树干净。
 > 2. step 4 采用 **manifest 方案**：`scripts/export-asset-manifest.ts` 扫描 `public/assets`，按字典序生成 `src/assets/publicAssets.generated.json`，不加时间戳；`assets:manifest` 接入 `dev` / `build` / `build:subpath`；`test` / `typecheck` 使用已提交 manifest。
 > 3. 新增 `src/assets/assetUrl.ts`（`BASE_URL + path`、防双斜杠）；`AssetLoader.preloadRealAssets()` 只加载 assets JSON 引用且在 manifest 中的 image/spritesheet；`installPlaceholderAssets()` 只补缺失并注册动画；registry 记录 planned / real / generated / failed。
-> 4. BootScene：`preload` 加载真实素材，`create` 补占位；`loaderror` 回退占位、不崩；本轮只做 image/spritesheet，audio/fonts 留到有素材时补。
+> 4. BootScene：`preload` 加载真实素材，`create` 补占位；失败回退占位、不崩；本轮只做 image/spritesheet，audio/fonts 留到有素材时补。
 > 5. 换图测试两道（道具 16×16、玩家 128×32 四帧 sheet），每次测完复原；临时 PNG 只放 `temp/` 与 `public/assets`，不得入库。
-> 6. step 4 已实现并完成全量实测，**待用户确认提交**；交付门为完整 diff + 全量测试结果 + 用户确认。实测：164 条单测全绿；`build` / `build:subpath` 成功；道具与玩家 sheet 换图均生效并可复原；文件缺失/解码失败回退占位且 `failed=1`；`/demo/?debug=1` 浏览器冒烟通过。
+> 6. step 4 全量实测：164 条单测全绿；`build` / `build:subpath` 成功；道具与玩家 sheet 换图均生效并可复原；文件缺失/解码失败回退占位且 `failed=1`；`/demo/?debug=1` 浏览器冒烟通过。
 
 > **v5.9（2026-11-20）变更摘要**：
-> 1. step 2 已按 `feat: 占位素材管线与 Day-1 静态场景` 提交 `e1af951`（15 文件）；提交后工作树干净。
+> 1. step 2 已按 `feat: 占位素材管线与 Day-1 静态场景` 提交 `e1af951`（15 文件）。
 > 2. step 3 已按 `docs: 补齐协作文档与子路径验收记录` 提交 `fa5d9a2`（4 文件）；新增 `AGENTS.md`、`README.md`；三壳 `build:subpath`、`/demo/` preview 与 `validate:assets` 均通过。
 > 3. `validate:assets` 实测：100 条素材、磁盘 0 个、问题 100 个，如实报全缺并 **exit 0**。
-> 4. step 4 第一件事固定为「真实素材加载入口（manifest 或 HEAD 探测）」，完成前不做换图测试、不声称换图生效。
->
+
 > **v5.8（2026-11-20）变更摘要**：
-> 1. step 2 明确为**占位素材管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`，不写成完整的「素材管线」。
+> 1. step 2 明确为**占位素材管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`。
 > 2. 「真实素材加载入口（manifest 或 HEAD 探测）」列为 **step 4 必做子项**；该入口完成前不跑换图测试，也不声称换图生效。
 > 3. D14 收紧：仅 `?debug=1` 精确匹配才暴露内部实例，且为只读验收钩子、不提供修改接口；D13 已接受（真实 `player_run` 6×4，单行帧号仍为 0–23，换真图不影响动画）。
 > 4. `UIScene` 仍为桩，状态文字移到右上角（`x = LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压住玩家。
->
+
 > **v5.7（2026-11-20）变更摘要**：
 > 1. 数据层已提交 `de4fcca`（41 个文件），提交范围经 `git status` 核对；`temp/`、`dist/`、受保护设计文档、PNG、`交互规则表.xlsx` 均未入库。
-> 2. step 2 素材管线 + Day-1 场景已实现，**待用户评审，未提交**：内存占位纹理、动画规划、TerrainGrid、SpriteFactory、Boot/Game 场景接线；无移动/输入/战斗/道具。
+> 2. step 2 素材管线 + Day-1 场景已实现：内存占位纹理、动画规划、TerrainGrid、SpriteFactory、Boot/Game 场景接线；无移动/输入/战斗/道具。
 > 3. 本轮生成 **100 张占位纹理 + 12 条动画**；场景实例化 **2304 个地形 tile + 玩家 idle**；玩家脚点 `(40,40)`、origin `(0.5,1)`；相机 bounds `1024×576`。
 > 4. 实测：`tsc --noEmit` 零错误；单测 **154 条全绿**（新增 TerrainGrid 8 / animations 5 / texturePlan 6）；`npm run build` 成功；`npm run build:subpath` 成功。
 > 5. `validate:data` **0 error / 100 warning**；`--strict-assets` **100 error / exit 1**（无 PNG，预期）。
@@ -43,18 +52,20 @@
 - 数据层：`de4fcca`（25 JSON 骨架、生成管线、验收追踪、规则快照、数据契约测试；41 文件）。
 - 占位素材管线：`e1af951`（100 张内存占位纹理、12 条动画、TerrainGrid、SpriteFactory、Day-1 静态场景；15 文件）。
 - 文档与子路径验收：`fa5d9a2`（README、AGENTS、三壳回归与 `validate:assets` 记录；4 文件）。
+- 真实素材加载入口：`3303f88`（manifest、assetUrl、真实加载/占位回退、换图验收；13 文件）。
 - 基线初始化：`0ee6a7f`。
 
-**step 4 已实测（未提交，待用户确认）**
+**step 5 已实现并实测（未提交）**
 
-- manifest 生成脚本、`assetUrl`、真实素材预加载、占位回退、manifest/URL 测试；`index.html` 增加内联 favicon 以消除 `/favicon.ico` 404。
-- 无素材基线：`assets.status = 100 / 0 / 100 / 0`，零素材请求。
-- 道具换图：临时 16×16 PNG 生效（`1 / 99 / 0`，纹理来源 `HTMLImageElement`）；删除后复原 `0 / 100 / 0`。
-- 玩家换图：临时 128×32 四帧 sheet 生效，`player_idle:idle` 仍为 0–3 帧且可播放；删除后复原。
-- 加载失败：manifest 指向缺失文件时 Boot 不崩，回退占位且 `failed=1`（解码失败不触发 `loaderror`，`create` 中按纹理缺失补计）。
-- 完成后交完整 diff，等用户确认再提交；本轮只做 image/spritesheet；audio/fonts 暂不加载。
+- 目标：WASD 八向移动、脚点位置、相机跟随、墙体碰撞、idle/run 动画。
+- 不做：攻击、道具、交互、敌人、UI、真实地图、音效。
+- 逻辑落点：`src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`；`GameScene` 只接线。
+- 实测：tsc 零错误；13 文件 / **175 条单测全绿**；`build` 成功（`index-BfhJ5ztg.js`）；`build:subpath` 三壳成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0。
+- 浏览器（dev 与 `/demo/?debug=1`）：八向速度 120、斜向分量 ±84.8528；撞墙停住并可沿墙滑动；相机 bounds `1024×576`、`followIsPlayer=true`；后台恢复无瞬移；无 404、无运行时错误；`?debug=0` 不暴露钩子。
+- 已登记 D15（恢复前 `loop.resetDelta()`）与 D16（深水 `collides=false` 与 `!isWalkable` 碰撞口径冲突，待水系步骤确认）。
+- 当前未提交；完整 diff 与全量结果已交用户，等确认后做唯一一次 `feat: 八向移动、脚位相机与地形碰撞`。
 
-**未开始**
+**未开始（后续步骤）**
 
 - 真实 `cave`/`ocean` 布局、objects 完整路径表仍等用户/策划提供。
 - audio/fonts 真实加载在对应素材交付后补。
@@ -109,7 +120,7 @@
 - `npm run validate:assets`：100 条素材、磁盘存在 0、问题 100，如实报全缺并 **exit 0**。
 - 用户复核提出 3+1 处文档矛盾，已修正后按 `docs: 补齐协作文档与子路径验收记录` 提交。
 
-**4. 真实素材加载入口 + 换图测试（已实测，待确认提交）**
+**4. 真实素材加载入口 + 换图测试（已完成并提交 `3303f88`）**
 
 - **方案：manifest**，不使用 HEAD 探测。
 - 新增 `scripts/export-asset-manifest.ts`：扫描 `public/assets` 下的图片/音频/字体文件（png/jpg/jpeg/webp/gif/ogg/mp3/wav/woff/woff2/ttf/otf），跳过 `.gitkeep`；相对 `public` 的路径统一用 `/`，按字典序排序；输出 `src/assets/publicAssets.generated.json`（`schema_version: 1` + `files`），无时间戳，UTF-8 无 BOM、`\n`、末尾换行。
@@ -121,7 +132,7 @@
 - 新增 `src/assets/assetUrl.ts`：`BASE_URL + path`，base 末尾补 `/`、path 去掉前导 `/`，避免 `//`。
 - `AssetLoader.preloadRealAssets(scene)`：只请求 assets JSON 引用且存在于 manifest 的 `image`/`spritesheet`；图片用 `load.image`，sheet 用 `load.spritesheet` + `frame_size.width/height`、`sheet.margin_px/spacing_px`、`endFrame = frame_count - 1`。
 - `installPlaceholderAssets(scene)`：只给缺失纹理生成占位；动画照常注册；返回并写入 registry 的 `planned / real / generated / failed` 计数，保留既有 `placeholder.*` 键。
-- `BootScene.preload`：调用 `preloadRealAssets`；监听 `loaderror`，失败键在 `create` 前移除并回退占位，不崩溃。`create`：补占位、注册动画、写状态，再启动 GameScene/UIScene。
+- `BootScene.preload`：调用 `preloadRealAssets`；监听 `loaderror`；`create` 中把失败键移除并回退占位，不崩溃。
 - 不改 `src/data/**`；不落假 PNG；不改受保护设计文档；audio/fonts 本轮不加载。
 - 换图测试两道（每道测完复原）：
   1. 道具：临时 16×16 PNG → `public/assets/items/world/fire_bottle.png` → `assets:manifest` → 重启 dev；确认 `fire_bottle_world` 用真实纹理、`real 0→1`、`generated 100→99`；删除 PNG、重生成 manifest、重启，回到 `real 0 / generated 100`。
@@ -135,6 +146,53 @@
   - 失败回退：manifest 指向缺失文件时 Boot 正常启动、`planned 100 / real 0 / generated 100 / failed 1`；原因是解码失败走 Phaser `File.onProcessError()` 而不触发 `loaderror`，`BootScene.create` 已按「请求但纹理不存在」补计，仍回退占位。
   - 构建/预览：`npm run build` 成功（`index-BJhqg3J9.js`）；`npm run build:subpath` 成功（`/demo/assets/index-p4Mb9JzW.js`，sha256 `b91964c3…c409f`）；`/demo/` 页面 200、JS 200（1,255,171 bytes）；`/demo/?debug=1` 计数 100/0/100/0、缩放、右键、后台 delta、零 404/运行时错误均通过；`?debug=0` 不暴露钩子（canvas 仍 1024×576）。
   - `index.html` 增加内联 data-URI SVG favicon，避免浏览器默认 `/favicon.ico` 404；不新增 PNG。
+
+**5. 八向移动、脚位相机与地形碰撞（已实现并实测，待确认提交）**
+
+- **目标**：WASD 八向移动、脚点位置、相机跟随、墙体碰撞、idle/run 动画。
+- **不做**：攻击、道具、交互、敌人、UI、真实地图、音效；不改 `src/data/**`、不加 PNG、不动受保护设计文档。
+- `src/game/config.ts`：增加 Arcade Physics，`gravity: { x: 0, y: 0 }`；仅用于 XY 速度与碰撞，不重复积分速度。
+- 新增 `src/systems/input/InputMap.ts`：
+  - 读取 WASD 的持续按下状态。
+  - 纯函数 `normalizeMoveVector(left, right, up, down)`：反向同时按下抵消；斜向归一化为单位向量（`1/√2`），确保斜向不加速。
+  - 输入层不依赖 Phaser 也可单测；Phaser 键盘对象由调用方传入布尔值。
+- 新增 `src/entities/player/PlayerController.ts`：
+  - 每帧把归一化向量 × `gameplay/player.json` 的 `stats.speed = 120` 写入 `body.velocity`，不手改坐标。
+  - 有输入时播 `player_run:run_down/up/left/right`；停止时播 `player_idle:idle`。
+  - 朝向取绝对值较大的主方向；`|dx| == |dy|` 时优先横向（left/right）。
+  - 返回或暴露当前脚点、速度、动画键，供 `GameScene` 写 registry。
+- 新增 `src/systems/physics/arcadeBody.ts`：
+  - 按 `ASSET_CONFIG_SCHEMA` §5 公式计算 Arcade body 左上偏移：
+    `left = ax*W + center_offset_x - body_width/2`
+    `top = ay*H + center_offset_y - body_height/2`
+  - 玩家：W=32、H=32、anchor=(0.5,1)、body 12×12、offset=(0,-6) → **left=10 / top=20**。
+  - 不在场景里手写 10/20 魔数；用素材 `anchor`、`frame_size` 与 `gameplay/player.json` 的 `collision` 计算。
+- `SpriteFactory`：
+  - `createPlayer` 改为 Arcade Physics Sprite（`scene.physics.add.sprite`），仍用素材 `anchor`。
+  - `createTerrainLayer` 返回 `{ count, blockers }`；`!grid.isWalkable(x, y)` 的地形 tile 同时注册静态 body，作为墙体碰撞。
+- `GameScene` 只接线：
+  - 创建地形和 blockers；玩家 body 12×12（由 `arcadeBody` 计算 offset）；`physics.add.collider(player, blockers)`。
+  - world bounds 与 camera bounds 均为 `1024×576`。
+  - `camera.startFollow(player, true, 1, 1)`。
+  - 每帧调用 `PlayerController.update()`，写 registry：`scene.playerFoot`、`scene.playerVelocity`、`scene.playerAnimation`。
+  - 相机 bounds 与当前视口等大，占位地图上 scroll 恒 0；本轮验收“follow 已接线且不越界”，真实大地图滚动后续再验。
+- 切后台：
+  - 现有 `main.ts` 已用 `loop.sleep()` / `wake()` + `RunState.advance()` 钳制 100ms。
+  - 实测 Arcade 恢复首帧未出现瞬移；仍在 `main.ts` 的 `wake()` 前显式调用 `game.loop.resetDelta()` 作为工程保护，登记 D15（不改设计值）。
+- 测试：
+  - 新增 `tests/inputMap.test.ts`：四向、斜向单位长度、反向抵消、无输入。
+  - 新增 `tests/arcadeBody.test.ts`：玩家 left/top 公式；用不同 anchor/collision 验证公式而非常量。
+  - 新增 `tests/playerController.test.ts`：主方向、相等时横向优先、动画键映射。
+  - 实测 13 文件 / **175 条全绿**（164 + 11）。
+- 实测结果：
+  - 初始脚点 `(40,40)`、origin `(0.5,1)`、body offset `(10,20)`、size `(12,12)`；2304 地形 tile、196 个 blockers。
+  - 四向速度 120；四个斜向分量为 `±84.8528`、模长 120；动画 `player_run:run_down/up/left/right` 与 `player_idle:idle` 正确切换。
+  - 左侧墙脚点停在 `x=22`（body left=16），按住左+下时 `x` 不变、`y` 继续增加（沿墙滑动）；右下角脚点停在 `(1002,560)`，body right=1008、bottom=560。
+  - 相机 `followIsPlayer=true`、bounds `1024×576`、scroll `(0,0)`；占位地图与视口等大，真实滚动留待大地图。
+  - 后台隐藏 1.3s 位移 0、RunState 累计 0；恢复 250ms 位移 32px；生产 `/demo/?debug=1` 同样通过；无素材请求、无 4xx/404、无运行时错误。
+  - `validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0；`build` 成功（`index-BfhJ5ztg.js`）；三壳 `build:subpath` 成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）。
+  - D16：本步按指令为所有 `!grid.isWalkable` 地形生成静态 body；`deep_water` 当前「不可走但 `collides=false`」，若后续地图使用深水会被当成墙体，待水系交互步骤确认是否改用 `collides`。
+- 交付门：完整 diff（含未跟踪）+ 全量结果已交用户；**未提交**，等用户确认后再做唯一一次提交 `feat: 八向移动、脚位相机与地形碰撞`。
 
 ---
 
@@ -245,9 +303,20 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - 运行期只加载「assets JSON 引用」且「manifest 中存在」的 image/spritesheet；manifest 中有但未被引用的文件不请求。audio/fonts 本轮跳过。
 - URL 由 `assetUrl(path)` 生成：`import.meta.env.BASE_URL` + 去前导斜杠的 path；`/` → `/assets/...`，`/demo/` → `/demo/assets/...`。
 - 真实纹理先由 Loader 注册；占位只补 `textures.exists(key) === false` 的键。因此真实文件存在时不会被占位覆盖，缺失时仍有占位可跑。
-- 加载失败（404/解码失败）记录到 `failed`，并在 `create` 前移除同名纹理、回退占位；不得因单个文件缺失中断 Boot。解码失败不会触发 Phaser `loaderror`，因此以「请求过但 `textures.exists(key) === false`」补计失败键。
+- 加载失败（缺失/解码失败）记录到 `failed`，并在 `create` 前移除同名纹理、回退占位；不得因单个文件缺失中断 Boot。解码失败不会触发 Phaser `loaderror`，因此以「请求过但 `textures.exists(key) === false`」补计失败键。
 - registry `assets.status = { planned, real, generated, failed }`：planned 为视觉素材总数（当前 100）；real 为真实加载成功数；generated 为本次生成占位数；failed 为加载失败数。另保留 `placeholder.*` 兼容键。
 - 换图流程固定为：放文件 → `npm run assets:manifest` → 重启 dev → 验收 → 删文件 → 重生成 manifest → 重启复原。临时 PNG 不得入库。
+
+### 4.15 八向移动与地形碰撞（step 5）
+- **输入**：仅 WASD；`normalizeMoveVector` 为纯函数。左右、上下同时按下各自抵消；斜向向量归一化为 `(±1/√2, ±1/√2)`，速度模长仍为 120，不出现斜向加速。
+- **速度**：`gameplay/player.json` 的 `stats.speed = 120` 是唯一来源；工程占位身份不变（D08/P12），本步不新增设计数值。
+- **动画**：移动按键有效时用 `player_run:run_<down|up|left|right>`；停止用 `player_idle:idle`。朝向按 `|dx|` 与 `|dy|` 比较，相等时优先横向；斜向只选一个四向动画，不新增八向动画素材。
+- **玩家 body**：严格按 schema §5 公式计算；32×32 素材、anchor `(0.5,1)`、12×12 碰撞体、center_offset `(0,-6)` → `left=10 / top=20`。公式在 `src/systems/physics/arcadeBody.ts`，不得在 GameScene 写死。
+- **碰撞**：所有 `!grid.isWalkable(x,y)` 的 tile 生成 16×16 静态 body；玩家与 blockers 碰撞。Arcade 负责分离与沿墙滑动，不用手写位移/滑动。
+- **世界与相机**：physics world bounds 与 camera bounds 都是 `0,0,1024,576`；`camera.startFollow(player, true, 1, 1)`。当前占位地图与视口等大，相机 scroll 恒 0，follow 为后续大地图接线。
+- **验收 registry**：`scene.playerFoot`（脚点 x/y）、`scene.playerVelocity`（body velocity x/y）、`scene.playerAnimation`（当前动画键）每帧刷新覆盖，供验收脚本读取；不参与游戏逻辑。
+- **切后台**：沿用 `loop.sleep()/wake()` 与 `RunState.advance()` 的 100ms 上限；实测 Arcade 恢复首帧未跳步，仍以 `wake()` 前 `loop.resetDelta()` 作为工程保护并登记 D15。
+- **不做**：攻击、道具、交互、敌人、UI、真实地图、音效；不修改 `src/data/**`。
 
 ---
 
@@ -322,12 +391,17 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - 新增：`AGENTS.md`、`README.md`
 - 修改：`docs/qoder准备去做.md`、`实现差异清单.md`
 
-**step 4（本轮）**：
+**step 4（已提交 `3303f88`）**：
 - 新增：`scripts/export-asset-manifest.ts`、`src/assets/publicAssets.generated.json`、`src/assets/assetUrl.ts`、`tests/{assetManifest,assetUrl}.test.ts`
 - 修改：`src/assets/AssetLoader.ts`、`src/scenes/BootScene.ts`、`package.json`、`index.html`（内联 favicon，消除 404）、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
 - 不改：`src/data/**`、受保护设计文档。
 
-**不创建**：任何占位/伪造 PNG；`src/data/assets/ui.json`；`交互规则表.xlsx`。真实 PNG 由用户/素材交付，测试用临时 PNG 只放 `temp/` 和 `public/assets` 并在测完删除。
+**step 5（已实现并实测，待确认提交）**：
+- 新增：`src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`、`tests/inputMap.test.ts`、`tests/arcadeBody.test.ts`、`tests/playerController.test.ts`
+- 修改：`src/game/config.ts`、`src/main.ts`（`wake()` 前 `loop.resetDelta()`，D15）、`src/world/SpriteFactory.ts`、`src/scenes/GameScene.ts`、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
+- 不改：`src/data/**`、受保护设计文档；不新增 PNG。
+
+**不创建**：任何占位/伪造 PNG；`src/data/assets/ui.json`；`交互规则表.xlsx`。
 
 ---
 
@@ -335,39 +409,41 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 
 **已通过（2026-11-20）**
 
-- [x] `docs/qoder准备去做.md` 已整体更新为 v6.0；本文件为口径基准。
-- [x] 数据层提交 `de4fcca`，范围 41 文件；step 2 提交 `e1af951`，范围 15 文件；step 3 提交 `fa5d9a2`，范围 4 文件；`temp/`、`dist/` 未入库。
-- [x] `npx tsc --noEmit` 零错误；`npx vitest run` **154 条全绿**（step 3 基线）。
-- [x] `npm run build` 成功；`npm run build:subpath` 成功（base `/demo/`）。
-- [x] `validate:data` **0 error / 100 warning**；warning 数按磁盘实况动态；`--strict-assets` **100 error / exit 1**。
+- [x] 数据层提交 `de4fcca`，范围 41 文件；step 2 提交 `e1af951`，范围 15 文件；step 3 提交 `fa5d9a2`，范围 4 文件；step 4 提交 `3303f88`，范围 13 文件；`temp/`、`dist/` 未入库。
 - [x] states 恰好 16、无 preview；player 恰好 7 sheet、无 player_death；items 16 world + 15 icon；`shell`/`resource_shell` 分开；`item_launcher` 不含 `capabilities.launchable` 且含 `grapple_anchor`；objects 全挂 D09。
 - [x] 规则 29 条、certainty 17/11/1、design_* 与入库快照逐字一致、`effects/dedup` 全 tbd；矩阵 15 行 × 10 列，引用的 Rxx 全部闭合。
 - [x] `cave_test` 为 64×36（1024×576）、挂 D11；`ocean.json` 空 entries；rewards 两条引用正确。
-- [x] 占位纹理 **100 张全部内存生成**；玩家动画 **12 条**；场景 **2304 地形 tile + 玩家 idle**；零素材请求（无真实素材时）。
+- [x] 占位纹理 **100 张全部内存生成**；玩家动画 **12 条**；场景 **2304 地形 tile + 玩家 idle**；无真实素材时零素材请求。
 - [x] `texturePlan`/`animations`/`TerrainGrid` 单测覆盖帧规格、单行切格、动画键、越界与调色板防御。
 - [x] dev + `/demo/?debug=1`：canvas 缓冲 `1024×576`、1×/2× 正确、无滚动条、右键菜单阻止、后台 delta 钳制、RunState 共享实例、无失败/4xx 响应、无运行时错误。
 - [x] `?debug=1` 精确匹配才暴露内部实例，`?debug=0` 不暴露；钩子只读、无修改接口。
 - [x] `UIScene` 仍为桩；状态文字在右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压玩家。
-- [x] 截图确认：非黑屏、64×36 占位洞穴 + 玩家 idle；无移动/战斗/交互。
-- [x] 差异清单记录：目录调整、六项定案、分数缩放点击误差、1× 无 inline style、headless Edge + CDP、占位值、D 项、状态通道扩展、白名单 provenance、数据管线、规则/关卡/奖励骨架、step 2 占位与 `?debug=1` 钩子。
-- [x] `README.md`、`AGENTS.md` 已创建并提交：命令表、当前进度、协作约束与提交纪律。
-- [x] `npm run validate:assets` exit 0：100 条目、0 交付、100 项缺失按预期。
-- [x] `npm run build:subpath` + preview `/demo/`：Git Bash / cmd / PowerShell 三壳 exit 0、产物哈希一致（`index-Dq-aV02j.js`）；`/demo/` 页面与 JS 均 200，浏览器冒烟通过。
+- [x] `README.md`、`AGENTS.md` 已创建并提交；命令表、当前进度、协作约束与提交纪律齐全。
+- [x] `npm run validate:assets`（无 PNG）exit 0：100 条目、0 交付、100 项缺失按预期。
+- [x] `npm run build:subpath` + preview `/demo/`：三壳 exit 0、产物哈希一致（step 3 记录 `index-Dq-aV02j.js`）；`/demo/` 页面与 JS 均 200。
+- [x] step 4 `assets:manifest` 幂等；`.gitkeep` 不入清单；manifest 与磁盘一致（6 条测试）。
+- [x] step 4 `assetUrl` 在 `/` 与 `/demo/` 下正确、无双斜杠（4 条测试）。
+- [x] step 4 无素材基线 `100 / 0 / 100 / 0`、零素材请求；道具/玩家 sheet 换图及复原均通过；临时 PNG 时 99 项缺失 exit 1，移除后 100 项缺失 exit 0。
+- [x] step 4 失败回退 `failed=1`，Boot 不崩；`index.html` 内联 favicon，无 `/favicon.ico` 404。
+- [x] step 4 全量：`npx tsc --noEmit` 零错误、164 条单测全绿、`npm run build` / `npm run build:subpath` 成功。
+- [x] step 4 提交 `3303f88`；提交后工作树干净。
 
-**step 4 已验收（2026-11-20）**
+**step 5 已通过（未提交，待用户确认）**
 
-- [x] `assets:manifest` 幂等：空目录输出 `files: []`；`.gitkeep` 不在清单；连续生成结果一致，manifest 与磁盘实际文件一致（`tests/assetManifest.test.ts` 6 条）。
-- [x] `assetUrl` 在 `/` 与 `/demo/` 下均正确，无双斜杠（`tests/assetUrl.test.ts` 4 条）。
-- [x] 无真实素材时：零素材网络请求；`assets.status = planned 100 / real 0 / generated 100 / failed 0`（dev 与 `/demo/?debug=1` 均实测）。
-- [x] 道具换图：临时 16×16 PNG 生效、`real 1 / generated 99 / failed 0`；`fire_bottle_world` 来源 `HTMLImageElement` 16×16；删除复原为 `real 0 / generated 100`、来源 `HTMLCanvasElement`、零素材请求。
-- [x] 玩家换图：临时 128×32 四帧 sheet 生效、`real 1 / generated 99`；`player_idle:idle` 仍 0–3 帧且可播放（frameCount 4）；删除复原。
-- [x] 有临时 PNG 时 `validate:assets` 报 99 项缺失、exit 1；移除后 100 项缺失、exit 0。
-- [x] 加载失败回退：manifest 指向缺失文件时 Boot 不崩、GameScene/UIScene 正常启动、`failed 1 / real 0 / generated 100`；处理了 Phaser 解码失败不触发 `loaderror` 的情况。
-- [x] `npx tsc --noEmit` 零错误、`npx vitest run` 10 文件 / 164 条全绿、`npm run build` 成功（`index-BJhqg3J9.js`）、`npm run build:subpath` 成功（`/demo/assets/index-p4Mb9JzW.js`）。
-- [x] `validate:data` 0 error / 100 warning；`--strict-assets` 100 error / exit 1（无 PNG 时）。
-- [x] 浏览器 dev 与 `/demo/?debug=1`：计数、1×/2×、右键、后台 delta、零 404、零运行时错误；`?debug=0` 不暴露钩子。
-- [x] `index.html` 内联 SVG favicon，`/favicon.ico` 不再 404；不新增 PNG。
-- [ ] 提交门：完整 diff + 结果经用户确认后单次提交；提交前 `git status` 排除 `temp/`、`dist/`、PNG。
+- [x] `src/game/config.ts` 启用 Arcade Physics，gravity 0；全程只用 Arcade 做 XY 速度/碰撞，不重复积分。
+- [x] `normalizeMoveVector` 纯函数：四向、斜向单位化、反向抵消、无输入归零。
+- [x] 玩家 body 由 schema 公式计算：left=10 / top=20；GameScene 无手写魔数。
+- [x] `createTerrainLayer` 返回 `{ count, blockers }`；所有 `!isWalkable` tile 有静态 body（196 个）；玩家与 blockers 有 collider。
+- [x] `createPlayer` 为 Arcade Physics Sprite；速度取 `gameplay/player.json` 的 120。
+- [x] WASD 八向移动；斜向分量 `±84.8528`、模长仍为 120，不变快。
+- [x] 撞墙停住（左墙脚点 `x=22`、右下 `(1002,560)`）、沿墙滑动，不穿透；world/camera bounds 为 1024×576，camera 已 `startFollow(player, true, 1, 1)`。
+- [x] 移动播 `player_run:run_<dir>`，停止播 `player_idle:idle`；朝向相等时优先横向。
+- [x] registry 每帧更新 `scene.playerFoot`、`scene.playerVelocity`、`scene.playerAnimation`（另有 `playerTile`、`playerOrigin`、`playerBody`）。
+- [x] 切后台恢复不瞬移（隐藏 1.3s 位移 0，恢复 250ms 位移 32px）；`wake()` 前 `loop.resetDelta()` 已登记 D15。
+- [x] `npx tsc --noEmit` 零错误；13 文件 / **175 条单测全绿**；`npm run build` 成功（`index-BfhJ5ztg.js`）；三壳 `npm run build:subpath` 成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）。
+- [x] `validate:data` 0 error / 100 warning；`validate:assets`（无 PNG）100 条目 / 0 存在 / 100 问题 / exit 0。
+- [x] dev 与 `/demo/?debug=1` 浏览器：八向、斜向、撞墙/滑动、相机、后台恢复、无 404、无运行时错误；`?debug=0` 不暴露钩子。
+- [ ] 提交门：完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 八向移动、脚位相机与地形碰撞`；提交前 `git status` 排除 `temp/`、`dist/`、PNG。
 
 **待后续步骤**
 
@@ -387,6 +463,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 6. ~~`docs/验收追踪.md` 是否入库~~ **已定案（2026-11-20）**：入库，T01–T31 初始全部“未运行”。
 7. 真实 `cave`/`ocean` 布局 rows：仍由用户/策划提供，或另开「关卡布局」步骤。
 8. ~~D13~~ **已接受（2026-11-20）**：占位 spritesheet 按 `frame_count` 单行排布；真实 `player_run` 为 6×4，单行帧号仍 0–23，换真图不影响动画。D14 已按评审收紧为 `?debug=1` 精确匹配的只读钩子；真实素材加载入口已在 step 4 以 manifest 实现并实测。
+9. **step 5 无新增设计待定项**：速度 120、碰撞体 12×12、center_offset (0,-6) 均取自已入库数据/只读 schema。工程差异已登记 D15（`wake()` 前 `loop.resetDelta()`，防止 Arcade 积分离开期间的大 delta）与 D16（`deep_water` 的 `collides=false` 与 `!isWalkable` 碰撞口径冲突，待水系交互步骤确认）；不改设计值。
 
 ---
 

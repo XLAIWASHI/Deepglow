@@ -7,7 +7,7 @@
 - Phaser 3.90.0 + TypeScript `~5.9.3`（strict）+ Vite 7 + Vitest 4；Node `>= 20.19`。
 - 逻辑分辨率 `1024×576`，`TILE_SIZE = 16`，`Scale.NONE + setZoom` 做整数/分数缩放。
 - 入口 `src/main.ts`：先创建唯一 `RunState`，通过构造函数注入 `GameScene`；可见性守卫与场景共用该实例。
-- 当前为 Day-1 静态场景：64×36 占位洞穴 + 玩家 idle，无移动/输入/战斗/道具。
+- 当前为 Day-1 移动场景：64×36 占位洞穴 + WASD 八向移动、Arcade 墙体碰撞、相机跟随；无战斗/道具/交互/敌人。
 
 ## 硬约束
 
@@ -41,7 +41,7 @@ npm run validate:data:strict   # 100 error / exit 1（无 PNG，预期）
 npm run validate:assets        # 无 PNG 时如实报 0 项、exit 0
 ```
 
-- 单测当前 164 条（10 个文件）。
+- 单测当前 175 条（13 个文件）。
 - `dev` / `build` / `build:subpath` 会自动重生成 manifest；`test` / `typecheck` 使用已提交版本。
 - 换图流程：放文件 → `npm run assets:manifest` → 重启 dev；删文件后再执行一次 manifest 复原。
 - 三壳构建（Git Bash / cmd / PowerShell）都应执行 `npm run build:subpath` 成功，且 `dist/index.html` 引用 `/demo/assets/...`。
@@ -65,13 +65,14 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - 纯规划/查询模块（如 `texturePlan`、`TerrainGrid`）不依赖 Phaser，保持 Node 单测可跑；Phaser 类型用 `import type`。
 - 占位纹理只在内存生成、不得产生额外素材请求；真实素材仅按 manifest + assets JSON `path` 加载，失败回退占位。
 - 玩家 origin 取素材 JSON 的 `anchor`；spritesheet 用 `frame_size` + `sheet` 的 `frame_count` / `margin_px` / `spacing_px`。
+- Arcade 只负责 XY 速度与碰撞，不重复积分位置；玩家 body offset 由 `arcadeBody` 按 schema 公式计算。
 - `TerrainGrid` 越界语义：`null`/`-1`、不可走、碰撞、摩擦 1。
 - 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。
 
 ## 当前状态（2026-11-20）
 
-- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`。
-- step 4 已实测、待确认提交：manifest 真实素材加载、占位回退、道具与玩家 sheet 换图均通过；单测 164 条。
+- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`、真实素材加载 `3303f88`。
+- step 5 已实测、待确认提交：WASD 八向移动、斜向不加速、墙体碰撞/滑动、相机 bounds/follow、后台恢复不跳步；单测 175 条。
 - 真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
 
 ## 关键文件
@@ -82,5 +83,8 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - 素材入口：`src/assets/AssetLoader.ts`（manifest → 真实 image/spritesheet，缺失回退占位）
 - 素材清单生成：`scripts/export-asset-manifest.ts` → `src/assets/publicAssets.generated.json`
 - URL 拼接：`src/assets/assetUrl.ts`
+- 输入：`src/systems/input/InputMap.ts`
+- 玩家控制：`src/entities/player/PlayerController.ts`
+- body 偏移：`src/systems/physics/arcadeBody.ts`
 - 地形查询：`src/systems/map/TerrainGrid.ts`
 - 场景：`src/scenes/{BootScene,GameScene,UIScene}.ts`

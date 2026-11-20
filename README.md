@@ -5,11 +5,12 @@ Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
 
 ## 当前进度（2026-11-20）
 
-- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收均已提交。
-- step 4 已实现真实素材加载入口（manifest），道具换图与玩家 sheet 换图均实测通过；待用户确认后提交。
-- Day-1 场景：`cave_test` 64×36 占位洞穴 + 玩家 idle；无移动/输入/战斗/道具。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口均已提交。
+- step 5 已实现 WASD 八向移动、Arcade 地形碰撞、脚点相机跟随、idle/run 动画；全量实测通过，待用户确认后提交。
+- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动；无攻击/道具/交互/敌人/UI 交互/音效。
 - 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
 - 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
+- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation`，均每帧刷新覆盖。
 - `UIScene` 仍是桩，只在右上角显示画布尺寸与 `schema_version`。
 
 ## 环境要求
@@ -72,9 +73,12 @@ npm run dev
 src/assets       纹理规划、内存占位、素材清单入口、动画注册
 src/config       xlsx 映射、数据校验、设计数据生成
 src/data         25 个生成 JSON
-src/game         缩放、RunState、全局配置
-src/scenes       BootScene / GameScene（Day-1 静态场景）/ UIScene（桩）
-src/systems/map  TerrainGrid
+src/entities     PlayerController（速度、朝向、idle/run 动画）
+src/game          缩放、RunState、全局配置
+src/scenes       BootScene / GameScene（移动与碰撞接线）/ UIScene（桩）
+src/systems/input   InputMap（WASD + 归一化移动向量）
+src/systems/map     TerrainGrid
+src/systems/physics arcadeBody（schema body 偏移）
 src/world        SpriteFactory
 scripts          数据管线、校验、子路径构建
 docs             设计文档与计划（只读约束见下）
@@ -96,6 +100,6 @@ tests            Vitest 单测与生成快照
 
 ## 下一步
 
-1. step 4 结果经用户确认后做唯一提交：`feat: 真实素材加载入口与换图验收`。
+1. step 5 结果经用户确认后做唯一提交：`feat: 八向移动、脚位相机与地形碰撞`。
 2. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
 3. audio/fonts 真实加载在对应素材交付后补。

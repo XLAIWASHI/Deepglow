@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import {
+  facingFromMove,
+  runAnimationKeyFor,
+} from '../src/entities/player/PlayerController';
+
+const DIAGONAL = Math.SQRT1_2;
+
+describe('facingFromMove', () => {
+  it('取绝对值较大的轴', () => {
+    expect(facingFromMove({ x: 1, y: 0.2 })).toBe('right');
+    expect(facingFromMove({ x: -1, y: -0.2 })).toBe('left');
+    expect(facingFromMove({ x: 0.2, y: 1 })).toBe('down');
+    expect(facingFromMove({ x: -0.2, y: -1 })).toBe('up');
+  });
+
+  it('斜向等值时优先横向', () => {
+    expect(facingFromMove({ x: DIAGONAL, y: DIAGONAL })).toBe('right');
+    expect(facingFromMove({ x: -DIAGONAL, y: -DIAGONAL })).toBe('left');
+  });
+
+  it('零向量保留上一次朝向', () => {
+    expect(facingFromMove({ x: 0, y: 0 }, 'up')).toBe('up');
+    expect(facingFromMove({ x: 0, y: 0 })).toBe('down');
+  });
+});
+
+describe('runAnimationKeyFor', () => {
+  it('四向动画键符合 player_run:run_<dir>', () => {
+    expect(runAnimationKeyFor('down')).toBe('player_run:run_down');
+    expect(runAnimationKeyFor('up')).toBe('player_run:run_up');
+    expect(runAnimationKeyFor('left')).toBe('player_run:run_left');
+    expect(runAnimationKeyFor('right')).toBe('player_run:run_right');
+  });
+});
