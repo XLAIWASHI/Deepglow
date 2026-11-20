@@ -1,0 +1,898 @@
+import type { Certainty } from '../types/common';
+import type { Capabilities, ItemCategory, Physical, UseMode } from '../types/gameplay';
+import type { RuleEvent, StateChannel } from '../types/interaction';
+
+export const TBD_KEYWORDS = ['待确认', '待定', '未定'] as const;
+export const SUGGESTED_KEYWORDS = ['建议'] as const;
+export const CONFIRMED_KEYWORDS = ['确认'] as const;
+
+export interface CertaintyParseResult {
+  certainty: Certainty;
+  error: string | null;
+}
+
+/**
+ * 顺序判定：tbd 关键词优先，其次建议，再其次必须显式出现"确认"才算 confirmed。
+ * 三段都不命中返回错误——否则将来改表或误填一格散文，就会被静默归成 confirmed。
+ */
+export function parseCertainty(rawText: string): CertaintyParseResult {
+  const text = rawText.trim();
+  if (text.length === 0) return { certainty: 'confirmed', error: '确定性文本为空' };
+  for (const keyword of TBD_KEYWORDS) {
+    if (text.includes(keyword)) return { certainty: 'tbd', error: null };
+  }
+  for (const keyword of SUGGESTED_KEYWORDS) {
+    if (text.includes(keyword)) return { certainty: 'suggested', error: null };
+  }
+  for (const keyword of CONFIRMED_KEYWORDS) {
+    if (text.includes(keyword)) return { certainty: 'confirmed', error: null };
+  }
+  return { certainty: 'confirmed', error: `确定性文本没有可判定关键词：${rawText}` };
+}
+
+export function certaintyFromText(rawText: string): Certainty {
+  const parsed = parseCertainty(rawText);
+  if (parsed.error) throw new Error(`${parsed.error}: ${rawText}`);
+  return parsed.certainty;
+}
+
+const SNAKE_FRAGMENT = /^[a-z0-9_]+$/;
+const PAREN_PATTERN = /[（(]([^（()）]*)[)）]/g;
+
+export interface TokenizeResult {
+  tokens: string[];
+  /** 逐字保留的自然语言片段（含被剥出的括注）。 */
+  notes: string[];
+}
+
+/**
+ * 设计列词法归一：切分 → 剥括注 → 非 snake_case 片段整体进 notes（不查表、不报未知）
+ * → 只有纯 ASCII snake_case 片段才参与查表。
+ */
+export function tokenizeDesignCell(rawText: string): TokenizeResult {
+  const tokens: string[] = [];
+  const notes: string[] = [];
+  for (const rawFragment of rawText.split(/[;；]/)) {
+    const fragment = rawFragment.trim();
+    if (fragment.length === 0) continue;
+    let withoutParens = fragment;
+    PAREN_PATTERN.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = PAREN_PATTERN.exec(fragment)) !== null) {
+      const inner = (match[1] ?? '').trim();
+      if (inner.length > 0) notes.push(inner);
+    }
+    withoutParens = withoutParens.replace(PAREN_PATTERN, '').trim();
+    if (withoutParens.length === 0) continue;
+    if (SNAKE_FRAGMENT.test(withoutParens)) {
+      tokens.push(withoutParens);
+    } else {
+      notes.push(withoutParens);
+    }
+  }
+  return { tokens, notes };
+}
+
+export const CAPABILITY_TOKENS = [
+  'pushable',
+  'springable',
+  'launchable',
+  'grappleable',
+  'heat_carrier',
+  'rotatable',
+] as const;
+
+export const TAG_TOKENS = [
+  'fragile',
+  'detonatable',
+  'retained',
+  'weapon',
+  'impact_source',
+  'tether_source',
+] as const;
+
+/** 来源标签列（道具总表第 6 列）白名单，全部落 tags。 */
+export const SOURCE_TAG_TOKENS = [
+  'bottle',
+  'device',
+  'tool',
+  'rolling_object',
+  'weapon',
+  'special',
+  'heat_source',
+  'cold_source',
+  'wind_source',
+  'oil_source',
+  'water_source',
+  'attraction_source',
+  'tether_source',
+  'impact_source',
+  'repulsion_source',
+  'form_source',
+  'explosive',
+  'spring',
+  'launcher',
+] as const;
+
+export type TokenDisposition = 'capability' | 'tag' | 'physical' | 'use_mode';
+
+/** 第 14 列 token 归属；实际出现的 12 个之外，retained/weapon 保留映射来源。 */
+export const CAPABILITY_COLUMN_DISPOSITION: Readonly<Record<string, TokenDisposition>> = {
+  pushable: 'capability',
+  springable: 'capability',
+  launchable: 'capability',
+  grappleable: 'capability',
+  heat_carrier: 'capability',
+  rotatable: 'capability',
+  fragile: 'tag',
+  detonatable: 'tag',
+  retained: 'tag',
+  weapon: 'tag',
+  impact_source: 'tag',
+  tether_source: 'tag',
+  anchored: 'physical',
+  consumable: 'use_mode',
+};
+
+export class UnknownDesignTokenError extends Error {
+  constructor(
+    readonly token: string,
+    readonly column: string,
+  ) {
+    super(`未知设计 token ${token}（列：${column}）`);
+    this.name = 'UnknownDesignTokenError';
+  }
+}
+
+export function dispositionOf(token: string, column: string): TokenDisposition {
+  const found = CAPABILITY_COLUMN_DISPOSITION[token];
+  if (!found) throw new UnknownDesignTokenError(token, column);
+  return found;
+}
+
+export function assertSourceTag(token: string): void {
+  if (!(SOURCE_TAG_TOKENS as readonly string[]).includes(token)) {
+    throw new UnknownDesignTokenError(token, '来源标签');
+  }
+}
+
+export function dedupeSorted(...groups: string[][]): string[] {
+  return [...new Set(groups.flat())].sort();
+}
+
+export const CATEGORY_BY_ZH: Readonly<Record<string, ItemCategory>> = {
+  瓶子: 'bottle',
+  功能: 'functional',
+  武器: 'weapon',
+  特殊: 'special',
+};
+
+export const USE_MODE_KEYWORDS: ReadonlyArray<{ mode: UseMode; keywords: readonly string[] }> = [
+  { mode: 'throw', keywords: ['投掷', '投出'] },
+  { mode: 'place', keywords: ['放置'] },
+  { mode: 'attract', keywords: ['吸引'] },
+  { mode: 'tether', keywords: ['拉拽'] },
+  { mode: 'consume', keywords: ['食用'] },
+];
+
+export function useModeFromText(rawText: string): UseMode {
+  const matched = USE_MODE_KEYWORDS.filter((entry) =>
+    entry.keywords.some((keyword) => rawText.includes(keyword)),
+  ).map((entry) => entry.mode);
+  const unique = [...new Set(matched)];
+  if (unique.length !== 1) {
+    throw new Error(`使用方式无法唯一归一（命中 ${unique.length} 个）：${rawText}`);
+  }
+  return unique[0] as UseMode;
+}
+
+export interface DesignRow {
+  id: string;
+  cells: Record<string, string>;
+}
+
+export const PHYSICAL_COLUMNS: ReadonlyArray<{
+  header: string;
+  field: PhysicalKey;
+  kind: 'number' | 'boolean';
+}> = [
+  { header: '质量_游戏单位', field: 'mass', kind: 'number' },
+  { header: '摩擦衰减_每秒', field: 'friction', kind: 'number' },
+  { header: '反弹比例', field: 'restitution', kind: 'number' },
+  { header: '起动冲量门槛', field: 'push_resistance', kind: 'number' },
+  { header: '固定实体_0否1是', field: 'anchored', kind: 'boolean' },
+  { header: '磁力响应', field: 'magnetic_response', kind: 'number' },
+  { header: '冲击触发门槛_游戏冲量', field: 'impact_threshold', kind: 'number' },
+];
+
+export type PhysicalKey = keyof Physical;
+export type NumericPhysicalKey = Exclude<PhysicalKey, 'anchored' | 'durability'>;
+
+export const ELEMENTAL_COLUMNS: ReadonlyArray<{ header: string; key: string }> = [
+  { header: '热容量', key: 'heat_capacity' },
+  { header: '本体可燃性', key: 'flammability' },
+  { header: '保热系数', key: 'heat_retention' },
+  { header: '受风系数', key: 'wind_exposure' },
+];
+
+export const INITIAL_STATE_COLUMNS: ReadonlyArray<{ header: string; key: string }> = [
+  { header: '初始温度', key: 'temperature' },
+  { header: '初始潮湿度', key: 'wetness' },
+];
+
+/** xlsx 无对应列，按 0 缺省落库，登记 实现差异清单.md。 */
+export const INITIAL_STATE_ZERO_DEFAULTS = ['oil_amount', 'surface_heat'] as const;
+
+export const RETAINED_TAG_COLUMN = '保留在场景';
+
+/** 无 JSON 归属的结构列：不新造字段，只登记 D 项。 */
+export const UNMAPPED_PHYSICAL_COLUMNS: ReadonlyArray<{ header: string; tbd_ref: string }> = [
+  { header: '可作抓钩固定端', tbd_ref: 'D01' },
+];
+
+export interface DualSourcePair {
+  field: string;
+  designToken: string;
+  sheet: '物理属性' | '元素与能力';
+  column: string;
+}
+
+/** 布尔能力的两个来源；字段映射明文指定结构化列为准。 */
+export const DUAL_SOURCE_PAIRS: readonly DualSourcePair[] = [
+  { field: 'capabilities.launchable', designToken: 'launchable', sheet: '物理属性', column: '可发射' },
+  { field: 'capabilities.springable', designToken: 'springable', sheet: '物理属性', column: '可弹起' },
+  { field: 'physical.anchored', designToken: 'anchored', sheet: '物理属性', column: '固定实体_0否1是' },
+  {
+    field: 'capabilities.heat_carrier',
+    designToken: 'heat_carrier',
+    sheet: '元素与能力',
+    column: '可携热',
+  },
+];
+
+export interface KnownConflict {
+  id: string;
+  field: string;
+  tbd_ref: string;
+  reason: string;
+}
+
+/**
+ * 双源不一致默认 error。此表把已提交给用户、尚未定案的个别冲突降级为 warning；
+ * 定案后删除条目即恢复为 error。只允许 (id, field) 精确匹配，禁止通配符。
+ */
+export const KNOWN_CONFLICTS: readonly KnownConflict[] = [
+  {
+    id: 'repulsion_ball',
+    field: 'capabilities.springable',
+    tbd_ref: 'P13',
+    reason: '物理属性 可弹起=1，道具总表 能力 列未列 springable；按结构化列取 true',
+  },
+];
+
+export function assertKnownConflictShape(conflict: KnownConflict): void {
+  if (!/^[a-z0-9_]+$/.test(conflict.id) || !/^[a-z][a-z0-9_.]*$/.test(conflict.field)) {
+    throw new Error(
+      `KNOWN_CONFLICTS 只允许 (id, field) 精确匹配，禁止通配符：${conflict.id}/${conflict.field}`,
+    );
+  }
+}
+
+for (const conflict of KNOWN_CONFLICTS) assertKnownConflictShape(conflict);
+
+function findConflict(id: string, field: string): KnownConflict | undefined {
+  return KNOWN_CONFLICTS.find((c) => c.id === id && c.field === field);
+}
+
+export interface MappingIssue {
+  level: 'error' | 'warning';
+  id: string;
+  message: string;
+  tbd_ref?: string;
+}
+
+export interface MappedItemCore {
+  id: string;
+  tags: string[];
+  capabilities: Capabilities;
+  physical: Physical;
+  use_speed?: number;
+  use_range_px?: number;
+  notes: string[];
+  issues: MappingIssue[];
+}
+
+function toBool(cell: string | undefined): boolean | null {
+  const text = (cell ?? '').trim();
+  if (text === '1') return true;
+  if (text === '0') return false;
+  return null;
+}
+
+function toNumber(cell: string | undefined): number | null {
+  const text = (cell ?? '').trim();
+  if (text.length === 0) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+export interface ItemRowInput {
+  id: string;
+  useText: string;
+  sourceTagsText: string;
+  statePayloadText: string;
+  capabilitiesText: string;
+  certaintyText: string;
+  physicalCells: Record<string, string>;
+  elementalCells: Record<string, string>;
+  extraTbdRefs: string[];
+  /** 物理属性「数值说明_全部建议」原文。 */
+  physicalNoteText?: string;
+  /** 元素与能力「使用释放载荷_建议」原文。 */
+  payloadHintText?: string;
+  /** 元素与能力「语义与待定项」原文。 */
+  semanticsText?: string;
+}
+
+export interface MappedItemRow extends MappedItemCore {
+  certainty: Certainty;
+  tbd_refs: string[];
+  use_mode: UseMode;
+  elemental: Record<string, number>;
+  initial_state: Record<string, number>;
+  /** 道具总表第 7 列原文，逐字保留，永不解析。 */
+  design_state_payload: string;
+}
+
+const ELEMENTAL_KEY_BY_HEADER: Readonly<Record<string, string>> = Object.fromEntries(
+  ELEMENTAL_COLUMNS.map((column) => [column.header, column.key]),
+);
+
+const INITIAL_STATE_KEY_BY_HEADER: Readonly<Record<string, string>> = Object.fromEntries(
+  INITIAL_STATE_COLUMNS.map((column) => [column.header, column.key]),
+);
+
+interface TokenColumnMapping {
+  notes: string[];
+  /** 来源标签列 token（全部落 tags）。 */
+  sourceTagTokens: string[];
+  /** 能力列归一后仍属于 tags 的 token。 */
+  designTags: string[];
+  capabilities: Capabilities;
+  anchoredFromDesign: boolean | null;
+  useModeFromDesign: UseMode | null;
+  capabilityTokenList: string[];
+  issues: MappingIssue[];
+}
+
+/** 第 6 列与第 14 列的公共词法归一；道具与武器两行必须走同一套规则，否则两处实现会慢慢漂移。 */
+export function mapTokenColumns(
+  id: string,
+  sourceTagsText: string,
+  capabilitiesText: string,
+): TokenColumnMapping {
+  const issues: MappingIssue[] = [];
+  const notes: string[] = [];
+
+  const sourceTags = tokenizeDesignCell(sourceTagsText);
+  for (const token of sourceTags.tokens) {
+    try {
+      assertSourceTag(token);
+    } catch (error) {
+      issues.push({
+        level: 'error',
+        id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  notes.push(...sourceTags.notes);
+
+  const capabilityTokens = tokenizeDesignCell(capabilitiesText);
+  notes.push(...capabilityTokens.notes);
+
+  const capabilities: Capabilities = {};
+  const designTags: string[] = [];
+  let anchoredFromDesign: boolean | null = null;
+  let useModeFromDesign: UseMode | null = null;
+
+  for (const token of capabilityTokens.tokens) {
+    let disposition: TokenDisposition;
+    try {
+      disposition = dispositionOf(token, '能力');
+    } catch (error) {
+      issues.push({
+        level: 'error',
+        id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      continue;
+    }
+    if (disposition === 'capability') {
+      capabilities[token as keyof Capabilities] = true;
+    } else if (disposition === 'tag') {
+      designTags.push(token);
+    } else if (disposition === 'physical') {
+      anchoredFromDesign = true;
+    } else {
+      useModeFromDesign = 'consume';
+    }
+  }
+
+  return {
+    notes,
+    sourceTagTokens: sourceTags.tokens,
+    designTags,
+    capabilities,
+    anchoredFromDesign,
+    useModeFromDesign,
+    capabilityTokenList: capabilityTokens.tokens,
+    issues,
+  };
+}
+
+/**
+ * 单个道具行的设计→运行映射。结构化列（物理属性/元素与能力）优先于道具总表
+ * 第 14 列的自然语言 token；两源同时存在且不一致时按 KNOWN_CONFLICTS 决定 error/warning。
+ */
+export function mapItemRow(input: ItemRowInput): MappedItemRow {
+  const issues: MappingIssue[] = [];
+  const notes: string[] = [];
+
+  const certaintyParsed = parseCertainty(input.certaintyText);
+  if (certaintyParsed.error) {
+    issues.push({ level: 'error', id: input.id, message: certaintyParsed.error });
+  }
+  notes.push(input.certaintyText);
+  for (const prose of [input.physicalNoteText, input.payloadHintText, input.semanticsText]) {
+    if (prose !== undefined && prose.trim().length > 0) notes.push(prose);
+  }
+
+  const tokens = mapTokenColumns(input.id, input.sourceTagsText, input.capabilitiesText);
+  notes.push(...tokens.notes);
+  issues.push(...tokens.issues);
+  const { capabilities, designTags } = tokens;
+  const physicalAnchoredFromDesign = tokens.anchoredFromDesign;
+  const useModeFromDesign = tokens.useModeFromDesign;
+
+
+  const physical: Physical = {
+    mass: 0,
+    friction: 0,
+    restitution: 0,
+    push_resistance: 0,
+    static_resistance: 0,
+    magnetic_response: 0,
+    anchored: false,
+    impact_threshold: 0,
+  };
+  let hasPhysicalRow = false;
+  for (const column of PHYSICAL_COLUMNS) {
+    const cell = input.physicalCells[column.header];
+    if (column.kind === 'boolean') {
+      const value = toBool(cell);
+      if (value !== null) {
+        hasPhysicalRow = true;
+        if (column.field === 'anchored') physical.anchored = value;
+      }
+    } else {
+      const value = toNumber(cell);
+      if (value !== null) {
+        hasPhysicalRow = true;
+        physical[column.field as NumericPhysicalKey] = value;
+      }
+    }
+  }
+
+  for (const pair of DUAL_SOURCE_PAIRS) {
+    const structuredCell =
+      pair.sheet === '物理属性' ? input.physicalCells[pair.column] : input.elementalCells[pair.column];
+    const structured = toBool(structuredCell);
+    const fromDesignToken = tokens.capabilityTokenList.includes(pair.designToken);
+    if (structured === null) {
+      if (fromDesignToken) {
+        issues.push({
+          level: 'error',
+          id: input.id,
+          message: `${pair.field} 只在能力列出现，结构化表缺 ${pair.column} 值`,
+        });
+      }
+      continue;
+    }
+    if (structured !== fromDesignToken) {
+      const conflict = findConflict(input.id, pair.field);
+      if (conflict) {
+        issues.push({
+          level: 'warning',
+          id: input.id,
+          tbd_ref: conflict.tbd_ref,
+          message: `双源冲突 ${pair.field}：结构化列=${structured}，能力列=${fromDesignToken}；按结构化列取值。${conflict.reason}`,
+        });
+      } else {
+        issues.push({
+          level: 'error',
+          id: input.id,
+          message: `双源冲突 ${pair.field}：结构化列=${structured}，能力列=${fromDesignToken}`,
+        });
+      }
+    }
+    applyDualSourceField(physical, capabilities, pair.field, structured);
+  }
+
+  if (physicalAnchoredFromDesign !== null && !hasPhysicalRow) {
+    issues.push({
+      level: 'error',
+      id: input.id,
+      message: '能力列出现 anchored，但物理属性表整行缺失',
+    });
+  }
+
+  const retained = toBool(input.physicalCells[RETAINED_TAG_COLUMN]);
+  if (retained === null) {
+    issues.push({ level: 'error', id: input.id, message: `缺少 ${RETAINED_TAG_COLUMN} 列值` });
+  } else if (retained) {
+    designTags.push('retained');
+  }
+  if (physical.mass <= 0) {
+    issues.push({ level: 'error', id: input.id, message: 'physical.mass 必须大于 0' });
+  }
+  const misplaced = designTags.filter(
+    (tag) =>
+      (CAPABILITY_TOKENS as readonly string[]).includes(tag) ||
+      CAPABILITY_COLUMN_DISPOSITION[tag] === 'physical' ||
+      CAPABILITY_COLUMN_DISPOSITION[tag] === 'use_mode',
+  );
+  if (misplaced.length > 0) {
+    issues.push({
+      level: 'error',
+      id: input.id,
+      message: `布尔能力/使用方式被错误归入 tags：${misplaced.join(', ')}`,
+    });
+  }
+
+  const elemental: Record<string, number> = {};
+  for (const [header, key] of Object.entries(ELEMENTAL_KEY_BY_HEADER)) {
+    const value = toNumber(input.elementalCells[header]);
+    if (value === null) {
+      issues.push({ level: 'error', id: input.id, message: `元素表缺少 ${header}` });
+      continue;
+    }
+    elemental[key] = value;
+  }
+
+  const initialState: Record<string, number> = {};
+  for (const [header, key] of Object.entries(INITIAL_STATE_KEY_BY_HEADER)) {
+    const value = toNumber(input.elementalCells[header]);
+    if (value === null) {
+      issues.push({ level: 'error', id: input.id, message: `元素表缺少 ${header}` });
+      continue;
+    }
+    initialState[key] = value;
+  }
+  for (const key of INITIAL_STATE_ZERO_DEFAULTS) initialState[key] = 0;
+
+  let useMode: UseMode;
+  try {
+    useMode = useModeFromText(input.useText);
+  } catch (error) {
+    issues.push({
+      level: 'error',
+      id: input.id,
+      message: error instanceof Error ? error.message : String(error),
+    });
+    useMode = 'throw';
+  }
+  if (useModeFromDesign !== null && useModeFromDesign !== useMode) {
+    issues.push({
+      level: 'error',
+      id: input.id,
+      message: `consumable token 与使用方式列冲突：${useModeFromDesign} vs ${useMode}`,
+    });
+  }
+
+  const speed = toNumber(input.physicalCells['速度_px每秒']);
+  const range = toNumber(input.physicalCells['射程_px']);
+  if (speed === null || range === null) {
+    issues.push({ level: 'error', id: input.id, message: '缺少速度/射程列' });
+  }
+
+  const autoRefs: string[] = [];
+  for (const column of UNMAPPED_PHYSICAL_COLUMNS) {
+    if (toBool(input.physicalCells[column.header]) !== true) continue;
+    autoRefs.push(column.tbd_ref);
+    issues.push({
+      level: 'warning',
+      id: input.id,
+      tbd_ref: column.tbd_ref,
+      message: `${column.header}=1 在 xlsx 字段映射里没有 JSON 归属，不新造字段，挂 ${column.tbd_ref} 待定案`,
+    });
+  }
+
+  const tbd_refs = [...new Set([...input.extraTbdRefs, ...autoRefs])].sort();
+  if (certaintyParsed.certainty === 'tbd' && tbd_refs.length === 0) {
+    issues.push({ level: 'error', id: input.id, message: 'certainty=tbd 但没有任何 tbd_refs' });
+  }
+
+  return {
+    id: input.id,
+    certainty: certaintyParsed.certainty,
+    tbd_refs,
+    use_mode: useMode,
+    tags: dedupeSorted(tokens.sourceTagTokens, designTags),
+    capabilities,
+    physical,
+    elemental,
+    initial_state: initialState,
+    use_speed: speed ?? 0,
+    use_range_px: range ?? 0,
+    design_state_payload: input.statePayloadText,
+    notes,
+    issues,
+  };
+}
+
+function applyDualSourceField(
+  physical: Physical,
+  capabilities: Capabilities,
+  field: string,
+  value: boolean,
+): void {
+  if (field === 'physical.anchored') {
+    physical.anchored = value;
+    return;
+  }
+  const key = field.split('.')[1] as keyof Capabilities;
+  capabilities[key] = value;
+  if (!value) delete capabilities[key];
+}
+
+export interface WeaponRowInput {
+  id: string;
+  sourceTagsText: string;
+  statePayloadText: string;
+  capabilitiesText: string;
+  certaintyText: string;
+  /** 物理属性表里武器只填了 射程_px / 速度_px每秒 / 冲击触发门槛。 */
+  physicalCells: Record<string, string>;
+  extraTbdRefs: string[];
+  physicalNoteText?: string;
+  payloadHintText?: string;
+  semanticsText?: string;
+}
+
+export interface WeaponAttackSuggestion {
+  mode: 'melee' | 'projectile';
+  base_damage: number;
+  impulse: number;
+  interval_ms: number;
+  /** 设计原文，逐字保留：数值是人读出来的建议，不允许程序解析散文。 */
+  source_quote: string;
+}
+
+/**
+ * 武器没有任何结构化数值列（物理属性/元素与能力两行整格为空），设计只在
+ * 数值说明与使用释放载荷两格给了散文建议。这里逐条手工登记出处；
+ * interval_ms 文档未给（P08 攻击节奏待确认），属本工程自定占位。
+ */
+export const WEAPON_ATTACK_SUGGESTIONS: Readonly<Record<string, WeaponAttackSuggestion>> = {
+  pistol: {
+    mode: 'projectile',
+    base_damage: 8,
+    impulse: 30,
+    interval_ms: 400,
+    source_quote: 'base_damage=8;impulse=30',
+  },
+  knife: {
+    mode: 'melee',
+    base_damage: 10,
+    impulse: 60,
+    interval_ms: 350,
+    source_quote: '近战基础伤害10、冲量60建议',
+  },
+};
+
+export interface MappedWeaponRow {
+  id: string;
+  certainty: Certainty;
+  tbd_refs: string[];
+  tags: string[];
+  capabilities: Capabilities;
+  design_state_payload: string;
+  attack: WeaponAttackSuggestion & { range_px: number; projectile_speed: number };
+  notes: string[];
+  issues: MappingIssue[];
+}
+
+/**
+ * 武器行映射：不生成 physical/elemental/initial_state——两张表里武器整行为空，
+ * "武器装备本体不参与场景物理"是数值说明列原话。
+ */
+export function mapWeaponRow(input: WeaponRowInput): MappedWeaponRow {
+  const notes: string[] = [input.certaintyText];
+  for (const prose of [input.physicalNoteText, input.payloadHintText, input.semanticsText]) {
+    if (prose !== undefined && prose.trim().length > 0) notes.push(prose);
+  }
+
+  const tokens = mapTokenColumns(input.id, input.sourceTagsText, input.capabilitiesText);
+  notes.push(...tokens.notes);
+  const issues: MappingIssue[] = [...tokens.issues];
+
+  const certaintyParsed = parseCertainty(input.certaintyText);
+  if (certaintyParsed.error) {
+    issues.push({ level: 'error', id: input.id, message: certaintyParsed.error });
+  }
+
+  for (const token of tokens.capabilityTokenList) {
+    const disposition = CAPABILITY_COLUMN_DISPOSITION[token];
+    if (disposition === 'physical' || disposition === 'use_mode') {
+      issues.push({
+        level: 'error',
+        id: input.id,
+        message: `武器能力列出现 ${disposition} 归属的 token：${token}`,
+      });
+    }
+  }
+
+  const suggestion = WEAPON_ATTACK_SUGGESTIONS[input.id];
+  if (!suggestion) {
+    issues.push({
+      level: 'error',
+      id: input.id,
+      message: '武器缺少登记过的攻击建议，散文数值不允许由程序解析',
+    });
+  }
+
+  return {
+    id: input.id,
+    // 弹药与攻击节奏（P08）未定案，武器条目一律标 tbd；第 12 列原文仍完整留在 notes。
+    certainty: 'tbd',
+    tbd_refs: [...new Set([...input.extraTbdRefs, 'P08'])].sort(),
+    tags: dedupeSorted(tokens.sourceTagTokens, tokens.designTags),
+    capabilities: tokens.capabilities,
+    design_state_payload: input.statePayloadText,
+    attack: {
+      ...(suggestion ?? {
+        mode: 'melee' as const,
+        base_damage: 0,
+        impulse: 0,
+        interval_ms: 0,
+        source_quote: '',
+      }),
+      range_px: toNumber(input.physicalCells['射程_px']) ?? 0,
+      projectile_speed: toNumber(input.physicalCells['速度_px每秒']) ?? 0,
+    },
+    notes,
+    issues,
+  };
+}
+
+export const STATE_CHANNEL_ALIASES: Readonly<Record<string, StateChannel>> = {  thermal: 'thermal',
+  movement_modifier: 'movement_modifier',
+  coating: 'coating',
+  payload: 'payload',
+  motion: 'motion',
+  lifecycle: 'lifecycle',
+  device: 'device',
+  form: 'form',
+  feedback: 'feedback',
+  'feedback/status': 'feedback',
+};
+
+export function normalizeStateChannel(raw: string): StateChannel | null {
+  return STATE_CHANNEL_ALIASES[raw.trim()] ?? null;
+}
+
+/** xlsx 状态表把三个设备状态写在同一行，拆分后总数为 16。 */
+export const SPLIT_STATE_ROWS: Readonly<Record<string, string[]>> = {
+  'aiming/locked/loaded': ['aiming', 'locked', 'loaded'],
+};
+
+export const EXPECTED_STATE_IDS = [
+  'burning',
+  'frozen',
+  'slowed',
+  'wet',
+  'oiled',
+  'heat_attached',
+  'airborne',
+  'armed',
+  'resting_pending',
+  'triggered',
+  'scalded',
+  'broken',
+  'aiming',
+  'locked',
+  'loaded',
+  'transformed',
+] as const;
+
+export const EVENT_TOKEN_ALIASES: Readonly<Record<string, RuleEvent>> = {
+  use: 'use',
+  projectile_hit: 'projectile_hit',
+  melee_hit: 'melee_hit',
+  collision: 'collision',
+  contact: 'collision',
+  hook_hit: 'projectile_hit',
+  force_applied: 'force_applied',
+  entered_area: 'entered_area',
+  area_tick: 'area_tick',
+  element_tick: 'element_tick',
+  contact_tick: 'contact_tick',
+  near_center: 'near_center',
+  state_changed: 'state_changed',
+  triggered: 'state_changed',
+  landed: 'landed',
+  timer_expired: 'timer_expired',
+  rest_timer: 'timer_expired',
+  range_end: 'range_end',
+  payload_release: 'payload_release',
+  tether_tick: 'tether_tick',
+  load: 'load',
+  fire: 'fire',
+  enemy_death: 'enemy_death',
+  consume: 'consume',
+};
+
+export function normalizeRuleEvents(rawText: string): RuleEvent[] {
+  const events: RuleEvent[] = [];
+  for (const fragment of rawText.split('/')) {
+    const token = fragment.trim();
+    if (token.length === 0) continue;
+    const mapped = EVENT_TOKEN_ALIASES[token];
+    if (!mapped) throw new Error(`未登记的设计事件 token：${token}`);
+    if (!events.includes(mapped)) events.push(mapped);
+  }
+  return events.sort();
+}
+
+export function runtimeRuleId(designId: string, ruleName: string): string {
+  const match = /^R(\d{2})$/.exec(designId.trim());
+  if (!match) throw new Error(`规则展示编号必须是 R01–R29，实际：${designId}`);
+  return `r${match[1]}_${ruleName.trim()}`;
+}
+
+/**
+ * 本模块映射结果的合法输出字段全集，来自 xlsx 字段映射 表；
+ * 单测用它挡住任何未经设计表授权的新字段。
+ */
+export const MAPPED_FIELD_WHITELIST = [
+  'id',
+  'name',
+  'category',
+  'asset_id',
+  'icon_asset_id',
+  'use.mode',
+  'use.aim',
+  'use.speed',
+  'use.range_px',
+  'inventory.mode',
+  'tags',
+  'capabilities.pushable',
+  'capabilities.springable',
+  'capabilities.launchable',
+  'capabilities.grappleable',
+  'capabilities.heat_carrier',
+  'capabilities.rotatable',
+  'physical.mass',
+  'physical.friction',
+  'physical.restitution',
+  'physical.push_resistance',
+  'physical.static_resistance',
+  'physical.magnetic_response',
+  'physical.anchored',
+  'physical.impact_threshold',
+  'elemental.heat_capacity',
+  'elemental.flammability',
+  'elemental.heat_retention',
+  'elemental.wind_exposure',
+  'initial_state.temperature',
+  'initial_state.wetness',
+  'initial_state.oil_amount',
+  'initial_state.surface_heat',
+  'collision',
+  'related_rules',
+  'certainty',
+  'tbd_refs',
+  'notes',
+  'design_state_payload',
+] as const;

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.vite/
+temp/
+*.log
+.DS_Store
+Thumbs.db
+
+# Excel 锁文件
+~$*.xlsx
+
+# 参考图只保留规则文档，图片不入库（见 参考图/参考图规则.md）
+参考图/*
+!参考图/参考图规则.md

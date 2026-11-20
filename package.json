@@ -1,0 +1,34 @@
+{
+  "name": "underground-pixel-exploration",
+  "private": true,
+  "version": "0.0.0",
+  "description": "地下世界 2D 像素探索冒险游戏（Phaser 3 + TypeScript + Vite）",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:subpath": "node scripts/build-subpath.mjs build",
+    "preview": "vite preview",
+    "preview:subpath": "node scripts/build-subpath.mjs preview",
+    "typecheck": "tsc --noEmit",
+    "validate:data": "tsx scripts/validate-data.ts",
+    "validate:data:strict": "tsx scripts/validate-data.ts --strict-assets",
+    "validate:assets": "tsx scripts/validate-assets.ts",
+    "validate": "npm run validate:data && npm run validate:assets",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}
