@@ -14,6 +14,8 @@
     "preview": "vite preview",
     "preview:subpath": "node scripts/build-subpath.mjs preview",
     "typecheck": "tsc --noEmit",
+    "data:dump": "python scripts/export-xlsx-dump.py",
+    "data:build": "tsx scripts/run-pipeline.ts",
     "validate:data": "tsx scripts/validate-data.ts",
     "validate:data:strict": "tsx scripts/validate-data.ts --strict-assets",
     "validate:assets": "tsx scripts/validate-assets.ts",

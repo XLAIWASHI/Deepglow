@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "yellow_peach_form",
+      "name": "奶龙形态",
+      "source_item_id": "yellow_peach",
+      "attack_override": null,
+      "end_conditions": [
+        "持续时间与解除条件待确认（P10）"
+      ],
+      "stat_overrides": {},
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P10"
+      ],
+      "notes": "食用黄桃后的形态覆盖；攻击变化与持续时间未定，不预设增伤/回血/加速"
+    }
+  ]
+}

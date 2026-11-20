@@ -119,6 +119,7 @@ export const EFFECT_TYPES = [
   'launch',
   'extinguish',
   'consume_water_and_heat',
+  'tbd',
 ] as const;
 export type EffectType = (typeof EFFECT_TYPES)[number];
 
@@ -136,6 +137,7 @@ export const DEDUP_MODES = [
   'event_target_rule',
   'contact_pair_cooldown',
   'area_target_interval',
+  'tbd',
 ] as const;
 export type DedupMode = (typeof DEDUP_MODES)[number];
 

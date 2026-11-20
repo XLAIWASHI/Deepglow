@@ -983,11 +983,11 @@ export class Validator {
       this.report.error(fileLabel, `${path}.type`, `效果类型不在有限集合内：${String(type)}`);
     }
     const calculator = strOf(effect['calculator_id']);
-    if (calculator !== undefined) {
+    if (calculator !== null) {
       if (!calculator || !(CALCULATOR_IDS as readonly string[]).includes(calculator)) {
         this.report.error(fileLabel, `${path}.calculator_id`, `未注册的计算器：${String(calculator)}`);
       }
-    } else if (type && type !== 'activate') {
+    } else if (type && type !== 'activate' && type !== 'tbd') {
       this.report.error(
         fileLabel,
         `${path}.calculator_id`,
@@ -1652,7 +1652,11 @@ export class Validator {
         this.report.error(file.label, `${path}.attack`, '缺少 attack');
       } else {
         for (const key of Object.keys(attack)) {
-          if (!['mode', 'base_damage', 'impulse', 'interval_ms', 'range_px'].includes(key)) {
+          if (
+            !['mode', 'base_damage', 'impulse', 'interval_ms', 'range_px', 'projectile_speed'].includes(
+              key,
+            )
+          ) {
             this.report.error(file.label, `${path}.attack.${key}`, '未声明字段');
           }
         }
@@ -1671,6 +1675,13 @@ export class Validator {
         }
         if (mode === 'projectile' && numOf(attack['range_px']) === null) {
           this.report.error(file.label, `${path}.attack.range_px`, '远程武器需要射程');
+        }
+        if (mode === 'projectile' && (numOf(attack['projectile_speed']) ?? 0) <= 0) {
+          this.report.error(
+            file.label,
+            `${path}.attack.projectile_speed`,
+            '远程武器需要正的弹丸速度',
+          );
         }
         if (mode === 'melee' && numOf(attack['range_px']) === null) {
           this.report.error(file.label, `${path}.attack.range_px`, '近战武器需要命中范围');
@@ -1957,7 +1968,11 @@ export class Validator {
           '非覆盖态的底层地形必须指向自身（融冰恢复底层，不丢掉原始身份）',
         );
       }
-      if (boolOf(entry['walkable']) === false && boolOf(entry['collides']) === false) {
+      if (
+        boolOf(entry['walkable']) === false &&
+        boolOf(entry['collides']) === false &&
+        boolOf(entry['swimmable']) === false
+      ) {
         this.report.warn(
           file.label,
           `${path}.walkable`,
@@ -2114,7 +2129,6 @@ export class Validator {
     }
   }
 
-  /** 结构化列已给出布尔值时，items.json 必须与之一致；不一致只在 KNOWN_CONFLICTS 列内允许。 */
   private checkLevels(files: Map<LevelFileName, ParsedFile>): void {
     const pools = new Set<string>();
     const mapConfig = files.get('map_config');

@@ -1,0 +1,77 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "terrain_cave_ground",
+      "kind": "image",
+      "path": "assets/terrain/cave/ground.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+    },
+    {
+      "id": "terrain_cave_wall",
+      "kind": "image",
+      "path": "assets/terrain/cave/wall.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+    },
+    {
+      "id": "terrain_cave_deep_water",
+      "kind": "image",
+      "path": "assets/terrain/cave/deep_water.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+    },
+    {
+      "id": "terrain_cave_shallow_water",
+      "kind": "image",
+      "path": "assets/terrain/cave/shallow_water.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+    }
+  ]
+}

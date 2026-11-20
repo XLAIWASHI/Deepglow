@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "boss_ancient_skeleton",
+      "kind": "image",
+      "path": "assets/boss/ancient_skeleton.png",
+      "frame_size": {
+        "width": 96,
+        "height": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "P19"
+      ],
+      "notes": "Boss 单帧 image 为最小下界；阶段/招式表现与排布待定（D02、P19）"
+    }
+  ]
+}

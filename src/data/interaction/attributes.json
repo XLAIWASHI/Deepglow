@@ -1,0 +1,396 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "mass",
+      "type": "number",
+      "unit": ">0，游戏质量",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：mass | 示例建议：4 | 约束：anchored对象不使用无穷质量",
+      "min_exclusive": 0
+    },
+    {
+      "id": "velocity",
+      "type": "vec2",
+      "unit": "px/s",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：velocity | 示例建议：(200,0) | 约束：Arcade与自定义冲量不能重复积分"
+    },
+    {
+      "id": "friction",
+      "type": "number",
+      "unit": ">=0，每秒衰减系数",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：friction | 示例建议：0.8 | 约束：地面阻力只应用一次，冰/油减小耗散，不凭空加速",
+      "min": 0
+    },
+    {
+      "id": "restitution",
+      "type": "number",
+      "unit": "0～1",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：restitution | 示例建议：0.8 | 约束：弹簧额外提供能量，与墙反弹分离",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "push_resistance",
+      "type": "number",
+      "unit": ">=0，起动冲量门槛",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：push_resistance | 示例建议：10 | 约束：先向量聚合再限幅，持续力使用static_resistance",
+      "min": 0
+    },
+    {
+      "id": "static_resistance",
+      "type": "number",
+      "unit": ">=0，游戏力",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：static_resistance | 示例建议：20 | 约束：需在具体实体配置；缺失默认0建议",
+      "min": 0
+    },
+    {
+      "id": "force_strength",
+      "type": "number",
+      "unit": ">=0，游戏力",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：force_strength | 示例建议：800 | 约束：风/磁场不得按渲染帧累加",
+      "min": 0
+    },
+    {
+      "id": "impulse",
+      "type": "vec2",
+      "unit": "游戏冲量",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：impulse | 示例建议：240 | 约束：方向由事件给出；零方向有兜底"
+    },
+    {
+      "id": "anchored",
+      "type": "boolean",
+      "unit": "true/false",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：anchored | 示例建议：false | 约束：与质量阈值同时判定"
+    },
+    {
+      "id": "durability",
+      "type": "number",
+      "unit": ">=0，游戏耐久",
+      "group": "structural",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：durability | 示例建议：待调 | 约束：耐久与触发敏感度不是同一参数",
+      "min": 0
+    },
+    {
+      "id": "impact_threshold",
+      "type": "number",
+      "unit": ">=0，游戏冲量",
+      "group": "structural",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：impact_threshold | 示例建议：180 | 约束：碰撞能量伤害用damage_energy_threshold，不混用单位",
+      "min": 0
+    },
+    {
+      "id": "magnetic_response",
+      "type": "number",
+      "unit": "0～1",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：magnetic_response | 示例建议：1 | 约束：默认场景道具响应；角色默认待确认",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "springable",
+      "type": "boolean",
+      "unit": "true/false",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：springable | 示例建议：true | 约束：瓶子false；保留实体通常true"
+    },
+    {
+      "id": "launchable",
+      "type": "boolean",
+      "unit": "true/false",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：launchable | 示例建议：true | 约束：禁止投射器发射自身/递归装载"
+    },
+    {
+      "id": "grappleable",
+      "type": "boolean",
+      "unit": "true/false",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：grappleable | 示例建议：true | 约束：重物/固定端拉玩家；轻物拉目标"
+    },
+    {
+      "id": "rotatable",
+      "type": "boolean",
+      "unit": "true/false",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：rotatable | 示例建议：true | 约束：投射器使用；不是所有碰撞都旋转"
+    },
+    {
+      "id": "temperature",
+      "type": "number",
+      "unit": "-100～100，游戏温标",
+      "group": "elemental",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：temperature | 示例建议：0 | 约束：非摄氏度；独立阈值与迟滞",
+      "min": -100,
+      "max": 100
+    },
+    {
+      "id": "heat_capacity",
+      "type": "number",
+      "unit": ">0",
+      "group": "elemental",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：heat_capacity | 示例建议：3 | 约束：不能为0",
+      "min_exclusive": 0
+    },
+    {
+      "id": "wetness",
+      "type": "number",
+      "unit": "0～100",
+      "group": "coating",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：wetness | 示例建议：60 | 约束：不再维护第二份water_amount；水油独立",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "oil_amount",
+      "type": "number",
+      "unit": "0～100",
+      "group": "coating",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：oil_amount | 示例建议：60 | 约束：燃烧消耗，水不直接删除油料",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "flammability",
+      "type": "number",
+      "unit": "0～1",
+      "group": "elemental",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：flammability | 示例建议：0.8 | 约束：油膜燃性与对象本体分开",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "fuel",
+      "type": "number",
+      "unit": "0～100",
+      "group": "elemental",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：fuel | 示例建议：40 | 约束：不重复计算油量和其派生fuel；没有外来源不能无限燃烧",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "burn_intensity",
+      "type": "number",
+      "unit": "0～100",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：burn_intensity | 示例建议：60 | 约束：不是温度；不能用火势直接比较所有对象熔点",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heat_input",
+      "type": "number",
+      "unit": ">=0，每tick热/冷dose",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：heat_input/cold_input | 示例建议：70/80 | 约束：火势是功率档，温度按净热预算/热容量计算",
+      "min": 0
+    },
+    {
+      "id": "cold_input",
+      "type": "number",
+      "unit": ">=0，每tick热/冷dose",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：heat_input/cold_input | 示例建议：70/80 | 约束：火势是功率档，温度按净热预算/热容量计算",
+      "min": 0
+    },
+    {
+      "id": "surface_heat",
+      "type": "number",
+      "unit": "0～100",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：surface_heat | 示例建议：40 | 约束：非可燃铁球可携热；不能复制热量",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "heat_carrier",
+      "type": "boolean",
+      "unit": "true或false / 0～1",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：heat_carrier/heat_retention | 示例建议：true/0.8 | 约束：与flammability不同"
+    },
+    {
+      "id": "heat_retention",
+      "type": "number",
+      "unit": "true或false / 0～1",
+      "group": "physical",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：heat_carrier/heat_retention | 示例建议：true/0.8 | 约束：与flammability不同",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "ice_reserve",
+      "type": "number",
+      "unit": "0～100",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：ice_reserve | 示例建议：80 | 约束：归零恢复底层；温度阈值带迟滞",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "wind_exposure",
+      "type": "number",
+      "unit": "0～1",
+      "group": "elemental",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：wind_exposure | 示例建议：1 | 约束：固定对象仍不移动",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "height",
+      "type": "number",
+      "unit": "px / px/s",
+      "group": "motion",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：height/vertical_velocity | 示例建议：0/120 | 约束：逻辑XY是地面位置，画面Y减height"
+    },
+    {
+      "id": "vertical_velocity",
+      "type": "number",
+      "unit": "px / px/s",
+      "group": "motion",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：height/vertical_velocity | 示例建议：0/120 | 约束：逻辑XY是地面位置，画面Y减height"
+    },
+    {
+      "id": "triggered",
+      "type": "boolean",
+      "unit": "单次触发锁/唯一事件ID",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：triggered/event_id | 示例建议：false | 约束：先锁定再派发连锁事件"
+    },
+    {
+      "id": "event_id",
+      "type": "string",
+      "unit": "单次触发锁/唯一事件ID",
+      "group": "source",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：triggered/event_id | 示例建议：false | 约束：先锁定再派发连锁事件"
+    },
+    {
+      "id": "resistance",
+      "type": "map",
+      "unit": "0～1，各伤害/状态通道",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：resistance | 示例建议：freeze=0.8 | 约束：不默认玩家免受作用"
+    },
+    {
+      "id": "damage_energy_threshold",
+      "type": "number",
+      "unit": ">=0，游戏能量",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：damage_energy_threshold | 示例建议：待调 | 约束：不作为炸弹引爆的冲量门槛",
+      "min": 0
+    },
+    {
+      "id": "impact_impulse",
+      "type": "number",
+      "unit": ">=0，游戏冲量",
+      "group": "derived",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：impact_impulse | 示例建议：炸弹2×120=240 | 约束：用接触前速度计算，超过impact_threshold触发",
+      "min": 0
+    },
+    {
+      "id": "water_dose",
+      "type": "number",
+      "unit": "0～100，新增剂量",
+      "group": "coating",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：water_dose/oil_dose | 示例建议：60/60 | 约束：是一次输入；与每秒rate区分，不能每tick重播整瓶剂量",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "oil_dose",
+      "type": "number",
+      "unit": "0～100，新增剂量",
+      "group": "coating",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "属性字典：water_dose/oil_dose | 示例建议：60/60 | 约束：是一次输入；与每秒rate区分，不能每tick重播整瓶剂量",
+      "min": 0,
+      "max": 100
+    }
+  ]
+}

@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EXPECTED_STATE_IDS,
-  KNOWN_CONFLICTS,
   MAPPED_FIELD_PATHS,
   MAPPED_FIELD_SOURCE_PATTERN,
   MAPPED_FIELD_WHITELIST,
   SOURCE_TAG_TOKENS,
   UnknownDesignTokenError,
   WEAPON_ATTACK_SUGGESTIONS,
-  assertKnownConflictShape,
   assertSourceTag,
   certaintyFromText,
   dispositionOf,
@@ -122,16 +120,17 @@ describe('道具行映射（15 行全量跑通）', () => {
     expect(errors.join('\n')).toContain('使用方式无法唯一归一');
   });
 
-  it('item_launcher：device/launcher + rotatable/grappleable + anchored，且没有 launchable', () => {
+  it('item_launcher：device/launcher + rotatable/grappleable/grapple_anchor + anchored，且没有 launchable', () => {
     const row = mapItemRow(itemInput('item_launcher'));
     expect(row.tags).toContain('device');
     expect(row.tags).toContain('launcher');
     expect(row.capabilities.rotatable).toBe(true);
     expect(row.capabilities.grappleable).toBe(true);
+    expect(row.capabilities.grapple_anchor).toBe(true);
     expect(row.capabilities.launchable).toBeUndefined();
     expect(row.physical.anchored).toBe(true);
     expect(row.certainty).toBe('tbd');
-    expect(row.tbd_refs).toContain('D01');
+    expect(row.tbd_refs).not.toContain('D01');
   });
 
   it('spring_shroom 的 spring 标签与 springable 能力互不吞并', () => {
@@ -212,13 +211,10 @@ describe('布尔能力双源一致性', () => {
     }
   });
 
-  it('repulsion_ball 走例外表：只有 warning 且点名 capabilities.springable', () => {
+  it('repulsion_ball：结构化物理表 true 优先，能力列未列也不报冲突', () => {
     const row = mapItemRow(itemInput('repulsion_ball'));
     expect(row.capabilities.springable).toBe(true);
-    const conflicts = row.issues.filter((i) => i.message.includes('双源冲突'));
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]?.level).toBe('warning');
-    expect(conflicts[0]?.message).toContain('capabilities.springable');
+    expect(row.issues.filter((i) => i.message.includes('双源冲突'))).toEqual([]);
     expect(row.issues.filter((i) => i.level === 'error')).toEqual([]);
   });
 
@@ -232,22 +228,13 @@ describe('布尔能力双源一致性', () => {
     expect(conflicts[0]?.message).toContain('capabilities.springable');
   });
 
-  it('例外表禁止通配符', () => {
-    expect(() =>
-      assertKnownConflictShape({ id: '*', field: 'capabilities.springable', tbd_ref: 'D01', reason: 'x' }),
-    ).toThrow(/禁止通配符/);
-    expect(() =>
-      assertKnownConflictShape({ id: 'repulsion_ball', field: 'capabilities.*', tbd_ref: 'D01', reason: 'x' }),
-    ).toThrow(/禁止通配符/);
-    for (const conflict of KNOWN_CONFLICTS) expect(() => assertKnownConflictShape(conflict)).not.toThrow();
-  });
-
-  it('可作抓钩固定端不生成 capabilities，只挂 D 项', () => {
-    const row = mapItemRow(itemInput('item_launcher'));
-    expect(row.capabilities).not.toHaveProperty('grapple_anchor');
-    expect(row.tbd_refs).toContain('D01');
-    const warning = row.issues.find((i) => i.message.includes('可作抓钩固定端'));
-    expect(warning?.level).toBe('warning');
+  it('可作抓钩固定端只落到 capabilities.grapple_anchor，且仅 item_launcher 为 true', () => {
+    const launcher = mapItemRow(itemInput('item_launcher'));
+    expect(launcher.capabilities.grapple_anchor).toBe(true);
+    expect(launcher.tbd_refs).not.toContain('D01');
+    for (const id of itemRowIds().filter((itemId) => itemId !== 'item_launcher')) {
+      expect(mapItemRow(itemInput(id)).capabilities).not.toHaveProperty('grapple_anchor');
+    }
   });
 });
 
@@ -294,9 +281,9 @@ describe('使用方式归一', () => {
 });
 
 describe('映射字段白名单 provenance', () => {
-  it('恰好 46 条，path 唯一、无通配', () => {
-    expect(MAPPED_FIELD_WHITELIST).toHaveLength(46);
-    expect(new Set(MAPPED_FIELD_PATHS).size).toBe(46);
+  it('恰好 47 条，path 唯一、无通配', () => {
+    expect(MAPPED_FIELD_WHITELIST).toHaveLength(47);
+    expect(new Set(MAPPED_FIELD_PATHS).size).toBe(47);
     for (const field of MAPPED_FIELD_WHITELIST) {
       expect(field.path, field.path).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/);
       expect(field.path).not.toMatch(/[*?[\]]/);
@@ -327,6 +314,7 @@ describe('映射字段白名单 provenance', () => {
       'capabilities.springable',
       'capabilities.launchable',
       'capabilities.grappleable',
+      'capabilities.grapple_anchor',
       'capabilities.heat_carrier',
       'capabilities.rotatable',
       'physical.mass',

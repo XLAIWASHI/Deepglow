@@ -1,0 +1,83 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "ancient_skeleton",
+      "name": "巨大骷髅",
+      "asset_id": "boss_ancient_skeleton",
+      "stats": {
+        "hp": 1,
+        "speed": 0,
+        "touch_damage": 0
+      },
+      "physical": {
+        "mass": 8,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 64,
+        "height": 64,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "boss",
+        "undead",
+        "ancient"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "phases": [],
+      "attacks": [
+        {
+          "id": "fist_slam",
+          "name": "重拳砸地（震波）",
+          "damage": 0,
+          "impulse": 0,
+          "radius_px": 0
+        },
+        {
+          "id": "arm_sweep",
+          "name": "挥舞骨臂（横扫）",
+          "damage": 0,
+          "impulse": 0,
+          "radius_px": 0
+        },
+        {
+          "id": "spike_summon",
+          "name": "召唤地刺（地面预警后钻出）",
+          "damage": 0,
+          "impulse": 0,
+          "radius_px": 0
+        }
+      ],
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D08",
+        "P12",
+        "P19"
+      ],
+      "notes": "三招名称来自设计文档；伤害/冲量/半径与阶段全部待定，当前 0 为工程占位；阶段/场地见 P19"
+    }
+  ]
+}

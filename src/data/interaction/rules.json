@@ -1,0 +1,836 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "r01_release_payload",
+      "design_rule_id": "R01",
+      "name": "release_payload",
+      "design_events": "projectile_hit/range_end/landed",
+      "design_source": "fragile + payload",
+      "design_target": "可碰撞实体/地表",
+      "design_conditions": "首次有效命中或射程结束",
+      "design_result": "破碎→释放有限元素载荷→移除瓶体",
+      "design_dedup": "不重复释放；风沿原投掷方向",
+      "on": [
+        "landed",
+        "projectile_hit",
+        "range_end"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r02_ignite_fuel",
+      "design_rule_id": "R02",
+      "name": "ignite_fuel",
+      "design_events": "element_tick/contact",
+      "design_source": "heat_source/heat_carrier",
+      "design_target": "有可燃材料或油料的目标",
+      "design_conditions": "温度和干燥度达点燃门槛、有燃料",
+      "design_result": "进入burning并消耗fuel",
+      "design_dedup": "无燃料不无限自燃",
+      "on": [
+        "collision",
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+油料补充建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r03_freeze_target",
+      "design_rule_id": "R03",
+      "name": "freeze_target",
+      "design_events": "element_tick",
+      "design_source": "cold_source",
+      "design_target": "freezable/水面/活体",
+      "design_conditions": "冷量足够、温度低于冻结阈值、扣除抗性",
+      "design_result": "冻结敌人；水面保存底层并改可通行冰",
+      "design_dedup": "晚进入未冻结对象走R08；Boss抗冻建议",
+      "on": [
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r04_wet_suppresses_fire",
+      "design_rule_id": "R04",
+      "name": "wet_suppresses_fire",
+      "design_events": "element_tick",
+      "design_source": "water_source",
+      "design_target": "burning/可湿目标",
+      "design_conditions": "同tick水量与热量收支",
+      "design_result": "增加wetness、消耗热量、降低火势；足量熄火",
+      "design_dedup": "先汇总再结算；油料不直接消失",
+      "on": [
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r05_hot_water_steam",
+      "design_rule_id": "R05",
+      "name": "hot_water_steam",
+      "design_events": "element_tick",
+      "design_source": "water_source",
+      "design_target": "高热/强火区域",
+      "design_conditions": "同tick有water_dose、高温和available_heat；火势70只是建议筛选",
+      "design_result": "扣热和水预算后生成有限热蒸汽；烫伤由R29结算",
+      "design_dedup": "汽化、冷却、蒸汽携热共享预算，不重复扣血",
+      "on": [
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认；阈值建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r06_freeze_water",
+      "design_rule_id": "R06",
+      "name": "freeze_water",
+      "design_events": "element_tick",
+      "design_source": "cold_source",
+      "design_target": "water_dose/湿润地表",
+      "design_conditions": "冷量及水量足够",
+      "design_result": "形成有限冰层、低摩擦表面",
+      "design_dedup": "保存底层；湿物冻结阈值单独配置",
+      "on": [
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+水洼建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r07_melt_ice",
+      "design_rule_id": "R07",
+      "name": "melt_ice",
+      "design_events": "element_tick",
+      "design_source": "heat_source/heat_carrier",
+      "design_target": "frozen",
+      "design_conditions": "热量消耗ice_reserve至0或安全到期",
+      "design_result": "恢复底层地形；对象退回正常热状态并可湿",
+      "design_dedup": "玩家占用融冰格时暂留承载，离开后恢复",
+      "on": [
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+保护建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r08_cold_area_slow",
+      "design_rule_id": "R08",
+      "name": "cold_area_slow",
+      "design_events": "entered_area/area_tick",
+      "design_source": "低温区/冰面",
+      "design_target": "未冻结活体",
+      "design_conditions": "处于低温区但未满足冻结阈值",
+      "design_result": "区域性减速，离开后结束",
+      "design_dedup": "不假定在冰上所有物体都减速",
+      "on": [
+        "area_tick",
+        "entered_area"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r09_wind_transport_heat",
+      "design_rule_id": "R09",
+      "name": "wind_transport_heat",
+      "design_events": "force_applied/area_tick",
+      "design_source": "wind_source",
+      "design_target": "松散热载荷/火星",
+      "design_conditions": "风超过搬运门槛且源热量>0",
+      "design_result": "沿风向搬运热，碰到燃料可点燃",
+      "design_dedup": "源扣除热；不搬走整棵燃烧植物",
+      "on": [
+        "area_tick",
+        "force_applied"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r10_disperse_flame",
+      "design_rule_id": "R10",
+      "name": "disperse_flame",
+      "design_events": "melee_hit/projectile_hit/collision",
+      "design_source": "impact_source/运动实体",
+      "design_target": "松散火焰",
+      "design_conditions": "机械扰动超过聚集门槛",
+      "design_result": "降低局部火势，有限热粒子散开",
+      "design_dedup": "不能用一击删除全部地表燃料",
+      "on": [
+        "collision",
+        "melee_hit",
+        "projectile_hit"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r11_impulse_and_collision",
+      "design_rule_id": "R11",
+      "name": "impulse_and_collision",
+      "design_events": "force_applied/collision",
+      "design_source": "wind/repulsion/impact/运动实体",
+      "design_target": "pushable能力/可受击目标/固定碰撞面",
+      "design_conditions": "移动需非anchored且冲量门槛满足；伤害另查能量门槛",
+      "design_result": "一次合成冲量按质量改速度；相对速度/有效质量换算伤害",
+      "design_dedup": "固定墙不动但仍参与冲击；武器一次命中不双算",
+      "on": [
+        "collision",
+        "force_applied"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r12_coat_oil",
+      "design_rule_id": "R12",
+      "name": "coat_oil",
+      "design_events": "payload_release",
+      "design_source": "oil_source",
+      "design_target": "地表/可涂覆实体",
+      "design_conditions": "在作用半径内、可到达",
+      "design_result": "增加oil_amount并降低摩擦；fuel从油量派生并同步消耗",
+      "design_dedup": "水油独立有限；fuel不是额外复制的一份油燃料",
+      "on": [
+        "payload_release"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：建议补充 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r13_surface_friction",
+      "design_rule_id": "R13",
+      "name": "surface_friction",
+      "design_events": "contact_tick",
+      "design_source": "低摩擦地表：ice/oil",
+      "design_target": "地面移动实体",
+      "design_conditions": "接触该地表",
+      "design_result": "减少速度衰减，保持更长滑行",
+      "design_dedup": "不加速；与角色主动移动控制分开",
+      "on": [
+        "contact_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认冰面/油建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r14_activate_detonatable",
+      "design_rule_id": "R14",
+      "name": "activate_detonatable",
+      "design_events": "melee_hit/projectile_hit/element_tick",
+      "design_source": "攻击/高热",
+      "design_target": "armed+detonatable",
+      "design_conditions": "有效攻击激活或热达到门槛",
+      "design_result": "设置triggered锁→排队爆炸",
+      "design_dedup": "普通子弹不因此成为通用火源",
+      "on": [
+        "element_tick",
+        "melee_hit",
+        "projectile_hit"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r15_impact_trigger",
+      "design_rule_id": "R15",
+      "name": "impact_trigger",
+      "design_events": "landed/collision",
+      "design_source": "足够冲击",
+      "design_target": "armed+detonatable",
+      "design_conditions": "impact_impulse>=impact_threshold；落地impulse=mass*abs(vertical_velocity)",
+      "design_result": "原子锁定后引爆",
+      "design_dedup": "普通手放无landed冲击；炸弹2×120=240>门槛180（建议初值）",
+      "on": [
+        "collision",
+        "landed"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r16_blast_area",
+      "design_rule_id": "R16",
+      "name": "blast_area",
+      "design_events": "triggered",
+      "design_source": "explosive",
+      "design_target": "范围内可受力/可伤/可燃实体",
+      "design_conditions": "半径内、阻挡允许、首次结算",
+      "design_result": "距离衰减伤害/径向冲量/有限热；可连锁",
+      "design_dedup": "先标已触发；每tick最多32连锁建议",
+      "on": [
+        "state_changed"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+上限建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r17_attract_responsive",
+      "design_rule_id": "R17",
+      "name": "attract_responsive",
+      "design_events": "area_tick",
+      "design_source": "attraction_source",
+      "design_target": "magnetic_response>0的场景对象",
+      "design_conditions": "半径内/非固定/不隔墙/可起动",
+      "design_result": "按距离衰减、响应系数、质量施力",
+      "design_dedup": "默认支持道具而非仅金属；中心捕获不震荡",
+      "on": [
+        "area_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r18_magnet_capture",
+      "design_rule_id": "R18",
+      "name": "magnet_capture",
+      "design_events": "collision/near_center",
+      "design_source": "吸引中的对象",
+      "design_target": "吸引中心",
+      "design_conditions": "距离<capture_radius且无阻挡",
+      "design_result": "停止中心加速；碰撞先结算后暂存",
+      "design_dedup": "是否自动入背包待确认；不强制吞球",
+      "on": [
+        "collision",
+        "near_center"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r19_spring_launch",
+      "design_rule_id": "R19",
+      "name": "spring_launch",
+      "design_events": "contact",
+      "design_source": "spring",
+      "design_target": "springable能力且使用后保留的对象",
+      "design_conditions": "未在重触发冷却内",
+      "design_result": "按质量/弹簧强度施加XY及竖向速度",
+      "design_dedup": "瓶子先碎；同对象弹射冷却；场景弹簧/磁铁是否可弹为建议",
+      "on": [
+        "collision"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r20_resolve_landing",
+      "design_rule_id": "R20",
+      "name": "resolve_landing",
+      "design_events": "landed",
+      "design_source": "airborne",
+      "design_target": "地面/落点",
+      "design_conditions": "高度归零，达到安全可放置位置",
+      "design_result": "计算竖向冲击，保留物恢复自身用途",
+      "design_dedup": "炸弹是否炸由R15；弹簧落地恢复机关",
+      "on": [
+        "landed"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r21_repulsion_trigger",
+      "design_rule_id": "R21",
+      "name": "repulsion_trigger",
+      "design_events": "collision/rest_timer",
+      "design_source": "repulsion_source",
+      "design_target": "周围实体含玩家",
+      "design_conditions": "碰撞立即；否则停止1～2s",
+      "design_result": "一次径向冲量→自身消耗建议",
+      "design_dedup": "移动重置停止计时；不是持续护盾",
+      "on": [
+        "collision",
+        "timer_expired"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r22_tether_pull",
+      "design_rule_id": "R22",
+      "name": "tether_pull",
+      "design_events": "hook_hit/tether_tick",
+      "design_source": "tether_source",
+      "design_target": "grappleable对象/固定端",
+      "design_conditions": "比较拉力、质量、阻力、锚定",
+      "design_result": "轻目标拉近，重/固定目标拉玩家",
+      "design_dedup": "敌人停玩家前2格；避墙且不拉远近端目标",
+      "on": [
+        "projectile_hit",
+        "tether_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r23_launch_payload",
+      "design_rule_id": "R23",
+      "name": "launch_payload",
+      "design_events": "load/fire",
+      "design_source": "launcher",
+      "design_target": "launchable能力且非投射器自身",
+      "design_conditions": "空膛/方向锁定/装载成功",
+      "design_result": "给载荷发射速度与可选高度；沿墙碰撞",
+      "design_dedup": "同一库存/场景实例，发射失败回滚；禁止复制载荷；输入状态隔离",
+      "on": [
+        "fire",
+        "load"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D10",
+        "P06"
+      ],
+      "notes": "确定性原文：确认；装载键待定 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r24_rotate_by_attack",
+      "design_rule_id": "R24",
+      "name": "rotate_by_attack",
+      "design_events": "melee_hit/projectile_hit",
+      "design_source": "带方向的攻击",
+      "design_target": "rotatable",
+      "design_conditions": "命中可旋转部件",
+      "design_result": "按攻击传播方向设置角度",
+      "design_dedup": "攻击旋转不默认摧毁/引爆；方向符号待定",
+      "on": [
+        "melee_hit",
+        "projectile_hit"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+方向建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r25_unique_special_drop",
+      "design_rule_id": "R25",
+      "name": "unique_special_drop",
+      "design_events": "enemy_death",
+      "design_source": "第一层特殊怪",
+      "design_target": "本局掉落记录",
+      "design_conditions": "本局尚未生成/掉落该唯一奖励",
+      "design_result": "掉黄桃并锁定本局唯一记录",
+      "design_dedup": "换层再回来不能重复刷",
+      "on": [
+        "enemy_death"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r26_form_override",
+      "design_rule_id": "R26",
+      "name": "form_override",
+      "design_events": "consume",
+      "design_source": "form_source",
+      "design_target": "player",
+      "design_conditions": "拥有并成功食用黄桃",
+      "design_result": "复用玩家实体、覆盖形态及攻击配置",
+      "design_dedup": "攻击变化/时长/恢复条件待确认",
+      "on": [
+        "consume"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r27_weapon_attack",
+      "design_rule_id": "R27",
+      "name": "weapon_attack",
+      "design_events": "melee_hit/projectile_hit",
+      "design_source": "weapon",
+      "design_target": "可受击敌人/对象",
+      "design_conditions": "有效命中",
+      "design_result": "基础攻击伤害+单独冲量+能力激活",
+      "design_dedup": "伤害与碰撞能量不双算；装备不当场景实体",
+      "on": [
+        "melee_hit",
+        "projectile_hit"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r28_carry_heat",
+      "design_rule_id": "R28",
+      "name": "carry_heat",
+      "design_events": "contact/element_tick",
+      "design_source": "高热来源",
+      "design_target": "heat_carrier",
+      "design_conditions": "源有可转移热量且目标未饱和",
+      "design_result": "有限surface_heat附着；接触传热消耗",
+      "design_dedup": "不要求本体可燃；湿度/冷量可清除热",
+      "on": [
+        "collision",
+        "element_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认+机制建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    },
+    {
+      "id": "r29_steam_damage",
+      "design_rule_id": "R29",
+      "name": "steam_damage",
+      "design_events": "area_tick",
+      "design_source": "有剩余热量steam",
+      "design_target": "damageable（含玩家/敌人）",
+      "design_conditions": "温度够高/范围有效/目标伤害间隔到期",
+      "design_result": "结算烫伤并消耗蒸汽热量",
+      "design_dedup": "建议每目标500ms一次；不重复叠一份scalded伤害",
+      "on": [
+        "area_tick"
+      ],
+      "source": {},
+      "target": {},
+      "effects": [
+        {
+          "type": "tbd"
+        }
+      ],
+      "limits": {},
+      "dedup": "tbd",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D10"
+      ],
+      "notes": "确定性原文：确认；间隔建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+    }
+  ]
+}

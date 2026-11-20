@@ -1,0 +1,187 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "burning",
+      "channel": "thermal",
+      "enter_condition": "有燃料且温度/干燥达阈值",
+      "effect": "消耗有限fuel输出热量；burn_intensity是功率档不是温度",
+      "exit_condition": "水/冷压制或燃料耗尽，回normal/charred",
+      "coexistence": "与frozen同热通道竞争；wetness/oil_amount可同时存在",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：burning | 确定性与初值：建议基础火4s；不是强制数值"
+    },
+    {
+      "id": "frozen",
+      "channel": "thermal",
+      "enter_condition": "冷量充足并越过冻结门槛",
+      "effect": "怪物停止/水面可行走；保存底层",
+      "exit_condition": "ice_reserve耗尽或安全计时结束",
+      "coexistence": "解冻阈值与冻结阈值分离；保留wetness",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：frozen | 确定性与初值：建议敌2s/地形20s，均待调"
+    },
+    {
+      "id": "slowed",
+      "channel": "movement_modifier",
+      "enter_condition": "低温区域中未被冻结的实体",
+      "effect": "活体主动移动倍率下降",
+      "exit_condition": "离开区域或持续结束",
+      "coexistence": "不直接改保龄球冰面摩擦为减速",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：slowed | 确定性与初值：建议倍率0.6；Boss抗性可调"
+    },
+    {
+      "id": "wet",
+      "channel": "coating",
+      "enter_condition": "water_dose经汽化/冷却后剩余增加wetness",
+      "effect": "wetness抑制火势与点燃",
+      "exit_condition": "蒸发/计时冷却至0",
+      "coexistence": "水量/油量不互盖；armed/moving独立",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：wet | 确定性与初值：初始water_dose60建议"
+    },
+    {
+      "id": "oiled",
+      "channel": "coating",
+      "enter_condition": "oil_dose增加",
+      "effect": "降低摩擦并提供油燃料；fuel从油量派生",
+      "exit_condition": "燃烧消耗/清除规则待定",
+      "coexistence": "与wetness独立；点燃不直接清空全部油",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：oiled | 确定性与初值：初始oil_dose60建议"
+    },
+    {
+      "id": "heat_attached",
+      "channel": "payload",
+      "enter_condition": "heat_carrier接触热源",
+      "effect": "有限surface_heat传递/火焰附着",
+      "exit_condition": "冷却/潮湿/传热扣尽",
+      "coexistence": "不要求本体可燃；同一热量不复制",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：heat_attached | 确定性与初值：保热系数0.8建议"
+    },
+    {
+      "id": "airborne",
+      "channel": "motion",
+      "enter_condition": "spring/launcher施加竖向初速",
+      "effect": "height单独积分，影子保留XY",
+      "exit_condition": "高度归0→landed",
+      "coexistence": "落地冲击与自身爆炸规则分离",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：airborne | 确定性与初值：竖向初速120/重力240建议"
+    },
+    {
+      "id": "armed",
+      "channel": "lifecycle",
+      "enter_condition": "炸弹放置/装载",
+      "effect": "能接受攻击、热或冲击触发",
+      "exit_condition": "triggered锁定并爆炸",
+      "coexistence": "可同时wet/moving；手放不冲击",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "状态表原文：armed | 确定性与初值：已确认"
+    },
+    {
+      "id": "resting_pending",
+      "channel": "lifecycle",
+      "enter_condition": "斥力球无碰撞且速度低于停止阈值",
+      "effect": "累计静止计时",
+      "exit_condition": "1～2s后triggered；再次移动取消计时",
+      "coexistence": "碰撞优先立即触发",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：resting_pending | 确定性与初值：建议1.5s"
+    },
+    {
+      "id": "triggered",
+      "channel": "lifecycle",
+      "enter_condition": "激活条件成立",
+      "effect": "仅派发一次爆炸/斥力事件",
+      "exit_condition": "结算后移除/finished",
+      "coexistence": "原子标记阻止重入连锁",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：triggered | 确定性与初值：已确认；去重实现建议"
+    },
+    {
+      "id": "scalded",
+      "channel": "feedback",
+      "enter_condition": "热steam_area按间隔结算",
+      "effect": "烫伤视觉/音效反馈",
+      "exit_condition": "短时结束",
+      "coexistence": "不在直接蒸汽伤害外再重复扣一份",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "状态表原文：scalded | 确定性与初值：建议500ms伤害间隔/2.5s区域"
+    },
+    {
+      "id": "broken",
+      "channel": "lifecycle",
+      "enter_condition": "fragile冲击或durability耗尽",
+      "effect": "关碰撞、释放载荷/掉落一次",
+      "exit_condition": "移除或关卡重置",
+      "coexistence": "瓶子先释放一次，再销毁",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "状态表原文：broken | 确定性与初值：已确认瓶子会碎"
+    },
+    {
+      "id": "aiming",
+      "channel": "device",
+      "enter_condition": "投射器放置/确认/装载",
+      "effect": "角度随鼠标或锁定；保存单载荷",
+      "exit_condition": "发射后回locked",
+      "coexistence": "aiming时右键优先归角度确认",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P06"
+      ],
+      "notes": "状态表原文：aiming/locked/loaded | 确定性与初值：两次右键角度已确认；装载/回收操作待确认"
+    },
+    {
+      "id": "locked",
+      "channel": "device",
+      "enter_condition": "投射器放置/确认/装载",
+      "effect": "角度随鼠标或锁定；保存单载荷",
+      "exit_condition": "发射后回locked",
+      "coexistence": "aiming时右键优先归角度确认",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P06"
+      ],
+      "notes": "状态表原文：aiming/locked/loaded | 确定性与初值：两次右键角度已确认；装载/回收操作待确认"
+    },
+    {
+      "id": "loaded",
+      "channel": "device",
+      "enter_condition": "投射器放置/确认/装载",
+      "effect": "角度随鼠标或锁定；保存单载荷",
+      "exit_condition": "发射后回locked",
+      "coexistence": "aiming时右键优先归角度确认",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P06"
+      ],
+      "notes": "状态表原文：aiming/locked/loaded | 确定性与初值：两次右键角度已确认；装载/回收操作待确认"
+    },
+    {
+      "id": "transformed",
+      "channel": "form",
+      "enter_condition": "食用黄桃",
+      "effect": "外观/攻击配置覆盖，复用玩家实体",
+      "exit_condition": "持续/解除条件待确认",
+      "coexistence": "不默认回血/加速/伤害翻倍",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "状态表原文：transformed | 确定性与初值：特殊怪第一层每局一次已确认"
+    }
+  ]
+}

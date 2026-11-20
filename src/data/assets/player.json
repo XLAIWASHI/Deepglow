@@ -1,0 +1,300 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "player_idle",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_idle.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 8,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：下向待机 4 帧"
+    },
+    {
+      "id": "player_hurt",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_hurt.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "hurt",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：受击 3 帧"
+    },
+    {
+      "id": "player_run",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_run.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "run_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 14,
+          "repeat": -1
+        },
+        {
+          "id": "run_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 14,
+          "repeat": -1
+        },
+        {
+          "id": "run_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 14,
+          "repeat": -1
+        },
+        {
+          "id": "run_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 14,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right"
+    },
+    {
+      "id": "player_throw",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_throw.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 5,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "throw",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：投掷 5 帧"
+    },
+    {
+      "id": "player_knife_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_knife_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 6,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "knife_attack",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 13,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：刀攻击 6 帧"
+    },
+    {
+      "id": "player_pistol_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_pistol_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 5,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "pistol_attack",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：手枪攻击 5 帧"
+    },
+    {
+      "id": "player_stand",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_stand.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "stand_up",
+          "frames": [
+            0
+          ],
+          "frame_rate": 1,
+          "repeat": 0
+        },
+        {
+          "id": "stand_left",
+          "frames": [
+            1
+          ],
+          "frame_rate": 1,
+          "repeat": 0
+        },
+        {
+          "id": "stand_right",
+          "frames": [
+            2
+          ],
+          "frame_rate": 1,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：上/左/右站姿各 1 帧"
+    }
+  ]
+}

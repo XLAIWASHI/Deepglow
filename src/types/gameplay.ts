@@ -28,6 +28,7 @@ export const CAPABILITY_KEYS = [
   'grappleable',
   'heat_carrier',
   'rotatable',
+  'grapple_anchor',
 ] as const;
 
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];
@@ -118,6 +119,8 @@ export interface WeaponDefinition extends Omit<DefinitionBase, 'collision'> {
     impulse: number;
     interval_ms: number;
     range_px?: number;
+    /** 远程武器弹丸速度；近战武器省略。 */
+    projectile_speed?: number;
   };
   ammo?: {
     policy: 'tbd';

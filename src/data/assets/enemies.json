@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "enemy_glow_beetle",
+      "kind": "image",
+      "path": "assets/enemies/cave/glow_beetle.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）"
+    },
+    {
+      "id": "enemy_green_slime",
+      "kind": "image",
+      "path": "assets/enemies/cave/green_slime.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02、P17）"
+    },
+    {
+      "id": "enemy_burrowing_worm",
+      "kind": "image",
+      "path": "assets/enemies/cave/burrowing_worm.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）"
+    },
+    {
+      "id": "enemy_peach_slime",
+      "kind": "image",
+      "path": "assets/enemies/cave/peach_slime.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D02",
+        "P18"
+      ],
+      "notes": "第一层特殊事件敌人，外观/出现规则待定（D02、P18）"
+    }
+  ]
+}

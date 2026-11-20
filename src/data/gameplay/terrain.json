@@ -1,0 +1,229 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "ground",
+      "name": "洞穴地面",
+      "category": "terrain",
+      "asset_id": "terrain_cave_ground",
+      "is_overlay": false,
+      "base_terrain_id": "ground",
+      "walkable": true,
+      "collides": false,
+      "swimmable": false,
+      "friction_multiplier": 1,
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [],
+      "capabilities": {},
+      "tileset": {
+        "asset_id": "terrain_cave_ground",
+        "tile_width": 16,
+        "tile_height": 16,
+        "first_gid": 0
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D02",
+        "D08"
+      ],
+      "notes": "地形通行/碰撞已登记；摩擦与tile边角套为工程占位，视觉素材待 D02"
+    },
+    {
+      "id": "wall",
+      "name": "岩墙",
+      "category": "terrain",
+      "asset_id": "terrain_cave_wall",
+      "is_overlay": false,
+      "base_terrain_id": "wall",
+      "walkable": false,
+      "collides": true,
+      "swimmable": false,
+      "friction_multiplier": 1,
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [],
+      "capabilities": {},
+      "tileset": {
+        "asset_id": "terrain_cave_wall",
+        "tile_width": 16,
+        "tile_height": 16,
+        "first_gid": 1
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D02",
+        "D08"
+      ],
+      "notes": "地形通行/碰撞已登记；摩擦与tile边角套为工程占位，视觉素材待 D02"
+    },
+    {
+      "id": "deep_water",
+      "name": "深水",
+      "category": "terrain",
+      "asset_id": "terrain_cave_deep_water",
+      "is_overlay": false,
+      "base_terrain_id": "deep_water",
+      "walkable": false,
+      "collides": false,
+      "swimmable": true,
+      "friction_multiplier": 1,
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [],
+      "capabilities": {},
+      "tileset": {
+        "asset_id": "terrain_cave_deep_water",
+        "tile_width": 16,
+        "tile_height": 16,
+        "first_gid": 2
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D02",
+        "D08"
+      ],
+      "notes": "地形通行/碰撞已登记；摩擦与tile边角套为工程占位，视觉素材待 D02"
+    },
+    {
+      "id": "shallow_water",
+      "name": "浅滩",
+      "category": "terrain",
+      "asset_id": "terrain_cave_shallow_water",
+      "is_overlay": false,
+      "base_terrain_id": "shallow_water",
+      "walkable": true,
+      "collides": false,
+      "swimmable": true,
+      "friction_multiplier": 1,
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [],
+      "capabilities": {},
+      "tileset": {
+        "asset_id": "terrain_cave_shallow_water",
+        "tile_width": 16,
+        "tile_height": 16,
+        "first_gid": 3
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D02",
+        "D08"
+      ],
+      "notes": "地形通行/碰撞已登记；摩擦与tile边角套为工程占位，视觉素材待 D02"
+    }
+  ]
+}

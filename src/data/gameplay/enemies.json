@@ -1,0 +1,228 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "glow_beetle",
+      "name": "发光甲虫",
+      "asset_id": "enemy_glow_beetle",
+      "stats": {
+        "hp": 1,
+        "speed": 0,
+        "touch_damage": 0
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 8,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "beetle",
+        "flying",
+        "living"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "behavior": {
+        "strategy_id": "chase_melee",
+        "params": {}
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P12"
+      ],
+      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。洞穴敌人；俯冲/飞行行为与数值未定案（P12）"
+    },
+    {
+      "id": "green_slime",
+      "name": "绿色史莱姆",
+      "asset_id": "enemy_green_slime",
+      "stats": {
+        "hp": 1,
+        "speed": 0,
+        "touch_damage": 0
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 8,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "slime",
+        "living"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "behavior": {
+        "strategy_id": "slime_hop",
+        "params": {}
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P12",
+        "P17"
+      ],
+      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。跳跃行为细节待确认（P17）；数值工程占位（P12）"
+    },
+    {
+      "id": "burrowing_worm",
+      "name": "地下蠕虫",
+      "asset_id": "enemy_burrowing_worm",
+      "stats": {
+        "hp": 1,
+        "speed": 0,
+        "touch_damage": 0
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 8,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "worm",
+        "burrowing",
+        "living"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "behavior": {
+        "strategy_id": "worm_crawl",
+        "params": {}
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P12"
+      ],
+      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。钻地/出土行为与数值未定案（P12）"
+    },
+    {
+      "id": "peach_slime",
+      "name": "桃金史莱姆",
+      "asset_id": "enemy_peach_slime",
+      "stats": {
+        "hp": 1,
+        "speed": 0,
+        "touch_damage": 0
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 8,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "special",
+        "slime",
+        "once_per_run"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "behavior": {
+        "strategy_id": "slime_hop",
+        "params": {}
+      },
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P12",
+        "P18"
+      ],
+      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18",
+      "drop_id": "yellow_peach_special_drop",
+      "unique_per_run": true
+    }
+  ]
+}

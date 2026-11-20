@@ -1,0 +1,1168 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "flammable_vine",
+      "name": "可燃藤蔓",
+      "category": "plant",
+      "material": "organic",
+      "asset_id": "object_flammable_vine",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "plant",
+        "flammable"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "glow_mushroom",
+      "name": "荧光蘑菇",
+      "category": "plant",
+      "material": "organic",
+      "asset_id": "object_glow_mushroom",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "plant",
+        "glow"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "crystal_cluster",
+      "name": "晶簇",
+      "category": "mineral",
+      "material": "crystal",
+      "asset_id": "object_crystal_cluster",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "mineral",
+        "crystal"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "spring",
+      "name": "弹簧机关",
+      "category": "mechanism",
+      "material": "metal",
+      "asset_id": "object_spring",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "mechanism",
+        "spring"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "component_id": "spring_launcher"
+    },
+    {
+      "id": "grapple_anchor",
+      "name": "抓钩锚点",
+      "category": "mechanism",
+      "material": "metal",
+      "asset_id": "object_grapple_anchor",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "mechanism",
+        "anchor"
+      ],
+      "capabilities": {
+        "grapple_anchor": true
+      },
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "metal_scrap",
+      "name": "金属残骸",
+      "category": "prop",
+      "material": "metal",
+      "asset_id": "object_metal_scrap",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "prop",
+        "metal"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "breakable_rock",
+      "name": "脆弱墙",
+      "category": "prop",
+      "material": "stone",
+      "asset_id": "object_breakable_rock",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 32,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "prop",
+        "breakable"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "component_id": "breakable"
+    },
+    {
+      "id": "pressure_plate",
+      "name": "压力板",
+      "category": "mechanism",
+      "material": "stone",
+      "asset_id": "object_pressure_plate",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "mechanism",
+        "plate"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "supply_station",
+      "name": "补给点",
+      "category": "mechanism",
+      "material": "stone",
+      "asset_id": "object_supply_station",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 32,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "mechanism",
+        "supply"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "component_id": "supply_station"
+    },
+    {
+      "id": "layer_gate",
+      "name": "层间入口",
+      "category": "gate",
+      "material": "stone",
+      "asset_id": "object_layer_gate",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 48,
+        "height": 48,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "gate",
+        "layer"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "component_id": "level_gate"
+    },
+    {
+      "id": "level_exit",
+      "name": "第二层终点",
+      "category": "gate",
+      "material": "stone",
+      "asset_id": "object_level_exit",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 48,
+        "height": 48,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "gate",
+        "exit"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "component_id": "level_exit"
+    },
+    {
+      "id": "coral_cluster",
+      "name": "珊瑚",
+      "category": "plant",
+      "material": "coral",
+      "asset_id": "object_coral_cluster",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "coral",
+        "decor"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "seaweed",
+      "name": "海草",
+      "category": "plant",
+      "material": "organic",
+      "asset_id": "object_seaweed",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "plant",
+        "seaweed"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "shell",
+      "name": "贝壳",
+      "category": "prop",
+      "material": "shell",
+      "asset_id": "object_shell",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "shell",
+        "decor"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "bubble_vent",
+      "name": "气泡口",
+      "category": "prop",
+      "material": "stone",
+      "asset_id": "object_bubble_vent",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "vent",
+        "ocean"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "bone_pile",
+      "name": "骨堆",
+      "category": "prop",
+      "material": "bone",
+      "asset_id": "object_bone_pile",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 32,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "bone",
+        "decor"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "ancient_rubble",
+      "name": "断柱碎石",
+      "category": "prop",
+      "material": "stone",
+      "asset_id": "object_ancient_rubble",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 32,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "rubble",
+        "decor"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+    },
+    {
+      "id": "resource_glow_dust",
+      "name": "荧光粉",
+      "category": "resource",
+      "material": "mineral",
+      "asset_id": "resource_glow_dust",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "glow"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    },
+    {
+      "id": "resource_slime_gel",
+      "name": "史莱姆凝胶",
+      "category": "resource",
+      "material": "organic",
+      "asset_id": "resource_slime_gel",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "gel"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    },
+    {
+      "id": "resource_worm_gland",
+      "name": "蠕虫荧光腺",
+      "category": "resource",
+      "material": "organic",
+      "asset_id": "resource_worm_gland",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "gland"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    },
+    {
+      "id": "resource_crystal_shard",
+      "name": "晶屑",
+      "category": "resource",
+      "material": "crystal",
+      "asset_id": "resource_crystal_shard",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "crystal"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    },
+    {
+      "id": "resource_shell",
+      "name": "贝壳",
+      "category": "resource",
+      "material": "shell",
+      "asset_id": "resource_shell",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "shell"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    },
+    {
+      "id": "resource_spore",
+      "name": "荧光孢子",
+      "category": "resource",
+      "material": "organic",
+      "asset_id": "resource_spore",
+      "physical": {
+        "mass": 1,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 16,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "tags": [
+        "resource",
+        "spore"
+      ],
+      "capabilities": {},
+      "resistance": {},
+      "related_rules": [],
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D09",
+        "P11",
+        "P12"
+      ],
+      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
+      "resource_amount": 1
+    }
+  ]
+}

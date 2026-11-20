@@ -224,11 +224,7 @@ export const INITIAL_STATE_COLUMNS: ReadonlyArray<{ header: string; key: string 
 export const INITIAL_STATE_ZERO_DEFAULTS = ['oil_amount', 'surface_heat'] as const;
 
 export const RETAINED_TAG_COLUMN = '保留在场景';
-
-/** 无 JSON 归属的结构列：不新造字段，只登记 D 项。 */
-export const UNMAPPED_PHYSICAL_COLUMNS: ReadonlyArray<{ header: string; tbd_ref: string }> = [
-  { header: '可作抓钩固定端', tbd_ref: 'D01' },
-];
+export const GRAPPLE_ANCHOR_COLUMN = '可作抓钩固定端';
 
 export interface DualSourcePair {
   field: string;
@@ -249,40 +245,6 @@ export const DUAL_SOURCE_PAIRS: readonly DualSourcePair[] = [
     column: '可携热',
   },
 ];
-
-export interface KnownConflict {
-  id: string;
-  field: string;
-  tbd_ref: string;
-  reason: string;
-}
-
-/**
- * 双源不一致默认 error。此表把已提交给用户、尚未定案的个别冲突降级为 warning；
- * 定案后删除条目即恢复为 error。只允许 (id, field) 精确匹配，禁止通配符。
- */
-export const KNOWN_CONFLICTS: readonly KnownConflict[] = [
-  {
-    id: 'repulsion_ball',
-    field: 'capabilities.springable',
-    tbd_ref: 'P13',
-    reason: '物理属性 可弹起=1，道具总表 能力 列未列 springable；按结构化列取 true',
-  },
-];
-
-export function assertKnownConflictShape(conflict: KnownConflict): void {
-  if (!/^[a-z0-9_]+$/.test(conflict.id) || !/^[a-z][a-z0-9_.]*$/.test(conflict.field)) {
-    throw new Error(
-      `KNOWN_CONFLICTS 只允许 (id, field) 精确匹配，禁止通配符：${conflict.id}/${conflict.field}`,
-    );
-  }
-}
-
-for (const conflict of KNOWN_CONFLICTS) assertKnownConflictShape(conflict);
-
-function findConflict(id: string, field: string): KnownConflict | undefined {
-  return KNOWN_CONFLICTS.find((c) => c.id === id && c.field === field);
-}
 
 export interface MappingIssue {
   level: 'error' | 'warning';
@@ -433,7 +395,8 @@ export function mapTokenColumns(
 
 /**
  * 单个道具行的设计→运行映射。结构化列（物理属性/元素与能力）优先于道具总表
- * 第 14 列的自然语言 token；两源同时存在且不一致时按 KNOWN_CONFLICTS 决定 error/warning。
+ * 第 14 列的自然语言 token：结构化列为 true 而能力列未列时按结构化列取值；
+ * 结构化列为 false 但能力列出现 token 时仍 error，防止能力列单方面扩权。
  */
 export function mapItemRow(input: ItemRowInput): MappedItemRow {
   const issues: MappingIssue[] = [];
@@ -501,22 +464,12 @@ export function mapItemRow(input: ItemRowInput): MappedItemRow {
       }
       continue;
     }
-    if (structured !== fromDesignToken) {
-      const conflict = findConflict(input.id, pair.field);
-      if (conflict) {
-        issues.push({
-          level: 'warning',
-          id: input.id,
-          tbd_ref: conflict.tbd_ref,
-          message: `双源冲突 ${pair.field}：结构化列=${structured}，能力列=${fromDesignToken}；按结构化列取值。${conflict.reason}`,
-        });
-      } else {
-        issues.push({
-          level: 'error',
-          id: input.id,
-          message: `双源冲突 ${pair.field}：结构化列=${structured}，能力列=${fromDesignToken}`,
-        });
-      }
+    if (structured === false && fromDesignToken) {
+      issues.push({
+        level: 'error',
+        id: input.id,
+        message: `双源冲突 ${pair.field}：结构化列=false，能力列=true`,
+      });
     }
     applyDualSourceField(physical, capabilities, pair.field, structured);
   }
@@ -598,19 +551,18 @@ export function mapItemRow(input: ItemRowInput): MappedItemRow {
     issues.push({ level: 'error', id: input.id, message: '缺少速度/射程列' });
   }
 
-  const autoRefs: string[] = [];
-  for (const column of UNMAPPED_PHYSICAL_COLUMNS) {
-    if (toBool(input.physicalCells[column.header]) !== true) continue;
-    autoRefs.push(column.tbd_ref);
+  const grappleAnchor = toBool(input.physicalCells[GRAPPLE_ANCHOR_COLUMN]);
+  if (grappleAnchor === null) {
     issues.push({
-      level: 'warning',
+      level: 'error',
       id: input.id,
-      tbd_ref: column.tbd_ref,
-      message: `${column.header}=1 在 xlsx 字段映射里没有 JSON 归属，不新造字段，挂 ${column.tbd_ref} 待定案`,
+      message: `缺少 ${GRAPPLE_ANCHOR_COLUMN} 列值`,
     });
+  } else if (grappleAnchor) {
+    capabilities.grapple_anchor = true;
   }
 
-  const tbd_refs = [...new Set([...input.extraTbdRefs, ...autoRefs])].sort();
+  const tbd_refs = [...new Set(input.extraTbdRefs)].sort();
   if (certaintyParsed.certainty === 'tbd' && tbd_refs.length === 0) {
     issues.push({ level: 'error', id: input.id, message: 'certainty=tbd 但没有任何 tbd_refs' });
   }
@@ -896,14 +848,19 @@ export const MAPPED_FIELD_WHITELIST: readonly MappedFieldProvenance[] = [
   {
     path: 'capabilities.springable',
     source: '字段映射#r7',
-    note: '物理属性 可弹起 优先；冲突默认 error，KNOWN_CONFLICTS 例外',
+    note: '物理属性 可弹起 为准；结构化 true 而能力列未列时仍取 true',
   },
   {
     path: 'capabilities.launchable',
     source: '字段映射#r7',
-    note: '物理属性 可发射 优先；冲突默认 error，KNOWN_CONFLICTS 例外',
+    note: '物理属性 可发射 为准；结构化 true 而能力列未列时仍取 true',
   },
   { path: 'capabilities.grappleable', source: '道具总表#列13', note: '仅列13 token' },
+  {
+    path: 'capabilities.grapple_anchor',
+    source: '物理属性#列10',
+    note: '可作抓钩固定端；仅 item_launcher 为 true，2026-11-20 定案',
+  },
   { path: 'capabilities.heat_carrier', source: '字段映射#r13', note: '元素与能力 可携热' },
   { path: 'capabilities.rotatable', source: '道具总表#列13', note: '仅列13 token' },
   { path: 'physical.mass', source: '字段映射#r1' },

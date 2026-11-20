@@ -1,0 +1,293 @@
+/**
+ * 真实数据层契约：只读 25 个入库 JSON 与生成 fixture，不依赖 temp/ 下的 dump。
+ * 这里断言"数量、骨架形状、引用闭合"，设计原文逐字性由 RULE_DESIGN_SNAPSHOT 守住。
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { DATA_FILE_MANIFEST } from '../src/config/dataFiles';
+import { Validator } from '../src/config/validate';
+import { EXPECTED_STATE_IDS } from '../src/config/xlsxMap';
+import { absoluteDataPath, assetExists, loadDataBundle } from '../scripts/lib/loadDataBundle';
+import {
+  ACCEPTANCE_ROWS,
+  RULE_DESIGN_SNAPSHOT,
+  RULE_MATRIX,
+} from './fixtures/rulesMatrix.generated';
+
+type Rec = Record<string, unknown>;
+interface DataJson {
+  schema_version: number;
+  entries: Rec[];
+}
+
+function readJson(relativePath: string): DataJson {
+  return JSON.parse(readFileSync(absoluteDataPath(relativePath), 'utf8')) as DataJson;
+}
+
+function assetPathsOf(entry: Rec): string[] {
+  const kind = entry['kind'];
+  if (kind === 'audio') {
+    const paths = entry['paths'];
+    return Array.isArray(paths) ? paths.filter((path): path is string => typeof path === 'string') : [];
+  }
+  if (kind === 'image' || kind === 'spritesheet' || kind === 'font') {
+    const path = entry['path'];
+    return typeof path === 'string' ? [path] : [];
+  }
+  return [];
+}
+
+const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
+  'src/data/assets/player.json': 7,
+  'src/data/assets/enemies.json': 4,
+  'src/data/assets/bosses.json': 1,
+  'src/data/assets/items.json': 31,
+  'src/data/assets/objects.json': 23,
+  'src/data/assets/terrain.json': 4,
+  'src/data/assets/effects.json': 30,
+  'src/data/assets/audio.json': 0,
+  'src/data/assets/fonts.json': 0,
+  'src/data/gameplay/player.json': 1,
+  'src/data/gameplay/items.json': 13,
+  'src/data/gameplay/weapons.json': 2,
+  'src/data/gameplay/enemies.json': 4,
+  'src/data/gameplay/bosses.json': 1,
+  'src/data/gameplay/objects.json': 23,
+  'src/data/gameplay/terrain.json': 4,
+  'src/data/gameplay/forms.json': 1,
+  'src/data/gameplay/rewards.json': 2,
+  'src/data/interaction/attributes.json': 39,
+  'src/data/interaction/states.json': 16,
+  'src/data/interaction/rules.json': 29,
+  'src/data/interaction/globals.json': 0,
+  'src/data/levels/cave.json': 1,
+  'src/data/levels/ocean.json': 0,
+  'src/data/levels/map_config.json': 1,
+};
+
+const RULES = readJson('src/data/interaction/rules.json').entries;
+const RULE_IDS = RULES.map((rule) => String(rule['design_rule_id']));
+
+describe('25 个配置文件落盘', () => {
+  it('清单与磁盘一致，schema_version=2，entries 为数组', () => {
+    expect(DATA_FILE_MANIFEST).toHaveLength(25);
+    for (const file of DATA_FILE_MANIFEST) {
+      const data = readJson(file.relativePath);
+      expect(data.schema_version, file.relativePath).toBe(2);
+      expect(Array.isArray(data.entries), file.relativePath).toBe(true);
+    }
+  });
+
+  it('条目数与已确认骨架一致（禁止空 entries 骗绿）', () => {
+    expect(Object.keys(EXPECTED_COUNTS)).toHaveLength(25);
+    for (const [relativePath, count] of Object.entries(EXPECTED_COUNTS)) {
+      expect(readJson(relativePath).entries.length, relativePath).toBe(count);
+    }
+  });
+
+  it('真实数据校验 0 error；缺素材 warning 与磁盘实况动态一致，strict 同步转 error', () => {
+    const { bundle, missingFiles, unreadableFiles } = loadDataBundle();
+    expect(missingFiles).toEqual([]);
+    expect(unreadableFiles).toEqual([]);
+
+    const assetFiles = bundle.assets as unknown as Record<string, { entries: Rec[] }>;
+    const referencedPaths = Object.values(assetFiles).flatMap((file) =>
+      file.entries.flatMap(assetPathsOf),
+    );
+    const expectedMissing = referencedPaths.filter((path) => !assetExists(path)).length;
+    expect(referencedPaths.length).toBeGreaterThan(0);
+
+    const validator = new Validator(bundle, { strictAssets: false, assetExists });
+    const report = validator.run();
+    expect(report.errors).toEqual([]);
+    expect(validator.missingAssets).toBe(expectedMissing);
+    expect(report.warnings).toHaveLength(expectedMissing);
+    expect(report.warnings.every((issue) => issue.message.includes('素材文件缺失'))).toBe(true);
+
+    const strict = new Validator(bundle, { strictAssets: true, assetExists }).run();
+    expect(strict.errors).toHaveLength(expectedMissing);
+    expect(strict.warnings).toHaveLength(0);
+  });
+});
+
+describe('规则骨架（D10）', () => {
+  it('29 条 R01–R29，design_* 非空且与入库快照逐字一致', () => {
+    expect(RULE_IDS).toEqual(Array.from({ length: 29 }, (_, i) => `R${String(i + 1).padStart(2, '0')}`));
+    const designKeys = [
+      'design_rule_id',
+      'name',
+      'design_events',
+      'design_source',
+      'design_target',
+      'design_conditions',
+      'design_result',
+      'design_dedup',
+    ] as const;
+    for (const rule of RULES) {
+      for (const key of designKeys) {
+        expect(typeof rule[key], `${String(rule['id'])}.${key}`).toBe('string');
+        expect(String(rule[key]).length, `${String(rule['id'])}.${key}`).toBeGreaterThan(0);
+      }
+    }
+    expect(RULE_DESIGN_SNAPSHOT).toEqual(
+      RULES.map((rule) => ({
+        id: String(rule['id']),
+        design_rule_id: String(rule['design_rule_id']),
+        name: String(rule['name']),
+        design_events: String(rule['design_events']),
+        design_source: String(rule['design_source']),
+        design_target: String(rule['design_target']),
+        design_conditions: String(rule['design_conditions']),
+        design_result: String(rule['design_result']),
+        design_dedup: String(rule['design_dedup']),
+        certainty: String(rule['certainty']),
+        tbd_refs: (rule['tbd_refs'] as unknown[]).map(String),
+      })),
+    );
+  });
+
+  it('effects/selectors/limits/dedup 只做 tbd 骨架，不猜数值', () => {
+    for (const rule of RULES) {
+      expect(rule['effects']).toEqual([{ type: 'tbd' }]);
+      expect(rule['source']).toEqual({});
+      expect(rule['target']).toEqual({});
+      expect(rule['limits']).toEqual({});
+      expect(rule['dedup']).toBe('tbd');
+    }
+  });
+
+  it('certainty 为 confirmed 17 / suggested 11 / tbd 1', () => {
+    const counts: Record<string, number> = {};
+    for (const rule of RULES) {
+      const key = String(rule['certainty']);
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    expect(counts).toEqual({ confirmed: 17, suggested: 11, tbd: 1 });
+    expect(RULES.find((rule) => rule['certainty'] === 'tbd')?.['design_rule_id']).toBe('R23');
+  });
+
+  it('每条挂 D10，R23 追加 P06', () => {
+    for (const rule of RULES) {
+      expect((rule['tbd_refs'] as unknown[]).map(String), String(rule['id'])).toContain('D10');
+    }
+    expect((RULES.find((rule) => rule['design_rule_id'] === 'R23')?.['tbd_refs'] as unknown[]).map(String)).toEqual([
+      'D10',
+      'P06',
+    ]);
+  });
+});
+
+describe('状态与素材骨架', () => {
+  it('states 恰好 16 条，无 preview', () => {
+    const states = readJson('src/data/interaction/states.json').entries;
+    expect(states.map((state) => state['id'])).toEqual([...EXPECTED_STATE_IDS]);
+    expect(states.some((state) => state['id'] === 'preview')).toBe(false);
+  });
+
+  it('player 恰好 7 张 spritesheet，无 player_death', () => {
+    const player = readJson('src/data/assets/player.json').entries;
+    expect(player).toHaveLength(7);
+    expect(player.every((entry) => entry['kind'] === 'spritesheet')).toBe(true);
+    expect(player.some((entry) => String(entry['id']).includes('death'))).toBe(false);
+  });
+
+  it('道具素材 16 world + 15 icon', () => {
+    const assets = readJson('src/data/assets/items.json').entries;
+    expect(assets).toHaveLength(31);
+    expect(assets.filter((entry) => String(entry['id']).endsWith('_icon'))).toHaveLength(15);
+    expect(assets.filter((entry) => !String(entry['id']).endsWith('_icon'))).toHaveLength(16);
+  });
+
+  it('objects 路径按 suggested + D09，不新造目录', () => {
+    const assets = readJson('src/data/assets/objects.json').entries;
+    expect(assets).toHaveLength(23);
+    for (const entry of assets) {
+      expect(entry['certainty'], String(entry['id'])).toBe('suggested');
+      expect((entry['tbd_refs'] as unknown[]).map(String)).toContain('D09');
+      expect(String(entry['path'])).toMatch(/^assets\/objects\/(plants|minerals|mechanisms)\//);
+    }
+  });
+
+  it('shell 与 resource_shell 独立 definition / asset_id', () => {
+    const objects = readJson('src/data/gameplay/objects.json').entries;
+    const shell = objects.find((entry) => entry['id'] === 'shell');
+    const resourceShell = objects.find((entry) => entry['id'] === 'resource_shell');
+    expect(shell).toBeDefined();
+    expect(resourceShell).toBeDefined();
+    expect(shell?.['asset_id']).not.toBe(resourceShell?.['asset_id']);
+  });
+
+  it('item_launcher 不得带 capabilities.launchable', () => {
+    const items = readJson('src/data/gameplay/items.json').entries;
+    const launcher = items.find((entry) => entry['id'] === 'item_launcher');
+    expect(launcher).toBeDefined();
+    const capabilities = (launcher?.['capabilities'] ?? {}) as Rec;
+    expect(capabilities['launchable']).toBeUndefined();
+    expect(capabilities['grapple_anchor']).toBe(true);
+  });
+
+  it('通用补给不引用 R25；黄桃唯一掉落必须引用 r25_unique_special_drop', () => {
+    const rewards = readJson('src/data/gameplay/rewards.json').entries;
+    const supply = rewards.find((entry) => entry['id'] === 'supply_exchange_generic');
+    const peach = rewards.find((entry) => entry['id'] === 'yellow_peach_special_drop');
+    expect(supply).toBeDefined();
+    expect(supply?.['related_rule_id']).toBeUndefined();
+    expect(peach).toBeDefined();
+    expect(peach?.['related_rule_id']).toBe('r25_unique_special_drop');
+  });
+});
+
+describe('验收追踪与交互矩阵闭合', () => {
+  it('T01–T31 全部未运行，文档与 fixture 一致', () => {
+    expect(ACCEPTANCE_ROWS.map((row) => row.id)).toEqual(
+      Array.from({ length: 31 }, (_, i) => `T${String(i + 1).padStart(2, '0')}`),
+    );
+    expect(ACCEPTANCE_ROWS.every((row) => row.status === '未运行（设计验收用例）')).toBe(true);
+    const doc = readFileSync(absoluteDataPath('docs/验收追踪.md'), 'utf8');
+    expect(doc.match(/未运行（设计验收用例）/g)).toHaveLength(31);
+    expect(doc).not.toMatch(/\| 通过 \|/);
+  });
+
+  it('矩阵 15 行 × 10 列，引用规则全部存在', () => {
+    const ruleSet = new Set(RULE_IDS);
+    expect(RULE_MATRIX).toHaveLength(15);
+    for (const row of RULE_MATRIX) {
+      expect(row.cells).toHaveLength(10);
+      for (const ruleId of row.rule_ids) {
+        expect(ruleSet.has(ruleId), `${row.id} 引用 ${ruleId}`).toBe(true);
+      }
+    }
+  });
+
+  it('验收场景引用的规则全部存在', () => {
+    const ruleSet = new Set(RULE_IDS);
+    for (const row of ACCEPTANCE_ROWS) {
+      for (const ruleId of row.rule_ids) {
+        expect(ruleSet.has(ruleId), `${row.id} 引用 ${ruleId}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('关卡占位（D11）', () => {
+  it('cave_test 为 64×36 且行列自洽，挂 D11', () => {
+    const entries = readJson('src/data/levels/cave.json').entries;
+    expect(entries).toHaveLength(1);
+    const cave = entries[0];
+    expect(cave?.['id']).toBe('cave_test');
+    expect(cave?.['width_tiles']).toBe(64);
+    expect(cave?.['height_tiles']).toBe(36);
+    const rows = cave?.['rows'] as string[];
+    expect(rows).toHaveLength(36);
+    expect(rows.every((row) => row.length === 64)).toBe(true);
+    expect((cave?.['tbd_refs'] as unknown[]).map(String)).toContain('D11');
+  });
+
+  it('ocean 本轮为空，map_config 只有固定种子', () => {
+    expect(readJson('src/data/levels/ocean.json').entries).toEqual([]);
+    const entries = readJson('src/data/levels/map_config.json').entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.['level_id']).toBe('cave_test');
+    expect(entries[0]?.['fixed_seed']).toBe(20261120);
+  });
+});

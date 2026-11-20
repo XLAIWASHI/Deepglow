@@ -1,0 +1,16 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "cave_test_seed",
+      "kind": "seed_policy",
+      "level_id": "cave_test",
+      "fixed_seed": 20261120,
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D11"
+      ],
+      "notes": "演示用固定种子；真实关卡地图方案与随机池待地图设计（D11）"
+    }
+  ]
+}

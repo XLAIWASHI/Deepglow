@@ -1,0 +1,545 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "effect_glass_shatter",
+      "kind": "image",
+      "path": "assets/effects/impact/glass_shatter.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "瓶子通用碎片；4 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_fire_burst",
+      "kind": "image",
+      "path": "assets/effects/fire/fire_burst.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "火焰爆发；4–6 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_fire_loop",
+      "kind": "image",
+      "path": "assets/effects/fire/fire_loop.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "持续火焰；4 帧 loop 目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_ice_burst",
+      "kind": "image",
+      "path": "assets/effects/ice/ice_burst.png",
+      "frame_size": {
+        "width": 48,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "冰冻爆发；4–6 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_ice_crack",
+      "kind": "image",
+      "path": "assets/effects/ice/ice_crack.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "冰面裂纹 overlay；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_water_splash",
+      "kind": "image",
+      "path": "assets/effects/water/water_splash.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "水花；4 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_wind_gust",
+      "kind": "image",
+      "path": "assets/effects/wind/wind_gust.png",
+      "frame_size": {
+        "width": 64,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "定向风束；4 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_oil_splash",
+      "kind": "image",
+      "path": "assets/effects/fire/oil_splash.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "油料飞溅；4 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_steam",
+      "kind": "image",
+      "path": "assets/effects/water/steam.png",
+      "frame_size": {
+        "width": 48,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "蒸汽；4–6 帧 loop 目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_explosion",
+      "kind": "image",
+      "path": "assets/effects/impact/explosion.png",
+      "frame_size": {
+        "width": 64,
+        "height": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "爆炸；6 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_impact_spark",
+      "kind": "image",
+      "path": "assets/effects/impact/impact_spark.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "碰撞火花；3 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_slash_arc",
+      "kind": "image",
+      "path": "assets/effects/impact/slash_arc.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "斩击弧；3 帧目标，单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_projectile_bullet",
+      "kind": "image",
+      "path": "assets/effects/impact/projectile_bullet.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "手枪弹丸；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_enemy_dust",
+      "kind": "image",
+      "path": "assets/effects/impact/enemy_dust.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "敌人落地/出土尘土；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_burrow_mound",
+      "kind": "image",
+      "path": "assets/effects/impact/burrow_mound.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "钻地土堆；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_burrow_emerge",
+      "kind": "image",
+      "path": "assets/effects/impact/burrow_emerge.png",
+      "frame_size": {
+        "width": 32,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "钻出；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_boss_fist_shockwave",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_fist_shockwave.png",
+      "frame_size": {
+        "width": 96,
+        "height": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 拳击震波；单帧 image 最小下界（D02、P19）"
+    },
+    {
+      "id": "effect_boss_arm_sweep",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_arm_sweep.png",
+      "frame_size": {
+        "width": 96,
+        "height": 64
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 骨臂横扫；单帧 image 最小下界（D02、P19）"
+    },
+    {
+      "id": "effect_boss_spike_warning",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_spike_warning.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 地刺预警；范围按实际 spike 区域（D02、P19）"
+    },
+    {
+      "id": "effect_boss_spike_erupt",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_spike_erupt.png",
+      "frame_size": {
+        "width": 32,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 地刺钻出；单帧 image 最小下界（D02、P19）"
+    },
+    {
+      "id": "effect_boss_phase_burst",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_phase_burst.png",
+      "frame_size": {
+        "width": 96,
+        "height": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 阶段爆发；单帧 image 最小下界（D02、P19）"
+    },
+    {
+      "id": "effect_boss_death",
+      "kind": "image",
+      "path": "assets/effects/impact/boss_death.png",
+      "frame_size": {
+        "width": 96,
+        "height": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "Boss 死亡；单帧 image 最小下界（D02、P19）"
+    },
+    {
+      "id": "effect_muzzle_flash",
+      "kind": "image",
+      "path": "assets/effects/impact/muzzle_flash.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "枪口闪光；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_repulsion_ring",
+      "kind": "image",
+      "path": "assets/effects/impact/repulsion_ring.png",
+      "frame_size": {
+        "width": 96,
+        "height": 96
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "斥力环；单帧 image 最小下界（D02、P13）"
+    },
+    {
+      "id": "effect_projectile_hook",
+      "kind": "image",
+      "path": "assets/effects/impact/projectile_hook.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "抓钩钩头飞行；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_spring_launch",
+      "kind": "image",
+      "path": "assets/effects/impact/spring_launch.png",
+      "frame_size": {
+        "width": 32,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "弹簧弹起；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_pickup",
+      "kind": "image",
+      "path": "assets/effects/impact/pickup.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "拾取光；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_transform",
+      "kind": "image",
+      "path": "assets/effects/impact/transform.png",
+      "frame_size": {
+        "width": 48,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "变身光；单帧 image 最小下界（D02、P10）"
+    },
+    {
+      "id": "effect_heal",
+      "kind": "image",
+      "path": "assets/effects/impact/heal.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "补给点回血；单帧 image 最小下界（D02）"
+    },
+    {
+      "id": "effect_launcher_release",
+      "kind": "image",
+      "path": "assets/effects/impact/launcher_release.png",
+      "frame_size": {
+        "width": 24,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02"
+      ],
+      "notes": "投射器释放；单帧 image 最小下界（D02、P06）"
+    }
+  ]
+}

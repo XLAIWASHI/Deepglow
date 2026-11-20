@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "player",
+      "name": "白发少女",
+      "asset_id": "player_idle",
+      "collision": {
+        "shape": "rect",
+        "width": 12,
+        "height": 12,
+        "center_offset_x": 0,
+        "center_offset_y": -6
+      },
+      "stats": {
+        "hp": 100,
+        "speed": 120,
+        "throw_speed_multiplier": 1
+      },
+      "physical": {
+        "mass": 2,
+        "friction": 0,
+        "restitution": 0,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 0,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 0
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "resistance": {},
+      "inventory": {
+        "slot_count": 6,
+        "weapon_slot_count": 2
+      },
+      "interact_radius_px": 16,
+      "related_rules": [],
+      "tags": [],
+      "capabilities": {},
+      "certainty": "tbd",
+      "tbd_refs": [
+        "D08",
+        "P12"
+      ],
+      "notes": "工程占位：hp 100 / 速度 120 / 投掷倍率 1，非设计表数值；碰撞与交互半径按素材规范占位（D08、P12）"
+    }
+  ]
+}

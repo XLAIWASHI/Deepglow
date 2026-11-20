@@ -1,0 +1,829 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "fire_bottle",
+      "name": "燃烧瓶",
+      "category": "bottle",
+      "asset_id": "fire_bottle_world",
+      "icon_asset_id": "fire_bottle_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 160
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0.9,
+        "restitution": 0.05,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "bottle",
+        "fragile",
+        "heat_source"
+      ],
+      "capabilities": {
+        "launchable": true,
+        "pushable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r01_release_payload",
+        "r02_ignite_fuel",
+        "r04_wet_suppresses_fire",
+        "r05_hot_water_steam",
+        "r09_wind_transport_heat",
+        "r10_disperse_flame"
+      ],
+      "design_state_payload": "burning；有限热量/燃料",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "已确认；传播/冲击阈值为建议 | burning；有限热量/燃料 | 玻璃瓶；命中破碎；建议水平方向无抛物线 | heat=70;fuel=40;radius=32px | 瓶体可燃性0；内容heat_input=70/fuel=40为建议；burn_intensity由功率/湿度/燃料派生，不等于temperature；范围32px/火4s/最多6格 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "ice_bottle",
+      "name": "冰冻瓶",
+      "category": "bottle",
+      "asset_id": "ice_bottle_world",
+      "icon_asset_id": "ice_bottle_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 160
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0.9,
+        "restitution": 0.05,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "bottle",
+        "cold_source",
+        "fragile"
+      ],
+      "capabilities": {
+        "launchable": true,
+        "pushable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r01_release_payload",
+        "r03_freeze_target",
+        "r06_freeze_water",
+        "r07_melt_ice",
+        "r08_cold_area_slow"
+      ],
+      "design_state_payload": "frozen；冷量/冰层预算",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "已确认；不擅自改成无限冷却型 | frozen；冷量/冰层预算 | 同瓶子共性 | cold=80;radius=48px | 敌人冻结2s建议；地形冻结20s建议；区内晚进入者减速；不默认无限次 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "wind_bottle",
+      "name": "风瓶",
+      "category": "bottle",
+      "asset_id": "wind_bottle_world",
+      "icon_asset_id": "wind_bottle_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 160
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0.9,
+        "restitution": 0.05,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "bottle",
+        "fragile",
+        "wind_source"
+      ],
+      "capabilities": {
+        "launchable": true,
+        "pushable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r01_release_payload",
+        "r09_wind_transport_heat",
+        "r10_disperse_flame",
+        "r11_impulse_and_collision"
+      ],
+      "design_state_payload": "定向风场；方向/冲量/热载荷",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "已确认；风束寿命/长度建议 | 定向风场；方向/冲量/热载荷 | 风束载荷定向冲量240；寿命0.5s；长度96px建议 | impulse=240;length=96px;life=0.5s | 推送实体及热载荷；最大8目标/风束；受风程度由目标配置 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "oil_flask",
+      "name": "油瓶",
+      "category": "bottle",
+      "asset_id": "oil_flask_world",
+      "icon_asset_id": "oil_flask_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 160
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0.9,
+        "restitution": 0.05,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "bottle",
+        "fragile",
+        "oil_source"
+      ],
+      "capabilities": {
+        "launchable": true,
+        "pushable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r01_release_payload",
+        "r02_ignite_fuel",
+        "r12_coat_oil",
+        "r13_surface_friction"
+      ],
+      "design_state_payload": "oiled；oil_amount/fuel",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "P01"
+      ],
+      "notes": "存在及投掷已确认；油膜/润滑功能为建议 | oiled；oil_amount/fuel | 同瓶子共性 | oil_dose=60;radius=32px | oil_dose=60/半径32px建议；油燃性0.9，fuel按油量派生且同步消耗，不能算两份燃料；摩擦倍率0.3建议 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "water_bottle",
+      "name": "水瓶",
+      "category": "bottle",
+      "asset_id": "water_bottle_world",
+      "icon_asset_id": "water_bottle_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 160
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 0.9,
+        "restitution": 0.05,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "bottle",
+        "fragile",
+        "water_source"
+      ],
+      "capabilities": {
+        "launchable": true,
+        "pushable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r01_release_payload",
+        "r04_wet_suppresses_fire",
+        "r05_hot_water_steam",
+        "r06_freeze_water",
+        "r29_steam_damage"
+      ],
+      "design_state_payload": "wet；有限water_dose；热蒸汽",
+      "certainty": "suggested",
+      "tbd_refs": [],
+      "notes": "已确认；水洼形成/尺寸为建议 | wet；有限water_dose；热蒸汽 | 同瓶子共性 | water_dose=60;radius=32px | water_dose新增水量，汽化后剩余存wetness；强火高温消耗水和热产生蒸汽；无可用热不烫伤；不重复维持water_amount | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "bomb",
+      "name": "炸弹",
+      "category": "functional",
+      "asset_id": "bomb_world",
+      "icon_asset_id": "bomb_icon",
+      "use": {
+        "mode": "place"
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 2,
+        "friction": 1.2,
+        "restitution": 0.2,
+        "push_resistance": 10,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 180
+      },
+      "elemental": {
+        "heat_capacity": 2,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "detonatable",
+        "device",
+        "explosive",
+        "retained"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "launchable": true,
+        "springable": true,
+        "grappleable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r14_activate_detonatable",
+        "r15_impact_trigger",
+        "r16_blast_area",
+        "r19_spring_launch",
+        "r23_launch_payload"
+      ],
+      "design_state_payload": "armed→triggered→destroyed",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "P07"
+      ],
+      "notes": "已确认；普通手动放置不立即爆炸 | armed→triggered→destroyed | 放置16px内不产生落地冲量；攻击直接激活；竖向落地冲量mass×|vertical_velocity|>180才触发；爆炸冲量360建议 | blast_impulse=360;radius=48px;heat=50 | 武装后火焰或攻击触发；爆炸燃料有限；建议可湿但非自动拆弹 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "magnet",
+      "name": "磁铁",
+      "category": "functional",
+      "asset_id": "magnet_world",
+      "icon_asset_id": "magnet_icon",
+      "use": {
+        "mode": "attract"
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 2,
+        "friction": 1.4,
+        "restitution": 0.2,
+        "push_resistance": 15,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 2,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "attraction_source",
+        "retained",
+        "tool"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "springable": true,
+        "grappleable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r11_impulse_and_collision",
+        "r17_attract_responsive",
+        "r18_magnet_capture"
+      ],
+      "design_state_payload": "吸引场；目标magnetic_response决定响应",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "吸引/路径伤害已确认；非金属道具也可响应 | 吸引场；目标magnetic_response决定响应 | 启动方式待确认；force_strength=800、radius=96px、capture_radius=12px、max_targets=8建议；场景保留物springable建议true | attraction;radius=96px | 非燃烧本体；可被加热但不默认自燃；携热默认否建议 | 场景形态建议 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "spring_shroom",
+      "name": "弹簧蘑菇（弹簧）",
+      "category": "functional",
+      "asset_id": "spring_shroom_world",
+      "icon_asset_id": "spring_shroom_icon",
+      "use": {
+        "mode": "place"
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 2,
+        "friction": 1.6,
+        "restitution": 0.2,
+        "push_resistance": 15,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1.5,
+        "flammability": 0.5,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "device",
+        "retained",
+        "spring"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "launchable": true,
+        "springable": true,
+        "grappleable": true
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 16,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r19_spring_launch",
+        "r20_resolve_landing",
+        "r23_launch_payload"
+      ],
+      "design_state_payload": "弹簧冲量；airborne",
+      "certainty": "confirmed",
+      "tbd_refs": [
+        "P05"
+      ],
+      "notes": "已确认；与素材规范弹簧机关对齐 | 弹簧冲量；airborne | 弹射冲量420；垂直初速120px/s；重力240px/s²；重触发500ms建议 | spring_impulse=420 | 蘑菇可燃性为建议；燃烧后能否损坏待确认；其弹射能力独立于材料 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "bowling_ball",
+      "name": "保龄球",
+      "category": "functional",
+      "asset_id": "bowling_ball_world",
+      "icon_asset_id": "bowling_ball_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 200,
+        "range_px": 240
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 4,
+        "friction": 0.8,
+        "restitution": 0.8,
+        "push_resistance": 10,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 3,
+        "flammability": 0,
+        "heat_retention": 0.8,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "retained",
+        "rolling_object"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "launchable": true,
+        "springable": true,
+        "heat_carrier": true,
+        "grappleable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 7,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r11_impulse_and_collision",
+        "r13_surface_friction",
+        "r17_attract_responsive",
+        "r19_spring_launch",
+        "r21_repulsion_trigger",
+        "r22_tether_pull",
+        "r28_carry_heat"
+      ],
+      "design_state_payload": "moving/resting/airborne；surface_heat",
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "已确认；冰不凭空增加速度，维持高速 | moving/resting/airborne；surface_heat | 地面摩擦0.8/s，冰面乘0.15；停止阈值6px/s；最大速度420px/s建议 | surface_heat<=100 | 不燃材料仍可携热/附火；水冷却并减少surface_heat；冰面只降低摩擦 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "grapple_hook",
+      "name": "抓钩",
+      "category": "functional",
+      "asset_id": "grapple_hook_world",
+      "icon_asset_id": "grapple_hook_icon",
+      "use": {
+        "mode": "tether",
+        "speed": 320,
+        "range_px": 192
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0.1,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "retained",
+        "tether_source",
+        "tool"
+      ],
+      "capabilities": {},
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r22_tether_pull"
+      ],
+      "design_state_payload": "拉力预算/停止距离/阻挡",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "P05"
+      ],
+      "notes": "已确认；2格=32px，轻物距离建议16px | 拉力预算/停止距离/阻挡 | 钩头速度320；拖拽力800；物品停16px/敌人停32px；实际距离需避碰 | tether_force=800 | 钩头/绳索状态；热载荷不自动沿绳无限传递 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "repulsion_ball",
+      "name": "斥力球",
+      "category": "functional",
+      "asset_id": "repulsion_ball_world",
+      "icon_asset_id": "repulsion_ball_icon",
+      "use": {
+        "mode": "throw",
+        "aim": "mouse",
+        "speed": 220,
+        "range_px": 200
+      },
+      "inventory": {
+        "mode": "consumable"
+      },
+      "physical": {
+        "mass": 2,
+        "friction": 1.2,
+        "restitution": 0.2,
+        "push_resistance": 8,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 1
+      },
+      "elemental": {
+        "heat_capacity": 1.5,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "repulsion_source"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "launchable": true,
+        "springable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r11_impulse_and_collision",
+        "r21_repulsion_trigger"
+      ],
+      "design_state_payload": "flying→rolling→resting_pending→triggered",
+      "certainty": "suggested",
+      "tbd_refs": [
+        "P13"
+      ],
+      "notes": "已确认；建议延迟1.5s，非持续力场 | flying→rolling→resting_pending→triggered | 碰撞触发；停止1.5s触发；径向冲量360/半径80px建议 | radial_impulse=360 | 不作为持续力场；玩家同样受径向力，伤害/抗性按目标配置 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）"
+    },
+    {
+      "id": "item_launcher",
+      "name": "投射器",
+      "category": "functional",
+      "asset_id": "item_launcher_base",
+      "icon_asset_id": "item_launcher_icon",
+      "use": {
+        "mode": "place"
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 8,
+        "friction": 1.8,
+        "restitution": 0.1,
+        "push_resistance": 60,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": true,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 4,
+        "flammability": 0,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "device",
+        "launcher",
+        "retained"
+      ],
+      "capabilities": {
+        "rotatable": true,
+        "grappleable": true,
+        "grapple_anchor": true
+      },
+      "collision": {
+        "shape": "rect",
+        "width": 32,
+        "height": 32,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r20_resolve_landing",
+        "r23_launch_payload",
+        "r24_rotate_by_attack"
+      ],
+      "design_state_payload": "preview/aiming/locked/loaded",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P05",
+        "P06"
+      ],
+      "notes": "已确认改名；装载建议E，方向约定待确认 | preview/aiming/locked/loaded | 已放底座固定；发射速度360px/s、射程320px、竖向初速120px/s建议；禁止发射自身；回收/未放置形态另行定义 | launch_speed=360 | 材质未定，默认不燃建议；旋转接收攻击方向而非根据武器ID | 已放置底座建议 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）"
+    },
+    {
+      "id": "yellow_peach",
+      "name": "黄桃",
+      "category": "special",
+      "asset_id": "yellow_peach_world",
+      "icon_asset_id": "yellow_peach_icon",
+      "use": {
+        "mode": "consume"
+      },
+      "inventory": {
+        "mode": "recoverable"
+      },
+      "physical": {
+        "mass": 0.5,
+        "friction": 1,
+        "restitution": 0.1,
+        "push_resistance": 0,
+        "static_resistance": 0,
+        "magnetic_response": 1,
+        "anchored": false,
+        "impact_threshold": 0
+      },
+      "elemental": {
+        "heat_capacity": 1,
+        "flammability": 0.6,
+        "heat_retention": 0,
+        "wind_exposure": 1
+      },
+      "initial_state": {
+        "temperature": 0,
+        "wetness": 0,
+        "oil_amount": 0,
+        "surface_heat": 0
+      },
+      "tags": [
+        "form_source",
+        "retained",
+        "special"
+      ],
+      "capabilities": {
+        "pushable": true,
+        "grappleable": true
+      },
+      "collision": {
+        "shape": "circle",
+        "radius": 6,
+        "center_offset_x": 0,
+        "center_offset_y": 0
+      },
+      "related_rules": [
+        "r25_unique_special_drop",
+        "r26_form_override"
+      ],
+      "design_state_payload": "form_override",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P10"
+      ],
+      "notes": "已确认保留用户名称；攻击变化未定，不预设增伤 | form_override | 掉落物建议可推动/可吸引；食用时不发射；变身不复制整套玩家系统 | form_override=待确认 | 果实可燃性为建议；是否可破坏需与唯一掉落保护方案一起确认 | 掉落物能力建议 | 物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08） | 场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）",
+      "form_id": "yellow_peach_form"
+    }
+  ]
+}

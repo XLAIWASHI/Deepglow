@@ -1,0 +1,442 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "object_flammable_vine",
+      "kind": "image",
+      "path": "assets/objects/plants/flammable_vine.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "可燃藤蔓：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_glow_mushroom",
+      "kind": "image",
+      "path": "assets/objects/plants/glow_mushroom.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "荧光蘑菇：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_crystal_cluster",
+      "kind": "image",
+      "path": "assets/objects/minerals/crystal_cluster.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "晶簇：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_spring",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/spring.png",
+      "frame_size": {
+        "width": 32,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "弹簧机关：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_grapple_anchor",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/grapple_anchor.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "抓钩锚点：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_metal_scrap",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/metal_scrap.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "金属残骸：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_breakable_rock",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/breakable_rock.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "脆弱墙：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_pressure_plate",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/pressure_plate.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "压力板：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_supply_station",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/supply_station.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "补给点：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_layer_gate",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/layer_gate.png",
+      "frame_size": {
+        "width": 48,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "层间入口：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_level_exit",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/level_exit.png",
+      "frame_size": {
+        "width": 48,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "第二层终点：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_coral_cluster",
+      "kind": "image",
+      "path": "assets/objects/plants/coral_cluster.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "珊瑚：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_seaweed",
+      "kind": "image",
+      "path": "assets/objects/plants/seaweed.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "海草：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_shell",
+      "kind": "image",
+      "path": "assets/objects/minerals/shell.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "贝壳：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_bubble_vent",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/bubble_vent.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "气泡口：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_bone_pile",
+      "kind": "image",
+      "path": "assets/objects/minerals/bone_pile.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "骨堆：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "object_ancient_rubble",
+      "kind": "image",
+      "path": "assets/objects/minerals/ancient_rubble.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "断柱碎石：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_glow_dust",
+      "kind": "image",
+      "path": "assets/objects/minerals/resource_glow_dust.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "荧光粉：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_slime_gel",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/resource_slime_gel.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "史莱姆凝胶：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_worm_gland",
+      "kind": "image",
+      "path": "assets/objects/mechanisms/resource_worm_gland.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "蠕虫荧光腺：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_crystal_shard",
+      "kind": "image",
+      "path": "assets/objects/minerals/resource_crystal_shard.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "晶屑：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_shell",
+      "kind": "image",
+      "path": "assets/objects/minerals/resource_shell.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "贝壳：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    },
+    {
+      "id": "resource_spore",
+      "kind": "image",
+      "path": "assets/objects/plants/resource_spore.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "suggested",
+      "tbd_refs": [
+        "D02",
+        "D09"
+      ],
+      "notes": "荧光孢子：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批"
+    }
+  ]
+}

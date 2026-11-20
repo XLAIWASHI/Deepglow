@@ -1,0 +1,76 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "pistol",
+      "name": "手枪",
+      "category": "weapon",
+      "asset_id": "pistol_world",
+      "icon_asset_id": "pistol_icon",
+      "attack": {
+        "mode": "projectile",
+        "base_damage": 8,
+        "impulse": 30,
+        "interval_ms": 400,
+        "range_px": 240,
+        "projectile_speed": 480
+      },
+      "ammo": {
+        "policy": "tbd"
+      },
+      "tags": [
+        "impact_source",
+        "weapon"
+      ],
+      "capabilities": {},
+      "related_rules": [
+        "r10_disperse_flame",
+        "r11_impulse_and_collision",
+        "r14_activate_detonatable",
+        "r24_rotate_by_attack",
+        "r27_weapon_attack"
+      ],
+      "design_state_payload": "projectile_hit；基础伤害+冲量",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P08"
+      ],
+      "notes": "已确认；普通子弹不默认点燃任何物体 | projectile_hit；基础伤害+冲量 | 这里速度为子弹速度；子弹质量0.05，基础伤害8、冲量30建议；武器装备本体不参与场景物理 | base_damage=8;impulse=30 | 普通子弹heat=0；可触发雷管但不自动引燃木头；装备本体不填场景热属性 | 攻击载荷 | 装备本体不当物理对象 | 数值说明与弹药策略按 P08 待确认；interval_ms 为工程占位"
+    },
+    {
+      "id": "knife",
+      "name": "刀",
+      "category": "weapon",
+      "asset_id": "knife_world",
+      "icon_asset_id": "knife_icon",
+      "attack": {
+        "mode": "melee",
+        "base_damage": 10,
+        "impulse": 60,
+        "interval_ms": 350,
+        "range_px": 24
+      },
+      "ammo": {
+        "policy": "tbd"
+      },
+      "tags": [
+        "impact_source",
+        "weapon"
+      ],
+      "capabilities": {},
+      "related_rules": [
+        "r10_disperse_flame",
+        "r11_impulse_and_collision",
+        "r14_activate_detonatable",
+        "r24_rotate_by_attack",
+        "r27_weapon_attack"
+      ],
+      "design_state_payload": "melee_hit；基础伤害+冲量",
+      "certainty": "tbd",
+      "tbd_refs": [
+        "P08"
+      ],
+      "notes": "已确认；伤害和机械冲量分离 | melee_hit；基础伤害+冲量 | 近战基础伤害10、冲量60建议；刀本体装备中不参与场景物理 | base_damage=10;impulse=60 | 普通刀heat=0；机械扰动能作用于松散火焰 | 攻击载荷 | 装备本体不当物理对象 | 数值说明与弹药策略按 P08 待确认；interval_ms 为工程占位"
+    }
+  ]
+}

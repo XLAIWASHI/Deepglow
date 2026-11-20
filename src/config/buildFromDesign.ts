@@ -1,0 +1,1230 @@
+import { SCHEMA_VERSION } from '../types/common';
+import type { AttributeGroup, AttributeType } from '../types/interaction';
+import {
+  CATEGORY_BY_ZH,
+  SPLIT_STATE_ROWS,
+  certaintyFromText,
+  mapItemRow,
+  mapWeaponRow,
+  normalizeRuleEvents,
+  normalizeStateChannel,
+  runtimeRuleId,
+} from './xlsxMap';
+
+export type DesignDump = Record<string, string[][]>;
+type Entry = Record<string, unknown>;
+type DataFile = { schema_version: number; entries: unknown[] };
+
+export interface AcceptanceRow {
+  id: string;
+  rule_ids: string[];
+  operation: string;
+  expected: string;
+  status: string;
+}
+
+export interface MatrixRow {
+  id: string;
+  cells: string[];
+  rule_ids: string[];
+}
+
+export interface RuleDesignSnapshot {
+  id: string;
+  design_rule_id: string;
+  name: string;
+  design_events: string;
+  design_source: string;
+  design_target: string;
+  design_conditions: string;
+  design_result: string;
+  design_dedup: string;
+  certainty: string;
+  tbd_refs: string[];
+}
+
+export interface BuiltDesignData {
+  files: Record<string, DataFile>;
+  acceptance: AcceptanceRow[];
+  matrix: MatrixRow[];
+}
+
+interface Sheet {
+  header: string[];
+  rows: Entry[];
+}
+
+function loadSheet(dump: DesignDump, name: string): Sheet {
+  const raw = dump[name];
+  if (!raw || raw.length === 0 || !raw[0]) throw new Error(`设计表缺少工作表：${name}`);
+  const header = raw[0].map((cell) => cell.trim());
+  const rows: Entry[] = [];
+  for (const rawRow of raw.slice(1)) {
+    const row: Entry = {};
+    header.forEach((key, index) => {
+      row[key] = rawRow[index] ?? '';
+    });
+    rows.push(row);
+  }
+  return { header, rows };
+}
+
+function text(row: Entry, key: string): string {
+  const value = row[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function requireText(row: Entry, key: string, context: string): string {
+  const value = text(row, key);
+  if (value.length === 0) throw new Error(`${context} 缺少 ${key}`);
+  return value;
+}
+
+function byId(sheet: Sheet, context: string): Map<string, Entry> {
+  const result = new Map<string, Entry>();
+  for (const row of sheet.rows) {
+    const id = text(row, 'ID');
+    if (id.length === 0) continue;
+    if (result.has(id)) throw new Error(`${context} 存在重复 ID：${id}`);
+    result.set(id, row);
+  }
+  return result;
+}
+
+function notesOf(...parts: Array<string | undefined>): string {
+  return parts
+    .map((part) => (part ?? '').trim())
+    .filter((part) => part.length > 0)
+    .join(' | ');
+}
+
+function ruleRefs(raw: string, ruleIdByDesign: Map<string, string>, context: string): string[] {
+  const refs = [...new Set(raw.match(/R\d{2}/g) ?? [])].sort();
+  return refs.map((designId) => {
+    const runtime = ruleIdByDesign.get(designId);
+    if (!runtime) throw new Error(`${context} 引用了未知规则 ${designId}`);
+    return runtime;
+  });
+}
+
+function file(entries: Entry[]): DataFile {
+  return { schema_version: SCHEMA_VERSION, entries };
+}
+
+const ITEM_EXTRA_TBD_REFS: Record<string, string[]> = {
+  oil_flask: ['P01'],
+  spring_shroom: ['P05'],
+  grapple_hook: ['P05'],
+  item_launcher: ['P05', 'P06'],
+  bomb: ['P07'],
+  yellow_peach: ['P10'],
+  repulsion_ball: ['P13'],
+};
+
+const RULE_CERTAINTY: Record<string, 'confirmed' | 'suggested' | 'tbd'> = {
+  R01: 'confirmed',
+  R02: 'suggested',
+  R03: 'confirmed',
+  R04: 'confirmed',
+  R05: 'suggested',
+  R06: 'suggested',
+  R07: 'suggested',
+  R08: 'confirmed',
+  R09: 'confirmed',
+  R10: 'confirmed',
+  R11: 'confirmed',
+  R12: 'suggested',
+  R13: 'suggested',
+  R14: 'confirmed',
+  R15: 'confirmed',
+  R16: 'suggested',
+  R17: 'confirmed',
+  R18: 'suggested',
+  R19: 'confirmed',
+  R20: 'confirmed',
+  R21: 'confirmed',
+  R22: 'confirmed',
+  R23: 'tbd',
+  R24: 'suggested',
+  R25: 'confirmed',
+  R26: 'confirmed',
+  R27: 'confirmed',
+  R28: 'suggested',
+  R29: 'suggested',
+};
+
+const STATE_TBD_REFS: Record<string, string[]> = {
+  frozen: ['P12'],
+  aiming: ['P06'],
+  locked: ['P06'],
+  loaded: ['P06'],
+};
+
+const ATTR_GROUP_BY_ZH: Record<string, AttributeGroup> = {
+  物理: 'physical',
+  来源: 'source',
+  结构: 'structural',
+  能力: 'physical',
+  元素: 'elemental',
+  涂层: 'coating',
+  材料: 'elemental',
+  派生状态: 'derived',
+  状态: 'derived',
+  事件: 'source',
+  元素事件: 'coating',
+  事件派生: 'derived',
+  附着: 'derived',
+  运动: 'motion',
+  生命周期: 'source',
+  抗性: 'derived',
+  伤害: 'derived',
+};
+
+interface Bounds {
+  min?: number;
+  max?: number;
+  min_exclusive?: number;
+}
+
+function parseBounds(range: string): Bounds {
+  const text = range.replace(/[–—]/g, '～');
+  if (/^>\s*0/.test(text)) return { min_exclusive: 0 };
+  if (/^(>=|≥)\s*0/.test(text)) return { min: 0 };
+  const match = /(-?\d+(?:\.\d+)?)\s*～\s*(-?\d+(?:\.\d+)?)/.exec(text);
+  if (match) return { min: Number(match[1]), max: Number(match[2]) };
+  return {};
+}
+
+function physicalPlaceholders(): Entry {
+  return {
+    mass: 1,
+    friction: 0,
+    restitution: 0,
+    push_resistance: 0,
+    static_resistance: 0,
+    magnetic_response: 0,
+    anchored: false,
+    impact_threshold: 0,
+  };
+}
+
+function elementalPlaceholders(): Entry {
+  return { heat_capacity: 1, flammability: 0, heat_retention: 0, wind_exposure: 0 };
+}
+
+function initialStateZero(): Entry {
+  return { temperature: 0, wetness: 0, oil_amount: 0, surface_heat: 0 };
+}
+
+function collisionRect(width: number, height: number): Entry {
+  return { shape: 'rect', width, height, center_offset_x: 0, center_offset_y: 0 };
+}
+
+function collisionCircle(radius: number): Entry {
+  return { shape: 'circle', radius, center_offset_x: 0, center_offset_y: 0 };
+}
+
+const ITEM_COLLISION: Record<string, Entry> = {
+  spring_shroom: collisionRect(32, 16),
+  item_launcher: collisionRect(32, 32),
+  bowling_ball: collisionCircle(7),
+  default: collisionCircle(6),
+};
+
+const ITEM_FRAME: Record<string, [number, number]> = {
+  spring_shroom: [32, 16],
+};
+
+function buildRules(dump: DesignDump, ruleIdByDesign: Map<string, string>): Entry[] {
+  const sheet = loadSheet(dump, '交互规则');
+  const entries: Entry[] = [];
+  for (const row of sheet.rows) {
+    const designId = requireText(row, '规则ID', '交互规则');
+    const name = requireText(row, '规则名', `交互规则 ${designId}`);
+    const id = runtimeRuleId(designId, name);
+    if (ruleIdByDesign.has(designId)) throw new Error(`规则编号重复：${designId}`);
+    ruleIdByDesign.set(designId, id);
+    const certainty = RULE_CERTAINTY[designId];
+    if (!certainty) throw new Error(`规则 ${designId} 未登记 certainty`);
+    const designEvents = requireText(row, '事件', `规则 ${designId}`);
+    const tbdRefs = certainty === 'tbd' ? ['D10', 'P06'] : ['D10'];
+    entries.push({
+      id,
+      design_rule_id: designId,
+      name,
+      design_events: designEvents,
+      design_source: text(row, '来源能力或属性'),
+      design_target: text(row, '目标筛选'),
+      design_conditions: text(row, '条件'),
+      design_result: text(row, '结算结果'),
+      design_dedup: text(row, '边界与去重'),
+      on: normalizeRuleEvents(designEvents),
+      source: {},
+      target: {},
+      effects: [{ type: 'tbd' }],
+      limits: {},
+      dedup: 'tbd',
+      certainty,
+      tbd_refs: tbdRefs,
+      notes: notesOf(
+        `确定性原文：${requireText(row, '确定性', `规则 ${designId}`)}`,
+        'effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则',
+      ),
+    });
+  }
+  if (entries.length !== 29) throw new Error(`规则应为 29 条，实际 ${entries.length}`);
+  return entries;
+}
+
+function buildAttributes(dump: DesignDump): Entry[] {
+  const sheet = loadSheet(dump, '属性字典');
+  const entries: Entry[] = [];
+  for (const row of sheet.rows) {
+    const rawId = requireText(row, '字段', '属性字典');
+    const groupRaw = requireText(row, '分组', `属性字典 ${rawId}`);
+    const group = ATTR_GROUP_BY_ZH[groupRaw];
+    if (!group) throw new Error(`属性 ${rawId} 的分组未登记：${groupRaw}`);
+    const rawType = requireText(row, '类型', `属性字典 ${rawId}`);
+    const rawTypes = rawType.split('/').map((value) => value.trim());
+    const ids = rawId.split('/').map((value) => value.trim());
+    const types = ids.map((_, index) => rawTypes[index] ?? rawTypes[0] ?? '');
+    if (types.some((type) => type.length === 0)) {
+      throw new Error(`属性 ${rawId} 的类型拆分失败：${rawType}`);
+    }
+    const unit = requireText(row, '单位与范围', `属性字典 ${rawId}`);
+    const bounds = parseBounds(unit);
+    const example = text(row, '示例_建议');
+    const constraint = text(row, '约束');
+    ids.forEach((id, index) => {
+      const type = types[index] as AttributeType;
+      if (!['number', 'boolean', 'vec2', 'string', 'map'].includes(type)) {
+        throw new Error(`属性 ${id} 的类型未登记：${type}`);
+      }
+      const entry: Entry = {
+        id,
+        type,
+        unit,
+        group,
+        certainty: 'confirmed',
+        tbd_refs: [],
+        notes: notesOf(`属性字典：${rawId}`, `示例建议：${example}`, `约束：${constraint}`),
+      };
+      if (type === 'number') Object.assign(entry, bounds);
+      entries.push(entry);
+    });
+  }
+  return entries;
+}
+
+function buildStates(dump: DesignDump): Entry[] {
+  const sheet = loadSheet(dump, '状态表');
+  const entries: Entry[] = [];
+  for (const row of sheet.rows) {
+    const rawId = requireText(row, '状态ID', '状态表');
+    const ids = SPLIT_STATE_ROWS[rawId] ?? [rawId];
+    const channel = normalizeStateChannel(requireText(row, '通道', `状态 ${rawId}`));
+    if (!channel) throw new Error(`状态 ${rawId} 的通道未登记`);
+    const certaintyText = requireText(row, '确定性与初值', `状态 ${rawId}`);
+    let certainty: 'confirmed' | 'suggested' | 'tbd';
+    try {
+      certainty = certaintyFromText(certaintyText);
+    } catch (error) {
+      throw new Error(`状态 ${rawId} 的确定性无法归一：${String(error)}`);
+    }
+    for (const id of ids) {
+      const tbdRefs = certainty === 'tbd' ? (STATE_TBD_REFS[id] ?? []) : [];
+      if (certainty === 'tbd' && tbdRefs.length === 0) {
+        throw new Error(`状态 ${id} 为 tbd，但未登记 tbd_refs`);
+      }
+      entries.push({
+        id,
+        channel,
+        enter_condition: requireText(row, '进入条件', `状态 ${id}`),
+        effect: requireText(row, '效果', `状态 ${id}`),
+        exit_condition: requireText(row, '退出条件', `状态 ${id}`),
+        coexistence: requireText(row, '共存或冲突约束', `状态 ${id}`),
+        certainty,
+        tbd_refs: tbdRefs,
+        notes: notesOf(`状态表原文：${rawId}`, `确定性与初值：${certaintyText}`),
+      });
+    }
+  }
+  if (entries.length !== 16) throw new Error(`状态应为 16 条，实际 ${entries.length}`);
+  return entries;
+}
+
+function buildPlayer(): Entry {
+  return {
+    id: 'player',
+    name: '白发少女',
+    asset_id: 'player_idle',
+    collision: { shape: 'rect', width: 12, height: 12, center_offset_x: 0, center_offset_y: -6 },
+    stats: { hp: 100, speed: 120, throw_speed_multiplier: 1 },
+    physical: { ...physicalPlaceholders(), mass: 2 },
+    elemental: elementalPlaceholders(),
+    initial_state: initialStateZero(),
+    resistance: {},
+    inventory: { slot_count: 6, weapon_slot_count: 2 },
+    interact_radius_px: 16,
+    related_rules: [],
+    tags: [],
+    capabilities: {},
+    certainty: 'tbd',
+    tbd_refs: ['D08', 'P12'],
+    notes: '工程占位：hp 100 / 速度 120 / 投掷倍率 1，非设计表数值；碰撞与交互半径按素材规范占位（D08、P12）',
+  };
+}
+
+const PLAYER_SHEETS: Array<{
+  id: string;
+  path: string;
+  frame_count: number;
+  animations: Array<{ id: string; frames: number[]; frame_rate: number; repeat: number }>;
+  note: string;
+}> = [
+  {
+    id: 'player_idle',
+    path: 'assets/characters/player/player_idle.png',
+    frame_count: 4,
+    animations: [{ id: 'idle', frames: [0, 1, 2, 3], frame_rate: 8, repeat: -1 }],
+    note: '素材清单 §2.4：下向待机 4 帧',
+  },
+  {
+    id: 'player_hurt',
+    path: 'assets/characters/player/player_hurt.png',
+    frame_count: 3,
+    animations: [{ id: 'hurt', frames: [0, 1, 2], frame_rate: 12, repeat: 0 }],
+    note: '素材清单 §2.4：受击 3 帧',
+  },
+  {
+    id: 'player_run',
+    path: 'assets/characters/player/player_run.png',
+    frame_count: 24,
+    animations: [
+      { id: 'run_down', frames: [0, 1, 2, 3, 4, 5], frame_rate: 14, repeat: -1 },
+      { id: 'run_up', frames: [6, 7, 8, 9, 10, 11], frame_rate: 14, repeat: -1 },
+      { id: 'run_left', frames: [12, 13, 14, 15, 16, 17], frame_rate: 14, repeat: -1 },
+      { id: 'run_right', frames: [18, 19, 20, 21, 22, 23], frame_rate: 14, repeat: -1 },
+    ],
+    note: '素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right',
+  },
+  {
+    id: 'player_throw',
+    path: 'assets/characters/player/player_throw.png',
+    frame_count: 5,
+    animations: [{ id: 'throw', frames: [0, 1, 2, 3, 4], frame_rate: 12, repeat: 0 }],
+    note: '素材清单 §2.4：投掷 5 帧',
+  },
+  {
+    id: 'player_knife_attack',
+    path: 'assets/characters/player/player_knife_attack.png',
+    frame_count: 6,
+    animations: [{ id: 'knife_attack', frames: [0, 1, 2, 3, 4, 5], frame_rate: 13, repeat: 0 }],
+    note: '素材清单 §2.4：刀攻击 6 帧',
+  },
+  {
+    id: 'player_pistol_attack',
+    path: 'assets/characters/player/player_pistol_attack.png',
+    frame_count: 5,
+    animations: [{ id: 'pistol_attack', frames: [0, 1, 2, 3, 4], frame_rate: 12, repeat: 0 }],
+    note: '素材清单 §2.4：手枪攻击 5 帧',
+  },
+  {
+    id: 'player_stand',
+    path: 'assets/characters/player/player_stand.png',
+    frame_count: 3,
+    animations: [
+      { id: 'stand_up', frames: [0], frame_rate: 1, repeat: 0 },
+      { id: 'stand_left', frames: [1], frame_rate: 1, repeat: 0 },
+      { id: 'stand_right', frames: [2], frame_rate: 1, repeat: 0 },
+    ],
+    note: '素材清单 §2.4：上/左/右站姿各 1 帧',
+  },
+];
+
+const ENEMY_ASSETS: Array<{ id: string; path: string; name: string; note: string }> = [
+  {
+    id: 'enemy_glow_beetle',
+    path: 'assets/enemies/cave/glow_beetle.png',
+    name: '发光甲虫',
+    note: '洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）',
+  },
+  {
+    id: 'enemy_green_slime',
+    path: 'assets/enemies/cave/green_slime.png',
+    name: '绿色史莱姆',
+    note: '洞穴敌人；单帧 image 为最小下界，动画排布待定（D02、P17）',
+  },
+  {
+    id: 'enemy_burrowing_worm',
+    path: 'assets/enemies/cave/burrowing_worm.png',
+    name: '地下蠕虫',
+    note: '洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）',
+  },
+  {
+    id: 'enemy_peach_slime',
+    path: 'assets/enemies/cave/peach_slime.png',
+    name: '桃金史莱姆',
+    note: '第一层特殊事件敌人，外观/出现规则待定（D02、P18）',
+  },
+];
+
+const BOSS_ASSET = {
+  id: 'boss_ancient_skeleton',
+  path: 'assets/boss/ancient_skeleton.png',
+  name: '巨大骷髅',
+  note: 'Boss 单帧 image 为最小下界；阶段/招式表现与排布待定（D02、P19）',
+};
+
+const OBJECT_ASSETS: Array<{
+  id: string;
+  path: string;
+  name: string;
+  width: number;
+  height: number;
+  anchorY: number;
+}> = [
+  { id: 'object_flammable_vine', path: 'assets/objects/plants/flammable_vine.png', name: '可燃藤蔓', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_glow_mushroom', path: 'assets/objects/plants/glow_mushroom.png', name: '荧光蘑菇', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_crystal_cluster', path: 'assets/objects/minerals/crystal_cluster.png', name: '晶簇', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_spring', path: 'assets/objects/mechanisms/spring.png', name: '弹簧机关', width: 32, height: 16, anchorY: 1 },
+  { id: 'object_grapple_anchor', path: 'assets/objects/mechanisms/grapple_anchor.png', name: '抓钩锚点', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_metal_scrap', path: 'assets/objects/mechanisms/metal_scrap.png', name: '金属残骸', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_breakable_rock', path: 'assets/objects/mechanisms/breakable_rock.png', name: '脆弱墙', width: 32, height: 32, anchorY: 1 },
+  { id: 'object_pressure_plate', path: 'assets/objects/mechanisms/pressure_plate.png', name: '压力板', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_supply_station', path: 'assets/objects/mechanisms/supply_station.png', name: '补给点', width: 32, height: 32, anchorY: 1 },
+  { id: 'object_layer_gate', path: 'assets/objects/mechanisms/layer_gate.png', name: '层间入口', width: 48, height: 48, anchorY: 1 },
+  { id: 'object_level_exit', path: 'assets/objects/mechanisms/level_exit.png', name: '第二层终点', width: 48, height: 48, anchorY: 1 },
+  { id: 'object_coral_cluster', path: 'assets/objects/plants/coral_cluster.png', name: '珊瑚', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_seaweed', path: 'assets/objects/plants/seaweed.png', name: '海草', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_shell', path: 'assets/objects/minerals/shell.png', name: '贝壳', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_bubble_vent', path: 'assets/objects/mechanisms/bubble_vent.png', name: '气泡口', width: 16, height: 16, anchorY: 1 },
+  { id: 'object_bone_pile', path: 'assets/objects/minerals/bone_pile.png', name: '骨堆', width: 32, height: 32, anchorY: 1 },
+  { id: 'object_ancient_rubble', path: 'assets/objects/minerals/ancient_rubble.png', name: '断柱碎石', width: 32, height: 32, anchorY: 1 },
+  { id: 'resource_glow_dust', path: 'assets/objects/minerals/resource_glow_dust.png', name: '荧光粉', width: 16, height: 16, anchorY: 0.5 },
+  { id: 'resource_slime_gel', path: 'assets/objects/mechanisms/resource_slime_gel.png', name: '史莱姆凝胶', width: 16, height: 16, anchorY: 0.5 },
+  { id: 'resource_worm_gland', path: 'assets/objects/mechanisms/resource_worm_gland.png', name: '蠕虫荧光腺', width: 16, height: 16, anchorY: 0.5 },
+  { id: 'resource_crystal_shard', path: 'assets/objects/minerals/resource_crystal_shard.png', name: '晶屑', width: 16, height: 16, anchorY: 0.5 },
+  { id: 'resource_shell', path: 'assets/objects/minerals/resource_shell.png', name: '贝壳', width: 16, height: 16, anchorY: 0.5 },
+  { id: 'resource_spore', path: 'assets/objects/plants/resource_spore.png', name: '荧光孢子', width: 16, height: 16, anchorY: 0.5 },
+];
+
+interface ObjectSpec {
+  id: string;
+  name: string;
+  category: string;
+  material: string;
+  asset_id: string;
+  tags: string[];
+  component_id?: string;
+  capabilities?: Entry;
+  resource_amount?: number;
+}
+
+const OBJECT_SPECS: ObjectSpec[] = [
+  { id: 'flammable_vine', name: '可燃藤蔓', category: 'plant', material: 'organic', asset_id: 'object_flammable_vine', tags: ['plant', 'flammable'] },
+  { id: 'glow_mushroom', name: '荧光蘑菇', category: 'plant', material: 'organic', asset_id: 'object_glow_mushroom', tags: ['plant', 'glow'] },
+  { id: 'crystal_cluster', name: '晶簇', category: 'mineral', material: 'crystal', asset_id: 'object_crystal_cluster', tags: ['mineral', 'crystal'] },
+  { id: 'spring', name: '弹簧机关', category: 'mechanism', material: 'metal', asset_id: 'object_spring', tags: ['mechanism', 'spring'], component_id: 'spring_launcher' },
+  { id: 'grapple_anchor', name: '抓钩锚点', category: 'mechanism', material: 'metal', asset_id: 'object_grapple_anchor', tags: ['mechanism', 'anchor'], capabilities: { grapple_anchor: true } },
+  { id: 'metal_scrap', name: '金属残骸', category: 'prop', material: 'metal', asset_id: 'object_metal_scrap', tags: ['prop', 'metal'] },
+  { id: 'breakable_rock', name: '脆弱墙', category: 'prop', material: 'stone', asset_id: 'object_breakable_rock', tags: ['prop', 'breakable'], component_id: 'breakable' },
+  { id: 'pressure_plate', name: '压力板', category: 'mechanism', material: 'stone', asset_id: 'object_pressure_plate', tags: ['mechanism', 'plate'] },
+  { id: 'supply_station', name: '补给点', category: 'mechanism', material: 'stone', asset_id: 'object_supply_station', tags: ['mechanism', 'supply'], component_id: 'supply_station' },
+  { id: 'layer_gate', name: '层间入口', category: 'gate', material: 'stone', asset_id: 'object_layer_gate', tags: ['gate', 'layer'], component_id: 'level_gate' },
+  { id: 'level_exit', name: '第二层终点', category: 'gate', material: 'stone', asset_id: 'object_level_exit', tags: ['gate', 'exit'], component_id: 'level_exit' },
+  { id: 'coral_cluster', name: '珊瑚', category: 'plant', material: 'coral', asset_id: 'object_coral_cluster', tags: ['coral', 'decor'] },
+  { id: 'seaweed', name: '海草', category: 'plant', material: 'organic', asset_id: 'object_seaweed', tags: ['plant', 'seaweed'] },
+  { id: 'shell', name: '贝壳', category: 'prop', material: 'shell', asset_id: 'object_shell', tags: ['shell', 'decor'] },
+  { id: 'bubble_vent', name: '气泡口', category: 'prop', material: 'stone', asset_id: 'object_bubble_vent', tags: ['vent', 'ocean'] },
+  { id: 'bone_pile', name: '骨堆', category: 'prop', material: 'bone', asset_id: 'object_bone_pile', tags: ['bone', 'decor'] },
+  { id: 'ancient_rubble', name: '断柱碎石', category: 'prop', material: 'stone', asset_id: 'object_ancient_rubble', tags: ['rubble', 'decor'] },
+  { id: 'resource_glow_dust', name: '荧光粉', category: 'resource', material: 'mineral', asset_id: 'resource_glow_dust', tags: ['resource', 'glow'], resource_amount: 1 },
+  { id: 'resource_slime_gel', name: '史莱姆凝胶', category: 'resource', material: 'organic', asset_id: 'resource_slime_gel', tags: ['resource', 'gel'], resource_amount: 1 },
+  { id: 'resource_worm_gland', name: '蠕虫荧光腺', category: 'resource', material: 'organic', asset_id: 'resource_worm_gland', tags: ['resource', 'gland'], resource_amount: 1 },
+  { id: 'resource_crystal_shard', name: '晶屑', category: 'resource', material: 'crystal', asset_id: 'resource_crystal_shard', tags: ['resource', 'crystal'], resource_amount: 1 },
+  { id: 'resource_shell', name: '贝壳', category: 'resource', material: 'shell', asset_id: 'resource_shell', tags: ['resource', 'shell'], resource_amount: 1 },
+  { id: 'resource_spore', name: '荧光孢子', category: 'resource', material: 'organic', asset_id: 'resource_spore', tags: ['resource', 'spore'], resource_amount: 1 },
+];
+
+const TERRAIN_SPECS: Array<{
+  id: string;
+  name: string;
+  asset_id: string;
+  path: string;
+  walkable: boolean;
+  collides: boolean;
+  swimmable: boolean;
+  first_gid: number;
+}> = [
+  { id: 'ground', name: '洞穴地面', asset_id: 'terrain_cave_ground', path: 'assets/terrain/cave/ground.png', walkable: true, collides: false, swimmable: false, first_gid: 0 },
+  { id: 'wall', name: '岩墙', asset_id: 'terrain_cave_wall', path: 'assets/terrain/cave/wall.png', walkable: false, collides: true, swimmable: false, first_gid: 1 },
+  { id: 'deep_water', name: '深水', asset_id: 'terrain_cave_deep_water', path: 'assets/terrain/cave/deep_water.png', walkable: false, collides: false, swimmable: true, first_gid: 2 },
+  { id: 'shallow_water', name: '浅滩', asset_id: 'terrain_cave_shallow_water', path: 'assets/terrain/cave/shallow_water.png', walkable: true, collides: false, swimmable: true, first_gid: 3 },
+];
+
+const EFFECT_ASSETS: Array<{ id: string; path: string; width: number; height: number; note: string }> = [
+  { id: 'effect_glass_shatter', path: 'assets/effects/impact/glass_shatter.png', width: 32, height: 32, note: '瓶子通用碎片；4 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_fire_burst', path: 'assets/effects/fire/fire_burst.png', width: 32, height: 32, note: '火焰爆发；4–6 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_fire_loop', path: 'assets/effects/fire/fire_loop.png', width: 32, height: 32, note: '持续火焰；4 帧 loop 目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_ice_burst', path: 'assets/effects/ice/ice_burst.png', width: 48, height: 48, note: '冰冻爆发；4–6 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_ice_crack', path: 'assets/effects/ice/ice_crack.png', width: 16, height: 16, note: '冰面裂纹 overlay；单帧 image 最小下界（D02）' },
+  { id: 'effect_water_splash', path: 'assets/effects/water/water_splash.png', width: 32, height: 32, note: '水花；4 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_wind_gust', path: 'assets/effects/wind/wind_gust.png', width: 64, height: 32, note: '定向风束；4 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_oil_splash', path: 'assets/effects/fire/oil_splash.png', width: 32, height: 32, note: '油料飞溅；4 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_steam', path: 'assets/effects/water/steam.png', width: 48, height: 48, note: '蒸汽；4–6 帧 loop 目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_explosion', path: 'assets/effects/impact/explosion.png', width: 64, height: 64, note: '爆炸；6 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_impact_spark', path: 'assets/effects/impact/impact_spark.png', width: 16, height: 16, note: '碰撞火花；3 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_slash_arc', path: 'assets/effects/impact/slash_arc.png', width: 32, height: 32, note: '斩击弧；3 帧目标，单帧 image 最小下界（D02）' },
+  { id: 'effect_projectile_bullet', path: 'assets/effects/impact/projectile_bullet.png', width: 8, height: 8, note: '手枪弹丸；单帧 image 最小下界（D02）' },
+  { id: 'effect_enemy_dust', path: 'assets/effects/impact/enemy_dust.png', width: 16, height: 16, note: '敌人落地/出土尘土；单帧 image 最小下界（D02）' },
+  { id: 'effect_burrow_mound', path: 'assets/effects/impact/burrow_mound.png', width: 32, height: 32, note: '钻地土堆；单帧 image 最小下界（D02）' },
+  { id: 'effect_burrow_emerge', path: 'assets/effects/impact/burrow_emerge.png', width: 32, height: 48, note: '钻出；单帧 image 最小下界（D02）' },
+  { id: 'effect_boss_fist_shockwave', path: 'assets/effects/impact/boss_fist_shockwave.png', width: 96, height: 96, note: 'Boss 拳击震波；单帧 image 最小下界（D02、P19）' },
+  { id: 'effect_boss_arm_sweep', path: 'assets/effects/impact/boss_arm_sweep.png', width: 96, height: 64, note: 'Boss 骨臂横扫；单帧 image 最小下界（D02、P19）' },
+  { id: 'effect_boss_spike_warning', path: 'assets/effects/impact/boss_spike_warning.png', width: 32, height: 32, note: 'Boss 地刺预警；范围按实际 spike 区域（D02、P19）' },
+  { id: 'effect_boss_spike_erupt', path: 'assets/effects/impact/boss_spike_erupt.png', width: 32, height: 48, note: 'Boss 地刺钻出；单帧 image 最小下界（D02、P19）' },
+  { id: 'effect_boss_phase_burst', path: 'assets/effects/impact/boss_phase_burst.png', width: 96, height: 96, note: 'Boss 阶段爆发；单帧 image 最小下界（D02、P19）' },
+  { id: 'effect_boss_death', path: 'assets/effects/impact/boss_death.png', width: 96, height: 96, note: 'Boss 死亡；单帧 image 最小下界（D02、P19）' },
+  { id: 'effect_muzzle_flash', path: 'assets/effects/impact/muzzle_flash.png', width: 16, height: 16, note: '枪口闪光；单帧 image 最小下界（D02）' },
+  { id: 'effect_repulsion_ring', path: 'assets/effects/impact/repulsion_ring.png', width: 96, height: 96, note: '斥力环；单帧 image 最小下界（D02、P13）' },
+  { id: 'effect_projectile_hook', path: 'assets/effects/impact/projectile_hook.png', width: 16, height: 16, note: '抓钩钩头飞行；单帧 image 最小下界（D02）' },
+  { id: 'effect_spring_launch', path: 'assets/effects/impact/spring_launch.png', width: 32, height: 16, note: '弹簧弹起；单帧 image 最小下界（D02）' },
+  { id: 'effect_pickup', path: 'assets/effects/impact/pickup.png', width: 24, height: 24, note: '拾取光；单帧 image 最小下界（D02）' },
+  { id: 'effect_transform', path: 'assets/effects/impact/transform.png', width: 48, height: 48, note: '变身光；单帧 image 最小下界（D02、P10）' },
+  { id: 'effect_heal', path: 'assets/effects/impact/heal.png', width: 24, height: 24, note: '补给点回血；单帧 image 最小下界（D02）' },
+  { id: 'effect_launcher_release', path: 'assets/effects/impact/launcher_release.png', width: 24, height: 16, note: '投射器释放；单帧 image 最小下界（D02、P06）' },
+];
+
+function buildAssets(
+  itemIds: string[],
+  weaponIds: string[],
+): Record<string, DataFile> {
+  const playerEntries: Entry[] = PLAYER_SHEETS.map((sheet) => ({
+    id: sheet.id,
+    kind: 'spritesheet',
+    path: sheet.path,
+    frame_size: { width: 32, height: 32 },
+    anchor: { x: 0.5, y: 1 },
+    sheet: { frame_count: sheet.frame_count, margin_px: 0, spacing_px: 0 },
+    animations: sheet.animations,
+    certainty: 'confirmed',
+    tbd_refs: [],
+    notes: sheet.note,
+  }));
+
+  const itemEntries: Entry[] = [];
+  for (const id of itemIds) {
+    if (id === 'item_launcher') {
+      itemEntries.push({
+        id: 'item_launcher_base',
+        kind: 'image',
+        path: 'assets/items/world/item_launcher_base.png',
+        frame_size: { width: 32, height: 32 },
+        anchor: { x: 0.5, y: 0.5 },
+        certainty: 'suggested',
+        tbd_refs: [],
+        notes: '素材清单 §3：投射器底座 32×32；与炮筒分开交付',
+      });
+      itemEntries.push({
+        id: 'item_launcher_barrel',
+        kind: 'image',
+        path: 'assets/items/world/item_launcher_barrel.png',
+        frame_size: { width: 24, height: 16 },
+        anchor: { x: 0.5, y: 0.5 },
+        certainty: 'suggested',
+        tbd_refs: [],
+        notes: '素材清单 §3：投射器炮筒 24×16，程序旋转',
+      });
+    } else {
+      const frame = ITEM_FRAME[id] ?? [16, 16];
+      itemEntries.push({
+        id: `${id}_world`,
+        kind: 'image',
+        path: `assets/items/world/${id}.png`,
+        frame_size: { width: frame[0], height: frame[1] },
+        anchor: { x: 0.5, y: 0.5 },
+        certainty: 'suggested',
+        tbd_refs: [],
+        notes: '素材清单 §3：世界图；文件尚未交付',
+      });
+    }
+  }
+  for (const id of weaponIds) {
+    itemEntries.push({
+      id: `${id}_world`,
+      kind: 'image',
+      path: `assets/items/world/${id}.png`,
+      frame_size: { width: 16, height: 16 },
+      anchor: { x: 0.5, y: 0.5 },
+      certainty: 'suggested',
+      tbd_refs: [],
+      notes: '素材清单 §3：武器世界图；文件尚未交付',
+    });
+  }
+  for (const id of [...itemIds, ...weaponIds]) {
+    itemEntries.push({
+      id: `${id}_icon`,
+      kind: 'image',
+      path: `assets/items/icons/${id}.png`,
+      frame_size: { width: 32, height: 32 },
+      anchor: { x: 0.5, y: 0.5 },
+      certainty: 'suggested',
+      tbd_refs: [],
+      notes: '素材清单 §3：快捷图标 32×32；文件尚未交付',
+    });
+  }
+
+  const enemyEntries: Entry[] = ENEMY_ASSETS.map((asset) => ({
+    id: asset.id,
+    kind: 'image',
+    path: asset.path,
+    frame_size: { width: 32, height: 32 },
+    anchor: { x: 0.5, y: 1 },
+    certainty: asset.id === 'enemy_peach_slime' ? 'tbd' : 'suggested',
+    tbd_refs: asset.id === 'enemy_peach_slime' ? ['D02', 'P18'] : ['D02'],
+    notes: asset.note,
+  }));
+
+  const objectEntries: Entry[] = OBJECT_ASSETS.map((asset) => ({
+    id: asset.id,
+    kind: 'image',
+    path: asset.path,
+    frame_size: { width: asset.width, height: asset.height },
+    anchor: { x: 0.5, y: asset.anchorY },
+    certainty: 'suggested',
+    tbd_refs: ['D02', 'D09'],
+    notes: `${asset.name}：建议路径按现有 objects 子目录落库，完整路径表待 D09 一次性批`,
+  }));
+
+  const terrainEntries: Entry[] = TERRAIN_SPECS.map((terrain) => ({
+    id: terrain.asset_id,
+    kind: 'image',
+    path: terrain.path,
+    frame_size: { width: 16, height: 16 },
+    anchor: { x: 0.5, y: 0.5 },
+    certainty: 'suggested',
+    tbd_refs: ['D02'],
+    notes: '地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）',
+  }));
+
+  const effectEntries: Entry[] = EFFECT_ASSETS.map((effect) => ({
+    id: effect.id,
+    kind: 'image',
+    path: effect.path,
+    frame_size: { width: effect.width, height: effect.height },
+    anchor: { x: 0.5, y: 0.5 },
+    certainty: 'suggested',
+    tbd_refs: ['D02'],
+    notes: effect.note,
+  }));
+
+  return {
+    'src/data/assets/player.json': file(playerEntries),
+    'src/data/assets/enemies.json': file(enemyEntries),
+    'src/data/assets/bosses.json': file([
+      {
+        id: BOSS_ASSET.id,
+        kind: 'image',
+        path: BOSS_ASSET.path,
+        frame_size: { width: 96, height: 96 },
+        anchor: { x: 0.5, y: 1 },
+        certainty: 'suggested',
+        tbd_refs: ['D02', 'P19'],
+        notes: BOSS_ASSET.note,
+      },
+    ]),
+    'src/data/assets/items.json': file(itemEntries),
+    'src/data/assets/objects.json': file(objectEntries),
+    'src/data/assets/terrain.json': file(terrainEntries),
+    'src/data/assets/effects.json': file(effectEntries),
+    'src/data/assets/audio.json': file([]),
+    'src/data/assets/fonts.json': file([]),
+  };
+}
+
+function buildItemsAndWeapons(
+  dump: DesignDump,
+  ruleIdByDesign: Map<string, string>,
+): { items: Entry[]; weapons: Entry[] } {
+  const itemSheet = loadSheet(dump, '道具总表');
+  const physical = byId(loadSheet(dump, '物理属性'), '物理属性');
+  const elemental = byId(loadSheet(dump, '元素与能力'), '元素与能力');
+  const items: Entry[] = [];
+  const weapons: Entry[] = [];
+  for (const row of itemSheet.rows) {
+    const id = requireText(row, 'ID', '道具总表');
+    const categoryZh = requireText(row, '类别', `道具 ${id}`);
+    const category = CATEGORY_BY_ZH[categoryZh];
+    if (!category) throw new Error(`道具 ${id} 的类别未登记：${categoryZh}`);
+    const physicalRow = physical.get(id);
+    const elementalRow = elemental.get(id);
+    if (!physicalRow || !elementalRow) throw new Error(`道具 ${id} 缺少物理/元素行`);
+    const capabilitiesText = text(row, '能力');
+    const sourceTagsText = text(row, '来源标签');
+    const statePayload = text(row, '状态或载荷');
+    const certaintyText = text(row, '确定性与备注');
+    const relatedRules = ruleRefs(text(row, '关联规则'), ruleIdByDesign, `道具 ${id}`);
+
+    if (category === 'weapon') {
+      const mapped = mapWeaponRow({
+        id,
+        sourceTagsText,
+        statePayloadText: statePayload,
+        capabilitiesText,
+        certaintyText,
+        physicalCells: physicalRow as Record<string, string>,
+        extraTbdRefs: ITEM_EXTRA_TBD_REFS[id] ?? [],
+        physicalNoteText: text(physicalRow, '数值说明_全部建议'),
+        payloadHintText: text(elementalRow, '使用释放载荷_建议'),
+        semanticsText: text(elementalRow, '语义与待定项'),
+      });
+      for (const issue of mapped.issues) {
+        throw new Error(`武器 ${id} 映射错误：${issue.message}`);
+      }
+      const attackEntry: Entry = {
+        mode: mapped.attack.mode,
+        base_damage: mapped.attack.base_damage,
+        impulse: mapped.attack.impulse,
+        interval_ms: mapped.attack.interval_ms,
+        range_px: mapped.attack.range_px,
+      };
+      if (mapped.attack.mode === 'projectile') {
+        attackEntry.projectile_speed = mapped.attack.projectile_speed;
+      }
+      weapons.push({
+        id,
+        name: requireText(row, '名称', `道具 ${id}`),
+        category: 'weapon',
+        asset_id: `${id}_world`,
+        icon_asset_id: `${id}_icon`,
+        attack: attackEntry,
+        ammo: { policy: 'tbd' },
+        tags: mapped.tags,
+        capabilities: mapped.capabilities,
+        related_rules: relatedRules,
+        design_state_payload: mapped.design_state_payload,
+        certainty: mapped.certainty,
+        tbd_refs: mapped.tbd_refs,
+        notes: notesOf(mapped.notes.join(' | '), '数值说明与弹药策略按 P08 待确认；interval_ms 为工程占位'),
+      });
+      continue;
+    }
+
+    const mapped = mapItemRow({
+      id,
+      useText: text(row, '使用方式'),
+      sourceTagsText,
+      statePayloadText: statePayload,
+      capabilitiesText,
+      certaintyText,
+      physicalCells: physicalRow as Record<string, string>,
+      elementalCells: elementalRow as Record<string, string>,
+      extraTbdRefs: ITEM_EXTRA_TBD_REFS[id] ?? [],
+      physicalNoteText: text(physicalRow, '数值说明_全部建议'),
+      payloadHintText: text(elementalRow, '使用释放载荷_建议'),
+      semanticsText: text(elementalRow, '语义与待定项'),
+    });
+    for (const issue of mapped.issues) {
+      throw new Error(`道具 ${id} 映射错误：${issue.message}`);
+    }
+    const use: Entry = { mode: mapped.use_mode };
+    if (mapped.use_mode === 'throw') use.aim = 'mouse';
+    if ((mapped.use_speed ?? 0) > 0) use.speed = mapped.use_speed;
+    if ((mapped.use_range_px ?? 0) > 0) use.range_px = mapped.use_range_px;
+    const retained = mapped.tags.includes('retained');
+    const entry: Entry = {
+      id,
+      name: requireText(row, '名称', `道具 ${id}`),
+      category,
+      asset_id: id === 'item_launcher' ? 'item_launcher_base' : `${id}_world`,
+      icon_asset_id: `${id}_icon`,
+      use,
+      inventory: { mode: retained ? 'recoverable' : 'consumable' },
+      physical: mapped.physical,
+      elemental: mapped.elemental,
+      initial_state: mapped.initial_state,
+      tags: mapped.tags,
+      capabilities: mapped.capabilities,
+      collision: ITEM_COLLISION[id] ?? ITEM_COLLISION.default,
+      related_rules: relatedRules,
+      design_state_payload: mapped.design_state_payload,
+      certainty: mapped.certainty,
+      tbd_refs: mapped.tbd_refs,
+      notes: notesOf(
+        mapped.notes.join(' | '),
+        '物理/元素值来自设计表；碰撞体按素材画布给工程占位（D08）',
+        retained ? '场景保留物在 inventory 中使用 recoverable，避免与消耗库存冲突（D07）' : undefined,
+      ),
+    };
+    if (id === 'yellow_peach') entry.form_id = 'yellow_peach_form';
+    items.push(entry);
+  }
+  return { items, weapons };
+}
+
+function buildEnemies(): Entry[] {
+  const specs: Array<{
+    id: string;
+    name: string;
+    asset_id: string;
+    tags: string[];
+    strategy: string;
+    drop_id?: string;
+    unique?: boolean;
+    refs: string[];
+    note: string;
+  }> = [
+    {
+      id: 'glow_beetle',
+      name: '发光甲虫',
+      asset_id: 'enemy_glow_beetle',
+      tags: ['beetle', 'flying', 'living'],
+      strategy: 'chase_melee',
+      refs: ['P12'],
+      note: '洞穴敌人；俯冲/飞行行为与数值未定案（P12）',
+    },
+    {
+      id: 'green_slime',
+      name: '绿色史莱姆',
+      asset_id: 'enemy_green_slime',
+      tags: ['slime', 'living'],
+      strategy: 'slime_hop',
+      refs: ['P12', 'P17'],
+      note: '跳跃行为细节待确认（P17）；数值工程占位（P12）',
+    },
+    {
+      id: 'burrowing_worm',
+      name: '地下蠕虫',
+      asset_id: 'enemy_burrowing_worm',
+      tags: ['worm', 'burrowing', 'living'],
+      strategy: 'worm_crawl',
+      refs: ['P12'],
+      note: '钻地/出土行为与数值未定案（P12）',
+    },
+    {
+      id: 'peach_slime',
+      name: '桃金史莱姆',
+      asset_id: 'enemy_peach_slime',
+      tags: ['special', 'slime', 'once_per_run'],
+      strategy: 'slime_hop',
+      drop_id: 'yellow_peach_special_drop',
+      unique: true,
+      refs: ['P12', 'P18'],
+      note: '第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18',
+    },
+  ];
+  return specs.map((spec) => {
+    const entry: Entry = {
+      id: spec.id,
+      name: spec.name,
+      asset_id: spec.asset_id,
+      stats: { hp: 1, speed: 0, touch_damage: 0 },
+      physical: physicalPlaceholders(),
+      elemental: elementalPlaceholders(),
+      initial_state: initialStateZero(),
+      collision: collisionCircle(8),
+      tags: spec.tags,
+      capabilities: {},
+      resistance: {},
+      behavior: { strategy_id: spec.strategy, params: {} },
+      related_rules: [],
+      certainty: 'tbd',
+      tbd_refs: spec.refs,
+      notes: `骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。${spec.note}`,
+    };
+    if (spec.drop_id) entry.drop_id = spec.drop_id;
+    if (spec.unique !== undefined) entry.unique_per_run = spec.unique;
+    return entry;
+  });
+}
+
+function buildBoss(): Entry {
+  return {
+    id: 'ancient_skeleton',
+    name: '巨大骷髅',
+    asset_id: 'boss_ancient_skeleton',
+    stats: { hp: 1, speed: 0, touch_damage: 0 },
+    physical: { ...physicalPlaceholders(), mass: 8 },
+    elemental: elementalPlaceholders(),
+    initial_state: initialStateZero(),
+    collision: collisionRect(64, 64),
+    tags: ['boss', 'undead', 'ancient'],
+    capabilities: {},
+    resistance: {},
+    phases: [],
+    attacks: [
+      { id: 'fist_slam', name: '重拳砸地（震波）', damage: 0, impulse: 0, radius_px: 0 },
+      { id: 'arm_sweep', name: '挥舞骨臂（横扫）', damage: 0, impulse: 0, radius_px: 0 },
+      { id: 'spike_summon', name: '召唤地刺（地面预警后钻出）', damage: 0, impulse: 0, radius_px: 0 },
+    ],
+    related_rules: [],
+    certainty: 'tbd',
+    tbd_refs: ['D08', 'P12', 'P19'],
+    notes: '三招名称来自设计文档；伤害/冲量/半径与阶段全部待定，当前 0 为工程占位；阶段/场地见 P19',
+  };
+}
+
+function buildObjects(): Entry[] {
+  const sizeById = new Map(OBJECT_ASSETS.map((asset) => [asset.id, asset]));
+  return OBJECT_SPECS.map((spec) => {
+    const asset = sizeById.get(spec.asset_id);
+    if (!asset) throw new Error(`对象 ${spec.id} 缺素材尺寸`);
+    const entry: Entry = {
+      id: spec.id,
+      name: spec.name,
+      category: spec.category,
+      material: spec.material,
+      asset_id: spec.asset_id,
+      physical: { ...physicalPlaceholders(), anchored: spec.category === 'mechanism' || spec.category === 'gate' },
+      elemental: elementalPlaceholders(),
+      initial_state: initialStateZero(),
+      collision: collisionRect(asset.width, asset.height),
+      tags: spec.tags,
+      capabilities: spec.capabilities ?? {},
+      resistance: {},
+      related_rules: [],
+      certainty: 'tbd',
+      tbd_refs: ['D09', 'P11', 'P12'],
+      notes: '对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）',
+    };
+    if (spec.component_id) entry.component_id = spec.component_id;
+    if (spec.resource_amount !== undefined) entry.resource_amount = spec.resource_amount;
+    return entry;
+  });
+}
+
+function buildTerrain(): Entry[] {
+  return TERRAIN_SPECS.map((spec) => ({
+    id: spec.id,
+    name: spec.name,
+    category: 'terrain',
+    asset_id: spec.asset_id,
+    is_overlay: false,
+    base_terrain_id: spec.id,
+    walkable: spec.walkable,
+    collides: spec.collides,
+    swimmable: spec.swimmable,
+    friction_multiplier: 1,
+    physical: { ...physicalPlaceholders(), anchored: true },
+    elemental: elementalPlaceholders(),
+    initial_state: initialStateZero(),
+    collision: collisionRect(16, 16),
+    tags: [],
+    capabilities: {},
+    tileset: { asset_id: spec.asset_id, tile_width: 16, tile_height: 16, first_gid: spec.first_gid },
+    related_rules: [],
+    certainty: 'tbd',
+    tbd_refs: ['D02', 'D08'],
+    notes: '地形通行/碰撞已登记；摩擦与tile边角套为工程占位，视觉素材待 D02',
+  }));
+}
+
+function buildForms(): Entry[] {
+  return [
+    {
+      id: 'yellow_peach_form',
+      name: '奶龙形态',
+      source_item_id: 'yellow_peach',
+      attack_override: null,
+      end_conditions: ['持续时间与解除条件待确认（P10）'],
+      stat_overrides: {},
+      certainty: 'tbd',
+      tbd_refs: ['P10'],
+      notes: '食用黄桃后的形态覆盖；攻击变化与持续时间未定，不预设增伤/回血/加速',
+    },
+  ];
+}
+
+function buildRewards(ruleIdByDesign: Map<string, string>): Entry[] {
+  return [
+    {
+      id: 'supply_exchange_generic',
+      name: '通用补给兑换',
+      kind: 'supply_exchange',
+      items: [],
+      cost: [],
+      guaranteed: true,
+      certainty: 'tbd',
+      tbd_refs: ['P02'],
+      notes: '补给点兑换已确认；库存数量、可兑换项目与花费待 P02，本轮保持空 items/cost',
+    },
+    {
+      id: 'yellow_peach_special_drop',
+      name: '黄桃特殊掉落',
+      kind: 'encounter_drop',
+      items: [{ item_id: 'yellow_peach', count: 1 }],
+      cost: [],
+      guaranteed: true,
+      max_per_run: 1,
+      related_rule_id: ruleIdByDesign.get('R25'),
+      certainty: 'tbd',
+      tbd_refs: ['P02', 'P18'],
+      notes: '第一层特殊怪每局唯一掉落；具体出现/保护策略待 P18',
+    },
+  ];
+}
+
+function buildLevels(): Record<string, DataFile> {
+  const width = 64;
+  const height = 36;
+  const wallRow = '#'.repeat(width);
+  const floorRow = `#${'.'.repeat(width - 2)}#`;
+  const rows = [wallRow, ...Array.from({ length: height - 2 }, () => floorRow), wallRow];
+  const cave: Entry = {
+    id: 'cave_test',
+    biome: 'cave',
+    tile_size: 16,
+    width_tiles: width,
+    height_tiles: height,
+    terrain_palette: { '#': 'wall', '.': 'ground' },
+    rows,
+    spawn: { x_tiles: 2, y_tiles: 2 },
+    entry: { x_tiles: 2, y_tiles: 2 },
+    exit: { x_tiles: width - 3, y_tiles: 2 },
+    goal: null,
+    object_placements: [],
+    encounters: [],
+    supply_points: [],
+    random_points: [],
+    initial_map_state: { terrain_overrides: [], timers: [] },
+    certainty: 'tbd',
+    tbd_refs: ['D11'],
+    notes: '本轮固定 64×36（1024×576）连通占位布局；真实 cave 布局待用户/策划提供（D11）',
+  };
+  return {
+    'src/data/levels/cave.json': file([cave]),
+    'src/data/levels/ocean.json': file([]),
+    'src/data/levels/map_config.json': file([
+      {
+        id: 'cave_test_seed',
+        kind: 'seed_policy',
+        level_id: 'cave_test',
+        fixed_seed: 20261120,
+        certainty: 'tbd',
+        tbd_refs: ['D11'],
+        notes: '演示用固定种子；真实关卡地图方案与随机池待地图设计（D11）',
+      },
+    ]),
+  };
+}
+
+function buildAcceptance(dump: DesignDump): AcceptanceRow[] {
+  const sheet = loadSheet(dump, '验收场景');
+  return sheet.rows.map((row) => {
+    const id = requireText(row, '场景ID', '验收场景');
+    const ruleIds = [...new Set(text(row, '规则ID').match(/R\d{2}/g) ?? [])];
+    return {
+      id,
+      rule_ids: ruleIds,
+      operation: text(row, '操作/前置'),
+      expected: text(row, '预期结果'),
+      status: text(row, '执行状态'),
+    };
+  });
+}
+
+function buildMatrix(dump: DesignDump): MatrixRow[] {
+  const sheet = loadSheet(dump, '交互矩阵');
+  return sheet.rows.map((row) => {
+    const cells = sheet.header.map((key) => text(row, key));
+    const id = cells[0] ?? '';
+    return {
+      id,
+      cells,
+      rule_ids: [...new Set(cells.join(' ').match(/R\d{2}/g) ?? [])].sort(),
+    };
+  });
+}
+
+export function buildFromDesign(dump: DesignDump): BuiltDesignData {
+  const ruleIdByDesign = new Map<string, string>();
+  const rules = buildRules(dump, ruleIdByDesign);
+  const attributes = buildAttributes(dump);
+  const states = buildStates(dump);
+  const { items, weapons } = buildItemsAndWeapons(dump, ruleIdByDesign);
+  const itemIds = items.map((entry) => String(entry.id));
+  const weaponIds = weapons.map((entry) => String(entry.id));
+  const objectIds = OBJECT_SPECS.map((spec) => spec.id);
+  if (itemIds.length !== 13) throw new Error(`道具应为 13 条，实际 ${itemIds.length}`);
+  if (weaponIds.length !== 2) throw new Error(`武器应为 2 条，实际 ${weaponIds.length}`);
+  if (objectIds.length !== 23) throw new Error(`对象应为 23 条，实际 ${objectIds.length}`);
+  if (EFFECT_ASSETS.length !== 30) throw new Error(`特效素材应为 30 条，实际 ${EFFECT_ASSETS.length}`);
+
+  const files = {
+    ...buildAssets(itemIds, weaponIds),
+    'src/data/gameplay/player.json': file([buildPlayer()]),
+    'src/data/gameplay/items.json': file(items),
+    'src/data/gameplay/weapons.json': file(weapons),
+    'src/data/gameplay/enemies.json': file(buildEnemies()),
+    'src/data/gameplay/bosses.json': file([buildBoss()]),
+    'src/data/gameplay/objects.json': file(buildObjects()),
+    'src/data/gameplay/terrain.json': file(buildTerrain()),
+    'src/data/gameplay/forms.json': file(buildForms()),
+    'src/data/gameplay/rewards.json': file(buildRewards(ruleIdByDesign)),
+    'src/data/interaction/attributes.json': file(attributes),
+    'src/data/interaction/states.json': file(states),
+    'src/data/interaction/rules.json': file(rules),
+    'src/data/interaction/globals.json': file([]),
+    ...buildLevels(),
+  };
+  if (Object.keys(files).length !== 25) throw new Error(`数据文件应为 25 个，实际 ${Object.keys(files).length}`);
+  return { files, acceptance: buildAcceptance(dump), matrix: buildMatrix(dump) };
+}
+
+export function renderAcceptanceDoc(rows: AcceptanceRow[]): string {
+  const lines = [
+    '# 验收追踪',
+    '',
+    '> 由 `scripts/run-pipeline.ts` 从 `docs/物品清单.xlsx` 的「验收场景」生成。初始状态全部为设计验收用例，未运行前禁止标记“通过”。',
+    '',
+    '| 场景 | 规则 | 操作/前置 | 预期结果 | 状态 | 最后运行时间 |',
+    '|---|---|---|---|---|---|',
+  ];
+  for (const row of rows) {
+    const esc = (value: string) => value.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+    lines.push(
+      `| ${row.id} | ${row.rule_ids.join('; ')} | ${esc(row.operation)} | ${esc(row.expected)} | ${esc(row.status)} |  |`,
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+export function snapshotRuleDesign(rules: readonly unknown[]): RuleDesignSnapshot[] {
+  const asString = (value: unknown): string => (typeof value === 'string' ? value : '');
+  return rules.map((raw) => {
+    const entry = raw as Record<string, unknown>;
+    return {
+      id: asString(entry.id),
+      design_rule_id: asString(entry.design_rule_id),
+      name: asString(entry.name),
+      design_events: asString(entry.design_events),
+      design_source: asString(entry.design_source),
+      design_target: asString(entry.design_target),
+      design_conditions: asString(entry.design_conditions),
+      design_result: asString(entry.design_result),
+      design_dedup: asString(entry.design_dedup),
+      certainty: asString(entry.certainty),
+      tbd_refs: Array.isArray(entry.tbd_refs) ? entry.tbd_refs.map(asString) : [],
+    };
+  });
+}
+
+export function renderRulesMatrixFixture(
+  matrix: MatrixRow[],
+  acceptance: AcceptanceRow[],
+  rules: readonly unknown[],
+): string {
+  return [
+    "import type { AcceptanceRow, MatrixRow, RuleDesignSnapshot } from '../../src/config/buildFromDesign';",
+    '',
+    '/** 由 scripts/run-pipeline.ts 从 docs/物品清单.xlsx 生成，请勿手改。 */',
+    `export const RULE_MATRIX: MatrixRow[] = ${JSON.stringify(matrix, null, 2)};`,
+    '',
+    `export const ACCEPTANCE_ROWS: AcceptanceRow[] = ${JSON.stringify(acceptance, null, 2)};`,
+    '',
+    `export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = ${JSON.stringify(snapshotRuleDesign(rules), null, 2)};`,
+    '',
+  ].join('\n');
+}

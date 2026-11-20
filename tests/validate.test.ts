@@ -457,6 +457,23 @@ describe('rules 契约', () => {
     expect(hasError(report, RULES, '.on[0]', '未登记的事件类型：explode')).toBe(true);
   });
 
+  it('effects/dedup 的 tbd 骨架不要求计算器', () => {
+    const { report } = runBundle(
+      bundleWith({
+        interaction: {
+          rules: [ruleEntry({ effects: [{ type: 'tbd' }], dedup: 'tbd' })],
+        },
+      }),
+    );
+    expect(
+      report.errors.some(
+        (issue) =>
+          issue.file === RULES &&
+          (issue.message.includes('calculator_id') || issue.message.includes('dedup 非法')),
+      ),
+    ).toBe(false);
+  });
+
   it('area_target_interval 必须给出 interval_ms', () => {
     const { report } = runBundle(
       bundleWith({ interaction: { rules: [ruleEntry({ dedup: 'area_target_interval' })] } }),
