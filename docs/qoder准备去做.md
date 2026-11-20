@@ -1,9 +1,15 @@
-# Qoder 准备去做（计划记录 · v5.8）
+# Qoder 准备去做（计划记录 · v5.9）
 
 > 本文件是计划的唯一书面记录，放在 `docs/` 目录；**以后每次更新计划，都整体覆盖本文件**（用户 2026-11-20 指示，目录调整后改放 `docs/`）。根目录旧 `qoder准备去做.md` 不再写入。
 > 内部计划文件：`C:\Users\XLAIWASHI\.qoder-cn\plans\snowy-lagoon-owl.md`（只是执行摘要；**计划口径以本文件为准**，两者冲突时按本文件执行）。
 > 硬约束：不改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`../参考图/参考图规则.md`；所有偏差只写 `实现差异清单.md`。图片不是我的工作。`docs/物品清单.xlsx` 是唯一设计源；不生成/不重导出 `交互规则表.xlsx`。
 
+> **v5.9（2026-11-20）变更摘要**：
+> 1. step 2 已按 `feat: 占位素材管线与 Day-1 静态场景` 提交 `e1af951`（15 文件）；提交后工作树干净。
+> 2. step 3 已完成、**待评审未提交**：新增 `AGENTS.md`、`README.md`；Git Bash / cmd / PowerShell 三壳 `build:subpath` 均 exit 0，产物 hash 一致（`index-Dq-aV02j.js`）；`/demo/` preview 与浏览器冒烟通过。
+> 3. `validate:assets` 实测：100 条素材、磁盘 0 个、问题 100 个，如实报全缺并 **exit 0**。
+> 4. step 4 第一件事固定为「真实素材加载入口（manifest 或 HEAD 探测）」，完成前不做换图测试、不声称换图生效。
+>
 > **v5.8（2026-11-20）变更摘要**：
 > 1. step 2 明确为**占位素材管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`，不写成完整的「素材管线」。
 > 2. 「真实素材加载入口（manifest 或 HEAD 探测）」列为 **step 4 必做子项**；该入口完成前不跑换图测试，也不声称换图生效。
@@ -27,22 +33,18 @@
 
 - 检查点 0：`5902965`（严格类型、整数缩放、47 条 provenance、docs 迁移；116 条测试）。
 - 数据层：`de4fcca`（25 JSON 骨架、生成管线、验收追踪、规则快照、数据契约测试；41 文件）。
+- 占位素材管线：`e1af951`（100 张内存占位纹理、12 条动画、TerrainGrid、SpriteFactory、Day-1 静态场景；15 文件）。
 - 基线初始化：`0ee6a7f`。
 
-**step 2 占位素材管线已实现、待评审（未提交）**
+**step 3 文档与交付物已实现、待评审（未提交）**
 
-- 新增：`src/assets/{texturePlan,placeholder,AssetLoader,animations}.ts`、`src/world/SpriteFactory.ts`、`src/systems/map/TerrainGrid.ts`。
-- 新增测试：`tests/{texturePlan,animations,terrainGrid}.test.ts`。
-- 修改：`src/scenes/BootScene.ts`、`src/scenes/GameScene.ts`、`src/scenes/UIScene.ts`、`src/main.ts`。
-- 运行数据：9 个 assets JSON 全部在 BootScene 生成占位纹理，**不发任何 PNG/素材请求**；audio/fonts 当前为空。
-- 场景：`cave_test` 64×36 全量铺满；玩家 idle 位于 spawn `(2,2)` 的格心脚点；相机 bounds `1024×576`。
-- `RunState` 在 `bootstrap()` 中先创建，通过构造函数注入 `GameScene`；可见性守卫与 `update()` 使用同一实例。
-- 浏览器实测：dev 与 `/demo/?debug=1` 均通过；截图见 `temp/step2-{dev,demo}-1x.png`、`temp/step2-dev-2x.png`（`temp/` 不入库）。
-- **`AssetLoader` 当前只有占位入口**，不会读取 `public/assets` 的真实 PNG；真实素材加载入口属 step 4 必做子项。
+- 新增 `AGENTS.md`（仓库级协作约束）与 `README.md`（环境、命令、数据/素材策略、目录）。
+- 三壳 `build:subpath` 回归通过：Git Bash / cmd / PowerShell 均 exit 0，产物 hash 一致。
+- `validate:assets`：100 条素材、磁盘存在 0 个、问题 100 个，如实报全缺并 exit 0。
+- `/demo/` preview HTTP 200；浏览器冒烟（1×/2×、后台 delta、零素材请求、无运行时错误）通过。
 
 **未开始**
 
-- step 3 文档与交付物：`AGENTS.md`、`README.md`、三壳子路径回归、`validate:assets`。
 - step 4 逐条验收 + **真实素材加载入口（manifest 或 HEAD 探测）** + 真 PNG 换图测试。
 - 真实 `cave`/`ocean` 布局、objects 完整路径表仍等用户/策划提供。
 
@@ -73,9 +75,9 @@
 - 测试：`dataContract` 19 条；warning 数按「素材引用总数 − 磁盘已存在数」动态断言，不写死 100。
 - 用户复核通过并授权提交；提交信息 `feat: 数据层 25 JSON 骨架与生成管线`。
 
-**2. 占位素材管线 + Day-1 静态场景（已实现，待评审；未提交）**
+**2. 占位素材管线 + Day-1 静态场景（已完成并提交 `e1af951`）**
 
-- 范围：本步只做**占位管线**；提交信息定为 `feat: 占位素材管线与 Day-1 静态场景`。
+- 范围：本步只做**占位管线**；提交信息 `feat: 占位素材管线与 Day-1 静态场景`，15 文件。
 - `texturePlan`：纯函数，`asset_id` 即纹理键；image 单帧，spritesheet 按 `frame_count` 单行切格（D13），支持 margin/spacing。
 - `placeholder`：单帧用 Graphics + `generateTexture`；多帧用 CanvasTexture 逐帧画边框和帧号，再 `addSpriteSheet`；全程内存生成，禁止落地假 PNG。
 - `AssetLoader`：读取 9 个 assets JSON → 100 条视觉纹理 + 12 条玩家动画；BootScene 只调用这一入口。**本步不含真实 PNG 加载**。
@@ -85,19 +87,21 @@
 - 占位配色：wall 深灰、ground 暖灰、deep_water 深蓝、shallow_water 青蓝；其他资产按组配色。
 - `UIScene` 仍为桩；状态文字移至右上角（`x = LOGICAL_WIDTH - 8`、`setOrigin(1,0)`），不再压住玩家。
 - `?debug=1`：生产预览验收时读取内部时间轴的只读钩子，精确匹配才暴露，不提供修改接口（D14）。
-- **交付门**：先发完整 diff（含未跟踪）+ 三件套 + 浏览器结果；**不提交**，等用户评审。
 
-**3. 文档与交付物（未开始）**
+**3. 文档与交付物（已完成，待评审；未提交）**
 
-- `AGENTS.md`、`README.md`（两条数据再生成命令；设计源路径写 `docs/`）。
+- 新增 `AGENTS.md`：只读文档、唯一设计源、无假 PNG、计划口径、工作流、常用校验、代码约定、当前状态。
+- 新增 `README.md`：环境、常用命令、数据管线、素材策略、目录结构、设计文档约束、验收钩子、下一步。
 - 不生成/不重导出 `交互规则表.xlsx`；派生报告只放 `temp/`，不入库、不加依赖、不进 build。
-- `scripts/build-subpath.mjs` → `/demo/` 构建 + preview；PowerShell / cmd / Git Bash 三壳一致。
-- `npm run validate:assets`：无 PNG 时如实报 0 项、exit 0。
+- `scripts/build-subpath.mjs` 三壳回归：Git Bash / cmd / PowerShell 均 `exit 0`，`dist/index.html` 均引用 `/demo/assets/index-Dq-aV02j.js`。
+- `/demo/` preview：页面 200、JS 200（`text/javascript`）、浏览器冒烟通过。
+- `npm run validate:assets`：100 条素材、磁盘存在 0、问题 100，如实报全缺并 **exit 0**。
+- **交付门**：先发 diff + 结果；**不提交**，等用户评审。
 
 **4. 逐条验收 + 真实加载入口 + 换图测试（未开始）**
 
 - 按第七节逐条过。
-- **必做子项：真实素材加载入口（manifest 或 HEAD 探测）**。Boot 阶段检测 `public/assets` 下真实文件：存在则用真实 PNG 注册纹理并替换同名占位，缺失则保留占位；不落地假 PNG、不改 `src/data/**`。入口完成前不得声称「换图生效」。
+- **第一件事（必做）：真实素材加载入口（manifest 或 HEAD 探测）**。Boot 阶段检测 `public/assets` 下真实文件：存在则用真实 PNG 注册纹理并替换同名占位，缺失则保留占位；不落地假 PNG、不改 `src/data/**`。入口完成前不得声称「换图生效」。
 - 换图测试在该入口完成后做：临时放 16×16 PNG 到 `assets/items/world/fire_bottle.png` → 不改 `.ts` 生效、占位计数减一 → 删除复原；玩家 sheet 同样一次。
 
 ---
@@ -270,17 +274,13 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 
 **数据层（已提交 `de4fcca`）**：25 个 `src/data/**` JSON；`src/config/buildFromDesign.ts`；`scripts/build/xlsx-to-data.ts`、`scripts/run-pipeline.ts`、`scripts/export-xlsx-dump.py`；`tests/fixtures/rulesMatrix.generated.ts`；`tests/dataContract.test.ts`；`docs/验收追踪.md`；`实现差异清单.md`；`src/config/xlsxMap.ts`、`src/config/validate.ts`、`src/types/{gameplay,interaction}.ts`、`tests/{xlsxMap,validate}.test.ts`、`package.json`、本文件。
 
-**step 2 新增（未提交）**：
-- `src/assets/texturePlan.ts`、`src/assets/placeholder.ts`、`src/assets/AssetLoader.ts`、`src/assets/animations.ts`
-- `src/world/SpriteFactory.ts`
-- `src/systems/map/TerrainGrid.ts`
-- `tests/texturePlan.test.ts`、`tests/animations.test.ts`、`tests/terrainGrid.test.ts`
+**step 2（已提交 `e1af951`）**：
+- 新增：`src/assets/{texturePlan,placeholder,AssetLoader,animations}.ts`、`src/world/SpriteFactory.ts`、`src/systems/map/TerrainGrid.ts`、`tests/{texturePlan,animations,terrainGrid}.test.ts`
+- 修改：`src/scenes/{BootScene,GameScene,UIScene}.ts`、`src/main.ts`、`docs/qoder准备去做.md`、`实现差异清单.md`
 
-**step 2 修改（未提交）**：
-- `src/scenes/BootScene.ts`、`src/scenes/GameScene.ts`、`src/scenes/UIScene.ts`、`src/main.ts`
-- `docs/qoder准备去做.md`（本文件）、`实现差异清单.md`
+**step 3 新增（未提交）**：`AGENTS.md`、`README.md`。
 
-**后续新增（step 3）**：`AGENTS.md`、`README.md`。
+**step 3 修改（未提交）**：`docs/qoder准备去做.md`（本文件，v5.9）、`实现差异清单.md`。
 
 **后续新增/修改（step 4）**：真实素材加载入口（manifest 或 HEAD 探测），落在 `src/assets/AssetLoader.ts` 或相邻模块；不改 `src/data/**`。
 
@@ -292,8 +292,8 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 
 **已通过（2026-11-20）**
 
-- [x] `docs/qoder准备去做.md` 已整体更新为 v5.8；本文件为口径基准。
-- [x] 数据层提交 `de4fcca`，范围 41 文件；`temp/`、`dist/` 未入库。
+- [x] `docs/qoder准备去做.md` 已整体更新为 v5.9；本文件为口径基准。
+- [x] 数据层提交 `de4fcca`，范围 41 文件；step 2 提交 `e1af951`，范围 15 文件；`temp/`、`dist/` 未入库。
 - [x] `npx tsc --noEmit` 零错误；`npx vitest run` **154 条全绿**。
 - [x] `npm run build` 成功；`npm run build:subpath` 成功（base `/demo/`）。
 - [x] `validate:data` **0 error / 100 warning**；warning 数按磁盘实况动态；`--strict-assets` **100 error / exit 1**。
@@ -307,13 +307,14 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - [x] `UIScene` 仍为桩；状态文字在右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压玩家。
 - [x] 截图确认：非黑屏、64×36 占位洞穴 + 玩家 idle；无移动/战斗/交互。
 - [x] 差异清单记录：目录调整、六项定案、分数缩放点击误差、1× 无 inline style、headless Edge + CDP、占位值、D 项、状态通道扩展、白名单 provenance、数据管线、规则/关卡/奖励骨架、step 2 占位与 `?debug=1` 钩子。
+- [x] `README.md`、`AGENTS.md` 已创建：命令表、当前进度、协作约束与提交纪律。
+- [x] `npm run validate:assets` exit 0：100 条目、0 交付、100 项缺失按预期。
+- [x] `npm run build:subpath` + preview `/demo/`：Git Bash / cmd / PowerShell 三壳 exit 0、产物哈希一致（`index-Dq-aV02j.js`）；`/demo/` 页面与 JS 均 200，浏览器冒烟通过。
 
 **待后续步骤**
 
 - [ ] **真实素材加载入口（manifest 或 HEAD 探测）**：存在真实 PNG 则替换同名占位，缺失保留占位。
 - [ ] 换图测试（须在真实加载入口完成后）：真 PNG 临时放入生效、占位计数减一、删除复原（道具 + 玩家 sheet 各一次）。
-- [ ] `npm run build:subpath` + preview `/demo/`：PowerShell / cmd / Git Bash 三壳一致。
-- [ ] `npm run validate:assets`：无 PNG 时如实报 0 项、exit 0。
 - [ ] dump 行数/关键格/哈希防漂移自动检查。
 - [ ] 真实 `cave`/`ocean` 布局与 objects 完整路径表。
 

@@ -1,0 +1,81 @@
+# AGENTS.md
+
+本文件是仓库级协作约束。开始任何任务前先读本文件与 `docs/qoder准备去做.md`。
+
+## 项目与栈
+
+- Phaser 3.90.0 + TypeScript `~5.9.3`（strict）+ Vite 7 + Vitest 4；Node `>= 20.19`。
+- 逻辑分辨率 `1024×576`，`TILE_SIZE = 16`，`Scale.NONE + setZoom` 做整数/分数缩放。
+- 入口 `src/main.ts`：先创建唯一 `RunState`，通过构造函数注入 `GameScene`；可见性守卫与场景共用该实例。
+- 当前为 Day-1 静态场景：64×36 占位洞穴 + 玩家 idle，无移动/输入/战斗/道具。
+
+## 硬约束
+
+1. **只读设计文档**：不得修改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`参考图/参考图规则.md`。其余 `docs/` 设计文档也默认只读，除非用户明确要求。
+2. **唯一设计源**：`docs/物品清单.xlsx`。不生成/不重导出 `交互规则表.xlsx`，不新增 `xlsx` 依赖。
+3. **偏差只写 [`实现差异清单.md`](实现差异清单.md)**，不得回写设计文档。
+4. **不落假 PNG**：真实素材交付前，`public/assets/` 只保留目录与 `.gitkeep`；占位纹理只在内存生成。禁止用占位图冒充真实素材。
+5. **`asset_id` 不是文件名**：真实 URL 只从 assets JSON 的 `path` 读取。
+6. **不编造设计数值**：未定项一律 `tbd` + P/D 引用，并在差异清单登记；不要静默拍板设计待定项。
+7. **计划口径**：`docs/qoder准备去做.md` 为准；每次更新**整体覆盖**该文件，根目录旧计划不再写入。
+8. **不入库**：`temp/`、`dist/`、日志、派生报告；`npm test` / `npm run build` 不得依赖 `temp/`。
+
+## 工作流
+
+1. 大步骤开始前先报告方案；完成一步先报告结果，等用户确认再继续。
+2. 每个检查点**只做一个提交**；提交前给出完整 diff（含未跟踪）、类型检查、单测、构建与浏览器结果。
+3. 未获明确确认不得提交，也不得连续提交。
+4. 提交范围只含本步文件；排除 `temp/`、`dist/`、受保护设计文档、PNG、`交互规则表.xlsx`。
+5. 新增临时偏差项从 D15 起编号；先检查 `实现差异清单.md` 现有 D 表。
+
+## 常用校验
+
+```bash
+npx tsc --noEmit
+npm test
+npm run build
+npm run build:subpath
+npm run validate:data          # 0 error / 100 warning（无 PNG）
+npm run validate:data:strict   # 100 error / exit 1（无 PNG，预期）
+npm run validate:assets        # 无 PNG 时如实报 0 项、exit 0
+```
+
+- 单测当前 154 条（8 个文件）。
+- 三壳构建（Git Bash / cmd / PowerShell）都应执行 `npm run build:subpath` 成功，且 `dist/index.html` 引用 `/demo/assets/...`。
+- 子路径预览：`npm run preview:subpath` → `http://localhost:4173/demo/`。
+
+## 数据管线
+
+```bash
+npm run data:dump    # docs/物品清单.xlsx → temp/xlsx_dump.json（gitignored）
+npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/rulesMatrix.generated.ts
+```
+
+- `src/data/**`、`docs/验收追踪.md`、`tests/fixtures/rulesMatrix.generated.ts` 是生成物，不手工编辑。
+- 25 个 JSON 的 output 必须确定性：稳定键序、UTF-8 无 BOM、`\n` 换行、末尾换行。
+- 校验器警告数按「素材引用总数 − 磁盘已存在数」动态计算，不写死。
+
+## 代码约定
+
+- 严格 TypeScript（`noUncheckedIndexedAccess`、`noImplicitOverride`、`noUnusedLocals`）；`exactOptionalPropertyTypes` 关闭。
+- JSON 在模块边界用 `unknown` + 类型断言接入；形状由 `validate:data` 守护，运行时不再复制整套校验。
+- 纯规划/查询模块（如 `texturePlan`、`TerrainGrid`）不依赖 Phaser，保持 Node 单测可跑；Phaser 类型用 `import type`。
+- 占位纹理不得调用 Loader 或产生素材网络请求；玩家 origin 取素材 JSON 的 `anchor`。
+- `TerrainGrid` 越界语义：`null`/`-1`、不可走、碰撞、摩擦 1。
+- 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。
+
+## 当前状态（2026-11-20）
+
+- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`。
+- 已完成：占位纹理 100 张、玩家动画 12 条、2304 地形 tile、玩家脚点 `(40,40)` / origin `(0.5,1)`。
+- **未实现真实素材加载入口**；它是 step 4 首个必做子项。入口完成前不得声称「放一张 PNG 不改代码即生效」。
+- 换图测试排在真实加载入口之后；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供。
+
+## 关键文件
+
+- 计划：`docs/qoder准备去做.md`
+- 差异与占位登记：`实现差异清单.md`
+- 验收用例：`docs/验收追踪.md`
+- 素材入口：`src/assets/AssetLoader.ts`（当前仅占位）
+- 地形查询：`src/systems/map/TerrainGrid.ts`
+- 场景：`src/scenes/{BootScene,GameScene,UIScene}.ts`
