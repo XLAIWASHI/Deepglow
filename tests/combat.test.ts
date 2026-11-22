@@ -3,7 +3,6 @@ import {
   AttackCooldown,
   HitOnce,
   MELEE_HALF_ANGLE_DEGREES,
-  TrainingTargetState,
   isBeyondRange,
   isWithinMeleeArc,
   normalizeAimVector,
@@ -72,27 +71,5 @@ describe('投射物射程与单次命中', () => {
     expect(hits.claim('bullet-2')).toBe(true);
     hits.release('bullet-1');
     expect(hits.claim('bullet-1')).toBe(true);
-  });
-});
-
-describe('训练靶 HP', () => {
-  it('扣血、击破与重置', () => {
-    const target = new TrainingTargetState(20);
-    expect(target.hp).toBe(20);
-    expect(target.alive).toBe(true);
-
-    expect(target.applyDamage(8)).toEqual({ hp: 12, died: false });
-    expect(target.applyDamage(12)).toEqual({ hp: 0, died: true });
-    expect(target.alive).toBe(false);
-    expect(target.applyDamage(8)).toEqual({ hp: 0, died: false });
-
-    target.reset();
-    expect(target.hp).toBe(20);
-    expect(target.alive).toBe(true);
-  });
-
-  it('拒绝非正整数最大 HP', () => {
-    expect(() => new TrainingTargetState(0)).toThrow();
-    expect(() => new TrainingTargetState(-1)).toThrow();
   });
 });

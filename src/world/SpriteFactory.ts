@@ -35,6 +35,12 @@ export class SpriteFactory {
     return frameSize;
   }
 
+  anchorOf(assetId: string): Anchor {
+    const anchor = this.anchors.get(assetId);
+    if (!anchor) throw new Error(`素材未登记：${assetId}`);
+    return anchor;
+  }
+
   /** 每格一张 16×16 地形图；不可行走格同时注册静态 body 作为墙体。 */
   createTerrainLayer(grid: TerrainGrid): TerrainLayer {
     const blockers = this.scene.physics.add.staticGroup();

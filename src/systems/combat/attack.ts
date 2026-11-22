@@ -84,39 +84,3 @@ export class HitOnce {
     this.claimed.clear();
   }
 }
-
-export interface TrainingTargetDamage {
-  hp: number;
-  died: boolean;
-}
-
-export class TrainingTargetState {
-  private hpValue: number;
-
-  constructor(readonly maxHp: number) {
-    if (!Number.isInteger(maxHp) || maxHp <= 0) {
-      throw new Error('训练靶最大 HP 必须为正整数');
-    }
-    this.hpValue = maxHp;
-  }
-
-  get hp(): number {
-    return this.hpValue;
-  }
-
-  get alive(): boolean {
-    return this.hpValue > 0;
-  }
-
-  applyDamage(amount: number): TrainingTargetDamage {
-    if (!Number.isFinite(amount) || amount <= 0 || !this.alive) {
-      return { hp: this.hpValue, died: false };
-    }
-    this.hpValue = Math.max(0, this.hpValue - amount);
-    return { hp: this.hpValue, died: this.hpValue === 0 };
-  }
-
-  reset(): void {
-    this.hpValue = this.maxHp;
-  }
-}

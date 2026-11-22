@@ -26,6 +26,10 @@ const LIST_ROW_WIDTH = PANEL_WIDTH - 40;
 const LIST_TOP = PANEL_Y + 78;
 const LIST_MAX_ROWS = Math.floor((PANEL_Y + PANEL_HEIGHT - 44 - LIST_TOP) / LIST_ROW_HEIGHT);
 const WHEEL_STEP_THRESHOLD = 80;
+const HP_BAR_WIDTH = 200;
+const HP_BAR_HEIGHT = 22;
+const HP_BAR_X = LOGICAL_WIDTH - 16 - HP_BAR_WIDTH;
+const HP_BAR_Y = 14;
 
 const DIGIT_KEY_CODES = [
   Phaser.Input.Keyboard.KeyCodes.ONE,
@@ -76,11 +80,19 @@ export class UIScene extends Phaser.Scene {
   private wheelAccumulator = 0;
 
   private hudGraphics!: Phaser.GameObjects.Graphics;
+  private healthGraphics!: Phaser.GameObjects.Graphics;
+  private healthText!: Phaser.GameObjects.Text;
   private slotIcons: Phaser.GameObjects.Image[] = [];
   private slotNumbers: Phaser.GameObjects.Text[] = [];
   private slotCounts: Phaser.GameObjects.Text[] = [];
   private weaponIcon!: Phaser.GameObjects.Image;
   private weaponName!: Phaser.GameObjects.Text;
+
+  private deathOverlay!: Phaser.GameObjects.Rectangle;
+  private deathPanel!: Phaser.GameObjects.Rectangle;
+  private deathTitle!: Phaser.GameObjects.Text;
+  private deathHint!: Phaser.GameObjects.Text;
+  private deathOpen = false;
 
   private overlay!: Phaser.GameObjects.Rectangle;
   private panelGraphics!: Phaser.GameObjects.Graphics;
@@ -98,6 +110,8 @@ export class UIScene extends Phaser.Scene {
   private upKey: Phaser.Input.Keyboard.Key | null = null;
   private downKey: Phaser.Input.Keyboard.Key | null = null;
   private qKey: Phaser.Input.Keyboard.Key | null = null;
+  private rKey: Phaser.Input.Keyboard.Key | null = null;
+  private enterKey: Phaser.Input.Keyboard.Key | null = null;
   private digitKeys: Phaser.Input.Keyboard.Key[] = [];
 
   constructor(runState: RunState) {
@@ -107,14 +121,31 @@ export class UIScene extends Phaser.Scene {
 
   create(): void {
     this.createHud();
+    this.createHealthHud();
     this.createInventoryPanel();
+    this.createDeathOverlay();
     this.createKeys();
     this.createWheelInput();
     this.refreshHud();
+    this.refreshHealthHud();
     this.registry.set('ui.inventoryOpen', false);
+    this.registry.set('ui.deathOpen', false);
   }
 
   override update(): void {
+    this.refreshHealthHud();
+
+    if (!this.runState.health.alive) {
+      if (!this.deathOpen) this.showDeathOverlay();
+      if (this.rKey && Phaser.Input.Keyboard.JustDown(this.rKey)) {
+        this.restartRun();
+      } else if (this.enterKey && Phaser.Input.Keyboard.JustDown(this.enterKey)) {
+        this.restartRun();
+      }
+      return;
+    }
+    if (this.deathOpen) this.hideDeathOverlay();
+
     if (!this.tabKey) return;
 
     if (Phaser.Input.Keyboard.JustDown(this.tabKey)) {
@@ -220,6 +251,130 @@ export class UIScene extends Phaser.Scene {
       .setDepth(32);
   }
 
+  private createHealthHud(): void {
+    this.healthGraphics = this.add.graphics().setDepth(30);
+    this.healthText = this.add
+      .text(
+        HP_BAR_X + HP_BAR_WIDTH / 2,
+        HP_BAR_Y + HP_BAR_HEIGHT / 2,
+        '',
+        {
+          fontFamily: 'monospace',
+          fontSize: '13px',
+          color: '#e8f1ff',
+          fontStyle: 'bold',
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(31);
+  }
+
+  private refreshHealthHud(): void {
+    const health = this.runState.health;
+    const ratio = health.maxHp > 0 ? health.hp / health.maxHp : 0;
+    const color = ratio > 0.5 ? 0x4fd18b : ratio > 0.25 ? 0xffd166 : 0xff6b6b;
+
+    this.healthGraphics.clear();
+    this.healthGraphics.fillStyle(0x0c141d, 0.88);
+    this.healthGraphics.fillRoundedRect(
+      HP_BAR_X,
+      HP_BAR_Y,
+      HP_BAR_WIDTH,
+      HP_BAR_HEIGHT,
+      5,
+    );
+    if (ratio > 0) {
+      this.healthGraphics.fillStyle(color, 0.9);
+      this.healthGraphics.fillRect(
+        HP_BAR_X + 3,
+        HP_BAR_Y + 3,
+        (HP_BAR_WIDTH - 6) * ratio,
+        HP_BAR_HEIGHT - 6,
+      );
+    }
+    this.healthGraphics.lineStyle(1, 0x3a4a5a, 1);
+    this.healthGraphics.strokeRoundedRect(
+      HP_BAR_X + 0.5,
+      HP_BAR_Y + 0.5,
+      HP_BAR_WIDTH - 1,
+      HP_BAR_HEIGHT - 1,
+      5,
+    );
+    this.healthText
+      .setText(`HP ${health.hp}/${health.maxHp}`)
+      .setColor(health.alive ? '#e8f1ff' : '#ff9f7a');
+
+    this.registry.set('ui.playerHp', health.hp);
+    this.registry.set('ui.playerMaxHp', health.maxHp);
+    this.registry.set('ui.playerAlive', health.alive);
+  }
+
+  private createDeathOverlay(): void {
+    const centerX = LOGICAL_WIDTH / 2;
+    const centerY = LOGICAL_HEIGHT / 2;
+    this.deathOverlay = this.add
+      .rectangle(centerX, centerY, LOGICAL_WIDTH, LOGICAL_HEIGHT, 0x000000, 0.62)
+      .setDepth(60)
+      .setVisible(false);
+    this.deathPanel = this.add
+      .rectangle(centerX, centerY, 380, 168, 0x0c141d, 0.98)
+      .setStrokeStyle(2, 0x8a3b3b, 1)
+      .setDepth(61)
+      .setVisible(false);
+    this.deathTitle = this.add
+      .text(centerX, centerY - 30, '失败', {
+        fontFamily: 'monospace',
+        fontSize: '38px',
+        color: '#ff7a7a',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(62)
+      .setVisible(false);
+    this.deathHint = this.add
+      .text(centerX, centerY + 32, 'R / Enter 重新开始', {
+        fontFamily: 'monospace',
+        fontSize: '15px',
+        color: '#e8f1ff',
+      })
+      .setOrigin(0.5)
+      .setDepth(62)
+      .setVisible(false);
+  }
+
+  private showDeathOverlay(): void {
+    this.deathOpen = true;
+    this.deathOverlay.setVisible(true);
+    this.deathPanel.setVisible(true);
+    this.deathTitle.setVisible(true);
+    this.deathHint.setVisible(true);
+    this.registry.set('ui.deathOpen', true);
+  }
+
+  private hideDeathOverlay(): void {
+    this.deathOpen = false;
+    this.deathOverlay.setVisible(false);
+    this.deathPanel.setVisible(false);
+    this.deathTitle.setVisible(false);
+    this.deathHint.setVisible(false);
+    this.registry.set('ui.deathOpen', false);
+  }
+
+  private restartRun(): void {
+    this.runState.reset();
+    this.hideDeathOverlay();
+    this.inventoryOpen = false;
+    this.inventoryListIndex = 0;
+    this.wheelAccumulator = 0;
+    this.setInventoryVisible(false);
+    this.registry.set('ui.inventoryOpen', false);
+    this.refreshHud();
+    this.refreshHealthHud();
+    this.scene.stop(GAME_SCENE_KEY);
+    // ScenePlugin.start 会关闭调用方 UIScene，必须用 launch 保持 HUD 存活。
+    this.scene.launch(GAME_SCENE_KEY);
+  }
+
   private createInventoryPanel(): void {
     this.overlay = this.add
       .rectangle(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2, LOGICAL_WIDTH, LOGICAL_HEIGHT, 0x000000, 0.55)
@@ -316,6 +471,8 @@ export class UIScene extends Phaser.Scene {
       Phaser.Input.Keyboard.KeyCodes.UP,
       Phaser.Input.Keyboard.KeyCodes.DOWN,
       Phaser.Input.Keyboard.KeyCodes.Q,
+      Phaser.Input.Keyboard.KeyCodes.R,
+      Phaser.Input.Keyboard.KeyCodes.ENTER,
       ...DIGIT_KEY_CODES,
     ]);
     this.tabKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TAB);
@@ -323,6 +480,8 @@ export class UIScene extends Phaser.Scene {
     this.upKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
     this.downKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN);
     this.qKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
+    this.rKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    this.enterKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
     this.digitKeys = DIGIT_KEY_CODES.map((code) => keyboard.addKey(code));
   }
 
@@ -484,15 +643,11 @@ export class UIScene extends Phaser.Scene {
   }
 
   private openInventory(): void {
+    if (!this.runState.health.alive) return;
     this.inventoryOpen = true;
     this.inventoryListIndex = 0;
     this.wheelAccumulator = 0;
-    this.overlay.setVisible(true);
-    this.panelGraphics.setVisible(true);
-    this.listGraphics.setVisible(true);
-    this.panelTitle.setVisible(true);
-    this.panelHint.setVisible(true);
-    this.panelStatus.setVisible(true);
+    this.setInventoryVisible(true);
     this.panelStatus.setColor('#8aa0bb');
     this.panelStatus.setText('选择道具后按 1-6 放入或替换快捷格');
     this.refreshInventoryPanel();
@@ -503,19 +658,24 @@ export class UIScene extends Phaser.Scene {
   private closeInventory(): void {
     this.inventoryOpen = false;
     this.wheelAccumulator = 0;
-    this.overlay.setVisible(false);
-    this.panelGraphics.setVisible(false);
-    this.listGraphics.setVisible(false);
-    this.panelTitle.setVisible(false);
-    this.panelHint.setVisible(false);
-    this.panelStatus.setVisible(false);
+    this.setInventoryVisible(false);
+    this.scene.resume(GAME_SCENE_KEY);
+    this.refreshHud();
+    this.registry.set('ui.inventoryOpen', false);
+  }
+
+  private setInventoryVisible(visible: boolean): void {
+    this.overlay.setVisible(visible);
+    this.panelGraphics.setVisible(visible);
+    this.listGraphics.setVisible(visible);
+    this.panelTitle.setVisible(visible);
+    this.panelHint.setVisible(visible);
+    this.panelStatus.setVisible(visible);
+    if (visible) return;
     for (const icon of this.listIcons) icon.setVisible(false);
     for (const name of this.listNames) name.setVisible(false);
     for (const quantity of this.listQuantities) quantity.setVisible(false);
     for (const assignment of this.listAssignments) assignment.setVisible(false);
-    this.scene.resume(GAME_SCENE_KEY);
-    this.refreshHud();
-    this.registry.set('ui.inventoryOpen', false);
   }
 
   private moveListSelection(direction: -1 | 1): void {

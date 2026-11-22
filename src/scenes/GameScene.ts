@@ -10,19 +10,27 @@ import {
   AttackCooldown,
   HitOnce,
   MELEE_HALF_ANGLE_DEGREES,
-  TrainingTargetState,
   isBeyondRange,
   isWithinMeleeArc,
   normalizeAimVector,
   type Vector2,
 } from '../systems/combat/attack';
+import { CombatTarget } from '../systems/combat/CombatTarget';
 import { InputMap } from '../systems/input/InputMap';
 import { TerrainGrid } from '../systems/map/TerrainGrid';
 import { arcadeBodyGeometry } from '../systems/physics/arcadeBody';
 import caveData from '../data/levels/cave.json';
 import playerData from '../data/gameplay/player.json';
+import enemiesData from '../data/gameplay/enemies.json';
 import terrainData from '../data/gameplay/terrain.json';
-import type { PlayerDefinition, PlayerFile, TerrainFile, WeaponDefinition } from '../types/gameplay';
+import type {
+  EnemyDefinition,
+  EnemyFile,
+  PlayerDefinition,
+  PlayerFile,
+  TerrainFile,
+  WeaponDefinition,
+} from '../types/gameplay';
 import type { LevelDefinition, LevelFile } from '../types/level';
 import { SpriteFactory } from '../world/SpriteFactory';
 
@@ -30,19 +38,27 @@ export const GAME_SCENE_KEY = 'GameScene';
 
 const CAVE_FILE = caveData as unknown as LevelFile;
 const PLAYER_FILE = playerData as unknown as PlayerFile;
+const ENEMY_FILE = enemiesData as unknown as EnemyFile;
 const TERRAIN_FILE = terrainData as unknown as TerrainFile;
 
-const TRAINING_TARGET_TEXTURE = 'enemy_green_slime';
+const ENEMY_TEXTURE = 'enemy_green_slime';
 const BULLET_TEXTURE = 'effect_projectile_bullet';
 const MUZZLE_FLASH_TEXTURE = 'effect_muzzle_flash';
 const SLASH_ARC_TEXTURE = 'effect_slash_arc';
 const TRAINING_TARGET_TILE = { x: 6, y: 3 };
+const SLIME_TILE = { x: 8, y: 8 };
 const TRAINING_TARGET_X = (TRAINING_TARGET_TILE.x + 0.5) * TILE_SIZE;
 const TRAINING_TARGET_Y = (TRAINING_TARGET_TILE.y + 0.5) * TILE_SIZE;
-/** 训练靶相关数值均为工程占位（D20 / P12），不是正式敌人数值。 */
+const SLIME_X = (SLIME_TILE.x + 0.5) * TILE_SIZE;
+const SLIME_Y = (SLIME_TILE.y + 0.5) * TILE_SIZE;
+/** 训练靶/史莱姆与玩家相关数值均为工程占位（D20/D21 / P12 / P17）。 */
 const TRAINING_TARGET_MAX_HP = 20;
 const TRAINING_TARGET_RESPAWN_MS = 2000;
+const SLIME_MAX_HP = 20;
+const SLIME_SPEED = 40;
+const SLIME_TOUCH_DAMAGE = 10;
 const TARGET_FLASH_MS = 80;
+const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 
 function requireCaveTest(): LevelDefinition {
@@ -57,13 +73,19 @@ function requirePlayer(): PlayerDefinition {
   return player;
 }
 
+function requireGreenSlime(): EnemyDefinition {
+  const slime = ENEMY_FILE.entries.find((entry) => entry.id === 'green_slime');
+  if (!slime) throw new Error('gameplay/enemies.json 缺少 green_slime');
+  return slime;
+}
+
 function requireRange(weapon: WeaponDefinition): number {
   const rangePx = weapon.attack.range_px;
   if (rangePx === undefined) throw new Error(`武器缺少 range_px：${weapon.id}`);
   return rangePx;
 }
 
-/** Day-1 场景：移动/碰撞/库存 HUD + 手枪/刀基础攻击与训练靶。 */
+/** Day-1 场景：移动/碰撞/库存 HUD + 手枪/刀攻击 + 训练靶 + 调试史莱姆。 */
 export class GameScene extends Phaser.Scene {
   private readonly runState: RunState;
   private readonly attackCooldown = new AttackCooldown();
@@ -71,10 +93,11 @@ export class GameScene extends Phaser.Scene {
   private playerController?: PlayerController;
   private playerSprite?: Phaser.Physics.Arcade.Sprite;
   private projectiles?: Phaser.Physics.Arcade.Group;
-  private trainingTarget?: Phaser.Physics.Arcade.Image;
-  private trainingTargetText?: Phaser.GameObjects.Text;
-  private trainingTargetState?: TrainingTargetState;
+  private trainingTarget?: CombatTarget;
+  private slime?: CombatTarget;
+  private targets: CombatTarget[] = [];
   private attackSequence = 0;
+  private playerFlashTimer?: Phaser.Time.TimerEvent;
 
   constructor(runState: RunState) {
     super(GAME_SCENE_KEY);
@@ -87,6 +110,8 @@ export class GameScene extends Phaser.Scene {
     const grid = new TerrainGrid(level, TERRAIN_FILE.entries);
     const factory = new SpriteFactory(this, ASSET_FILES);
 
+    this.targets = [];
+    this.playerFlashTimer = undefined;
     const { count: terrainTiles, blockers } = factory.createTerrainLayer(grid);
     const spawnX = (level.spawn.x_tiles + 0.5) * TILE_SIZE;
     const spawnY = (level.spawn.y_tiles + 0.5) * TILE_SIZE;
@@ -110,7 +135,8 @@ export class GameScene extends Phaser.Scene {
     this.playerController = new PlayerController(playerSprite, new InputMap(this), player);
     this.physics.add.collider(playerSprite, blockers);
     this.events.on(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
-    this.createCombat(blockers);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
+    this.createCombat(blockers, factory);
 
     const bounds = cameraBoundsFor(grid.widthTiles, grid.heightTiles);
     this.physics.world.setBounds(0, 0, bounds.width, bounds.height);
@@ -131,7 +157,13 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.playerAnimation', animationKeyFor(player.asset_id, 'idle'));
   }
 
-  private createCombat(blockers: Phaser.Physics.Arcade.StaticGroup): void {
+  private createCombat(
+    blockers: Phaser.Physics.Arcade.StaticGroup,
+    factory: SpriteFactory,
+  ): void {
+    const player = this.playerSprite;
+    if (!player) throw new Error('创建战斗前缺少玩家精灵');
+
     const projectiles = this.physics.add.group({ allowGravity: false });
     this.projectiles = projectiles;
     this.physics.add.collider(projectiles, blockers, (projectile) => {
@@ -141,45 +173,68 @@ export class GameScene extends Phaser.Scene {
     this.attackCooldown.reset();
     this.hitOnce.reset();
     this.attackSequence = 0;
-    this.trainingTargetState = new TrainingTargetState(TRAINING_TARGET_MAX_HP);
-    this.trainingTarget = this.createTrainingTarget();
-    this.trainingTargetText = this.add
-      .text(TRAINING_TARGET_X, TRAINING_TARGET_Y - 38, this.trainingTargetLabel(), {
-        fontFamily: 'monospace',
-        fontSize: '11px',
-        color: '#ffd166',
-        backgroundColor: 'rgba(12,20,29,0.85)',
-        padding: { x: 4, y: 2 },
-      })
-      .setOrigin(0.5, 1)
-      .setDepth(13);
 
-    this.physics.add.overlap(this.trainingTarget, projectiles, (_target, projectile) => {
-      this.handleProjectileTarget(projectile as Phaser.Physics.Arcade.Image);
+    const slimeDefinition = requireGreenSlime();
+    const slimeBody = arcadeBodyGeometry(
+      factory.anchorOf(slimeDefinition.asset_id),
+      factory.frameSizeOf(slimeDefinition.asset_id),
+      slimeDefinition.collision,
+    );
+    const onChange = () => this.syncCombatState();
+
+    this.trainingTarget = new CombatTarget(this, {
+      id: 'training_target_1',
+      texture: ENEMY_TEXTURE,
+      x: TRAINING_TARGET_X,
+      y: TRAINING_TARGET_Y,
+      maxHp: TRAINING_TARGET_MAX_HP,
+      label: '训练靶',
+      flashMs: TARGET_FLASH_MS,
+      respawnMs: TRAINING_TARGET_RESPAWN_MS,
+      body: slimeBody,
+      immovable: true,
+      onChange,
     });
+    this.slime = new CombatTarget(this, {
+      id: 'debug_slime_1',
+      texture: ENEMY_TEXTURE,
+      x: SLIME_X,
+      y: SLIME_Y,
+      maxHp: SLIME_MAX_HP,
+      label: '史莱姆',
+      flashMs: TARGET_FLASH_MS,
+      respawnMs: null,
+      body: slimeBody,
+      depth: 9,
+      onChange,
+    });
+    this.targets = [this.trainingTarget, this.slime];
+
+    for (const target of this.targets) {
+      this.physics.add.overlap(target.sprite, projectiles, (_target, projectile) => {
+        this.handleProjectileTarget(projectile as Phaser.Physics.Arcade.Image, target);
+      });
+    }
+    this.physics.add.collider(this.slime.sprite, blockers);
+    this.physics.add.overlap(player, this.slime.sprite, this.handlePlayerContact, undefined, this);
     this.input.on(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
 
     this.registry.set('scene.lastAttack', null);
     this.registry.set('scene.projectiles', 0);
-    this.registry.set('scene.trainingTarget', this.trainingTargetSnapshot());
+    this.syncCombatState();
   }
 
-  private createTrainingTarget(): Phaser.Physics.Arcade.Image {
-    const target = this.physics.add
-      .image(TRAINING_TARGET_X, TRAINING_TARGET_Y, TRAINING_TARGET_TEXTURE)
-      .setOrigin(0.5, 1)
-      .setDepth(8);
-    target.body.setAllowGravity(false);
-    target.body.setImmovable(true);
-    target.body.moves = false;
-    target.body.updateFromGameObject();
-    return target;
+  private handleSceneShutdown(): void {
+    this.events.off(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
+    this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
+    this.playerFlashTimer?.remove(false);
+    this.playerFlashTimer = undefined;
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
     if (pointer.button !== 0) return;
     if (this.registry.get('ui.inventoryOpen') === true) return;
-    if (this.scene.isPaused()) return;
+    if (this.scene.isPaused() || !this.runState.health.alive) return;
 
     const player = this.playerSprite;
     if (!player) return;
@@ -237,20 +292,25 @@ export class GameScene extends Phaser.Scene {
     const player = this.playerSprite;
     if (!player) return;
     const origin = { x: player.x, y: player.y };
+    const rangePx = requireRange(weapon);
     this.spawnSlashArc(origin, aim);
 
     let hit = false;
-    const target = this.trainingTarget;
-    const targetState = this.trainingTargetState;
-    if (target && targetState?.alive) {
-      hit = isWithinMeleeArc(
-        origin,
-        aim,
-        { x: target.x, y: target.y },
-        requireRange(weapon),
-        MELEE_HALF_ANGLE_DEGREES,
-      );
-      if (hit) this.damageTrainingTarget(weapon.attack.base_damage);
+    for (const target of this.targets) {
+      if (!target.alive) continue;
+      if (
+        !isWithinMeleeArc(
+          origin,
+          aim,
+          { x: target.x, y: target.y },
+          rangePx,
+          MELEE_HALF_ANGLE_DEGREES,
+        )
+      ) {
+        continue;
+      }
+      hit = true;
+      target.applyDamage(weapon.attack.base_damage);
     }
 
     this.registry.set('scene.lastAttack', {
@@ -284,13 +344,16 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private handleProjectileTarget(projectile: Phaser.Physics.Arcade.Image): void {
-    if (!projectile.active) return;
+  private handleProjectileTarget(
+    projectile: Phaser.Physics.Arcade.Image,
+    target: CombatTarget,
+  ): void {
+    if (!projectile.active || !target.alive) return;
     const bulletId = projectile.getData('bulletId') as string | undefined;
     if (!bulletId || !this.hitOnce.claim(bulletId)) return;
 
     const damage = projectile.getData('damage') as number | undefined;
-    if (damage !== undefined) this.damageTrainingTarget(damage);
+    if (damage !== undefined) target.applyDamage(damage);
     this.destroyProjectile(projectile);
   }
 
@@ -301,74 +364,63 @@ export class GameScene extends Phaser.Scene {
     projectile.destroy();
   }
 
-  private damageTrainingTarget(damage: number): void {
-    const target = this.trainingTarget;
-    const targetState = this.trainingTargetState;
-    if (!target || !targetState?.alive) return;
+  private handlePlayerContact(): void {
+    const slime = this.slime;
+    if (!slime?.alive) return;
+    this.damagePlayer(SLIME_TOUCH_DAMAGE);
+  }
 
-    const result = targetState.applyDamage(damage);
-    target.setTintFill(0xffffff);
-    this.time.delayedCall(TARGET_FLASH_MS, () => {
-      if (target.active) target.clearTint();
-    });
-    this.updateTrainingTargetText();
-    this.registry.set('scene.trainingTarget', this.trainingTargetSnapshot());
+  private damagePlayer(amount: number): void {
+    const result = this.runState.health.tryDamage(amount, this.time.now);
+    if (result.blocked) return;
+
+    this.flashPlayer();
     if (result.died) {
-      this.time.delayedCall(TARGET_FLASH_MS, () => this.hideTrainingTarget());
+      this.playerFlashTimer?.remove(false);
+      this.playerFlashTimer = undefined;
+      this.playerSprite?.clearTint();
+      this.handlePlayerDeath();
     }
+    this.syncCombatState();
   }
 
-  private hideTrainingTarget(): void {
-    const target = this.trainingTarget;
-    const body = target?.body;
-    if (!target || !body) return;
-    target.setActive(false).setVisible(false);
-    body.enable = false;
-    this.trainingTargetText?.setVisible(false);
-    this.registry.set('scene.trainingTarget', this.trainingTargetSnapshot());
-    this.time.delayedCall(TRAINING_TARGET_RESPAWN_MS, () => this.respawnTrainingTarget());
+  private flashPlayer(): void {
+    const player = this.playerSprite;
+    if (!player) return;
+    this.playerFlashTimer?.remove(false);
+    player.setTintFill(0xffffff);
+    this.playerFlashTimer = this.time.delayedCall(PLAYER_HIT_FLASH_MS, () => {
+      this.playerFlashTimer = undefined;
+      if (player.active) player.clearTint();
+    });
   }
 
-  private respawnTrainingTarget(): void {
-    const target = this.trainingTarget;
-    const targetState = this.trainingTargetState;
-    const body = target?.body;
-    if (!target || !targetState || !body) return;
-
-    targetState.reset();
-    target.setPosition(TRAINING_TARGET_X, TRAINING_TARGET_Y).setActive(true).setVisible(true);
-    target.clearTint();
-    body.enable = true;
-    body.updateFromGameObject();
-    this.updateTrainingTargetText();
-    this.trainingTargetText?.setVisible(true);
-    this.registry.set('scene.trainingTarget', this.trainingTargetSnapshot());
+  private handlePlayerDeath(): void {
+    const controller = this.playerController;
+    if (controller) {
+      const snapshot = controller.halt();
+      this.registry.set('scene.playerVelocity', snapshot.velocity);
+      this.registry.set('scene.playerAnimation', snapshot.animation);
+    }
+    this.slime?.setVelocity(0, 0);
+    this.syncCombatState();
+    this.scene.pause(GAME_SCENE_KEY);
   }
 
-  private trainingTargetLabel(): string {
-    const targetState = this.trainingTargetState;
-    return targetState
-      ? `训练靶 HP ${targetState.hp}/${targetState.maxHp}`
-      : '训练靶';
-  }
-
-  private updateTrainingTargetText(): void {
-    this.trainingTargetText?.setText(this.trainingTargetLabel());
-  }
-
-  private trainingTargetSnapshot(): Record<string, unknown> {
-    const target = this.trainingTarget;
-    const targetState = this.trainingTargetState;
-    return {
-      id: 'training_target_1',
-      assetId: TRAINING_TARGET_TEXTURE,
-      x: target?.x ?? TRAINING_TARGET_X,
-      y: target?.y ?? TRAINING_TARGET_Y,
-      hp: targetState?.hp ?? 0,
-      maxHp: targetState?.maxHp ?? TRAINING_TARGET_MAX_HP,
-      alive: targetState?.alive ?? false,
-      visible: target?.visible ?? false,
-    };
+  private updateSlime(): void {
+    const slime = this.slime;
+    const player = this.playerSprite;
+    if (!slime || !player || !this.runState.health.alive || !slime.alive) {
+      slime?.setVelocity(0, 0);
+      return;
+    }
+    const aim = normalizeAimVector(player.x - slime.x, player.y - slime.y);
+    if (!aim) {
+      slime.setVelocity(0, 0);
+      return;
+    }
+    slime.setVelocity(aim.x * SLIME_SPEED, aim.y * SLIME_SPEED);
+    slime.syncLabel();
   }
 
   private updateProjectiles(): void {
@@ -386,6 +438,20 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private syncCombatState(): void {
+    const health = this.runState.health;
+    this.registry.set('scene.trainingTarget', this.trainingTarget?.snapshot() ?? null);
+    this.registry.set('scene.slime', this.slime?.snapshot() ?? null);
+    this.registry.set('scene.playerHealth', {
+      hp: health.hp,
+      maxHp: health.maxHp,
+      alive: health.alive,
+      invulnerableUntilMs: health.invulnerableUntil,
+    });
+    this.registry.set('scene.status', health.alive ? 'playing' : 'dead');
+    this.registry.set('scene.projectiles', this.projectiles?.countActive(true) ?? 0);
+  }
+
   private handleScenePause(): void {
     const controller = this.playerController;
     if (!controller) return;
@@ -397,10 +463,13 @@ export class GameScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     this.runState.advance(delta);
     this.updateProjectiles();
-    this.registry.set('scene.projectiles', this.projectiles?.countActive(true) ?? 0);
+    this.updateSlime();
 
     const controller = this.playerController;
-    if (!controller) return;
+    if (!controller || !this.runState.health.alive) {
+      this.syncCombatState();
+      return;
+    }
     const snapshot = controller.update();
     this.registry.set('scene.playerFoot', snapshot.foot);
     this.registry.set('scene.playerVelocity', snapshot.velocity);
@@ -409,5 +478,6 @@ export class GameScene extends Phaser.Scene {
       x: tileIndexOf(snapshot.foot.x),
       y: tileIndexOf(snapshot.foot.y),
     });
+    this.syncCombatState();
   }
 }

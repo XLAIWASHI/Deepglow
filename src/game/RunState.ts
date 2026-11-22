@@ -1,4 +1,8 @@
-import { createDefaultInventory } from './inventory/defaultInventory';
+import { PlayerHealth } from '../systems/combat/health';
+import {
+  createDefaultInventory,
+  PLAYER_DEFINITION,
+} from './inventory/defaultInventory';
 import type { InventoryState } from './inventory/InventoryState';
 
 /**
@@ -11,13 +15,25 @@ import type { InventoryState } from './inventory/InventoryState';
 export const MAX_DELTA_MS = 100;
 
 export class RunState {
-  readonly inventory: InventoryState;
-
+  private inventoryState: InventoryState;
+  private playerHealth: PlayerHealth;
   private accumulatedMs = 0;
   private hidden = false;
 
-  constructor(inventory: InventoryState = createDefaultInventory()) {
-    this.inventory = inventory;
+  constructor(
+    inventory: InventoryState = createDefaultInventory(),
+    health: PlayerHealth = new PlayerHealth(PLAYER_DEFINITION.stats.hp),
+  ) {
+    this.inventoryState = inventory;
+    this.playerHealth = health;
+  }
+
+  get inventory(): InventoryState {
+    return this.inventoryState;
+  }
+
+  get health(): PlayerHealth {
+    return this.playerHealth;
   }
 
   get elapsedMs(): number {
@@ -45,7 +61,10 @@ export class RunState {
     this.hidden = false;
   }
 
+  /** 新一局：重建默认库存、满血、时间归零。 */
   reset(): void {
+    this.inventoryState = createDefaultInventory();
+    this.playerHealth = new PlayerHealth(PLAYER_DEFINITION.stats.hp);
     this.accumulatedMs = 0;
     this.hidden = false;
   }
