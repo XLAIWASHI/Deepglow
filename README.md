@@ -5,13 +5,14 @@ Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
 
 ## 当前进度（2026-11-20）
 
-- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口均已提交。
-- step 5 已实现 WASD 八向移动、Arcade 地形碰撞、脚点相机跟随、idle/run 动画；全量实测通过，待用户确认后提交。
-- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动；无攻击/道具/交互/敌人/UI 交互/音效。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机均已提交。
+- step 6 主体与补充均已实现并通过全量验收，待用户确认提交：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效。单测 194 条（14 文件），build 与三壳 build:subpath 成功。
+- 初始持有 `fire_bottle` + `bowling_ball`，`pistol` + `knife` 为调试持有；快捷格初始为空，玩家在背包中手动放入或替换；数量 1 与武器归属为 P02/P08 工程占位（D17）。
+- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动 + 程序化 HUD/背包；无战斗/道具使用/敌人/音效。
 - 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
 - 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
-- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation`，均每帧刷新覆盖。
-- `UIScene` 仍是桩，只在右上角显示画布尺寸与 `schema_version`。
+- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation`，均每帧刷新覆盖；库存状态经 `__RUN_STATE__.inventory` 只读检查。
+- UI 全部程序化绘制，不建 `assets/ui.json`；Tab 暂停并打开列表背包，Tab/Esc 关闭，Q 切换武器；滚轮关闭时循环快捷格，打开时滚动列表。
 
 ## 环境要求
 
@@ -74,8 +75,8 @@ src/assets       纹理规划、内存占位、素材清单入口、动画注册
 src/config       xlsx 映射、数据校验、设计数据生成
 src/data         25 个生成 JSON
 src/entities     PlayerController（速度、朝向、idle/run 动画）
-src/game          缩放、RunState、全局配置
-src/scenes       BootScene / GameScene（移动与碰撞接线）/ UIScene（桩）
+src/game          缩放、RunState、全局配置；inventory/ 库存纯逻辑与默认 loadout
+src/scenes       BootScene / GameScene（移动与碰撞接线）/ UIScene（程序化 HUD 与背包）
 src/systems/input   InputMap（WASD + 归一化移动向量）
 src/systems/map     TerrainGrid
 src/systems/physics arcadeBody（schema body 偏移）
@@ -98,8 +99,19 @@ tests            Vitest 单测与生成快照
 - 生产预览只在 URL 精确带 `?debug=1` 时暴露，且两个属性为只读绑定；`?debug=0` 或其它值不暴露。
 - 钩子仅用于验收脚本读取画布、场景与时间轴，不参与游戏逻辑。
 
+## 操作
+
+- `WASD`：八向移动。
+- `1–6`：关闭背包时选择快捷格；打开背包时把当前列表道具放入对应快捷格；目标槽已占用则显式替换，旧道具仍保留在列表。
+- `Q`：切换手枪/刀。
+- `Tab`：暂停并打开列表背包；`Tab` / `Esc` 关闭并恢复。
+- `↑` / `↓`：背包列表选择。
+- `鼠标滚轮`：关闭背包时循环切换快捷格（1→6→1）；打开背包时滚动列表选择；不切换快捷格，也不使用道具。滚轮事件会阻止页面滚动，阈值累积避免一格跳多格（D19）。
+- 左右键本轮不攻击、不使用道具。
+- 自动拾取不会顶掉已有快捷格；替换只由背包内的 1–6 手动触发。
+
 ## 下一步
 
-1. step 5 结果经用户确认后做唯一提交：`feat: 八向移动、脚位相机与地形碰撞`。
+1. step 6 全量验收已通过，待用户确认后做唯一提交：`feat: 六快捷格、列表背包与武器切换`。
 2. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
 3. audio/fonts 真实加载在对应素材交付后补。

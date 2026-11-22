@@ -59,15 +59,30 @@ export class PlayerController {
     this.body.setVelocity(move.x * this.speed, move.y * this.speed);
 
     const animation = moving ? runAnimationKeyFor(this.facing) : this.idleKey;
-    if (this.currentAnimation !== animation) {
-      this.sprite.play(animation);
-      this.currentAnimation = animation;
-    }
+    this.playAnimation(animation);
 
     return {
       foot: { x: this.sprite.x, y: this.sprite.y },
       velocity: { x: this.body.velocity.x, y: this.body.velocity.y },
       animation,
     };
+  }
+
+  /** 场景暂停时清零速度，避免恢复后的第一帧用旧速度位移。 */
+  halt(): PlayerSnapshot {
+    this.body.setVelocity(0, 0);
+    this.playAnimation(this.idleKey);
+    return {
+      foot: { x: this.sprite.x, y: this.sprite.y },
+      velocity: { x: 0, y: 0 },
+      animation: this.idleKey,
+    };
+  }
+
+  private playAnimation(animation: string): void {
+    if (this.currentAnimation !== animation) {
+      this.sprite.play(animation);
+      this.currentAnimation = animation;
+    }
   }
 }

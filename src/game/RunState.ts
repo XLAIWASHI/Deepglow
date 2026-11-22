@@ -1,15 +1,24 @@
+import { createDefaultInventory } from './inventory/defaultInventory';
+import type { InventoryState } from './inventory/InventoryState';
+
 /**
  * 单局运行时状态的最小骨架。
  *
- * 这里只负责时间轴：页面切到后台后 requestAnimationFrame 会被节流，回到前台时
+ * 时间轴：页面切到后台后 requestAnimationFrame 会被节流，回到前台时
  * 浏览器可能一次性交付一个巨大的 delta，直接喂给结算就会等价于"后台也在掉血"。
  * 因此 delta 一律先钳到 MAX_DELTA_MS，隐藏期间不再累计。
  */
 export const MAX_DELTA_MS = 100;
 
 export class RunState {
+  readonly inventory: InventoryState;
+
   private accumulatedMs = 0;
   private hidden = false;
+
+  constructor(inventory: InventoryState = createDefaultInventory()) {
+    this.inventory = inventory;
+  }
 
   get elapsedMs(): number {
     return this.accumulatedMs;

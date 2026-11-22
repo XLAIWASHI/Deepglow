@@ -1,8 +1,28 @@
-# Qoder 准备去做（计划记录 · v6.1）
+# Qoder 准备去做（计划记录 · v6.3）
 
 > 本文件是计划的唯一书面记录，放在 `docs/` 目录；**以后每次更新计划，都整体覆盖本文件**（用户 2026-11-20 指示，目录调整后改放 `docs/`）。根目录旧 `qoder准备去做.md` 不再写入。
 > 内部计划文件：`C:\Users\XLAIWASHI\.qoder-cn\plans\snowy-lagoon-owl.md`（只是执行摘要；**计划口径以本文件为准**，两者冲突时按本文件执行）。
 > 硬约束：不改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`../参考图/参考图规则.md`；所有偏差只写 `实现差异清单.md`。图片不是我的工作。`docs/物品清单.xlsx` 是唯一设计源；不生成/不重导出 `交互规则表.xlsx`。
+
+> **v6.3（2026-11-20）变更摘要**：
+> 1. step 6 主体已按用户验收通过；暂不提交、不开始 step 7，先补「手动替换快捷格 + D19 鼠标滚轮」两项。
+> 2. 手动替换：`assignItemToSlot()` 保持只填空槽；新增 `replaceItemInSlot(itemId, slotIndex)` 显式替换占用槽，返回被替换道具；旧道具仍拥有并回到列表。自动分配/拾取永不替换已有快捷格；同一道具只占一个槽。
+> 3. 滚轮（D19）：canvas 非被动监听 + `preventDefault`；`deltaMode` 归一后累积，阈值 80，单事件最多一步；背包关闭时循环快捷格并同步 HUD，打开时滚动列表；不改 1–6 / Q / Tab 键位。
+> 4. 测试：`tests/inventoryState.test.ts` 扩到 19 条；全量 **14 文件 / 194 条**。
+> 5. 验收：tsc / vitest / build / 三壳 build:subpath / `validate:data` / `validate:assets` / dev + `/demo/?debug=1` 全部通过；构建 `index-D9JG2_b_.js`、`/demo/assets/index-CRBzQoOA.js`。
+> 6. 本轮不做「清空快捷格」键；step 7 未开始。
+> 7. 交付门：完整 diff + 全量结果经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
+
+> **v6.2（2026-11-20）变更摘要**：
+> 1. step 5 已按 `feat: 八向移动、脚位相机与地形碰撞` 提交 `71b15d8`（14 文件，+534/−79）；提交后工作树干净。
+> 2. step 6 范围固定：六快捷格 + 简单列表背包 + 武器持有/切换；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效。
+> 3. 数据：`gameplay/player.json` 的 `slot_count=6`、`weapon_slot_count=2`；物品用 `items.json` 13 条，武器用 `weapons.json` 2 条。新增纯逻辑 `InventoryState`，放进唯一 `RunState`。
+> 4. 初始 loadout：`fire_bottle` + `bowling_ball`（设计已确认初始保留）；武器 `pistol` + `knife` 为本轮调试持有；快捷格初始为空，玩家手动装入。所有道具数量暂为 1；数量与武器归属挂 P02 / P08，登记 D17，不当作最终设计值。
+> 5. UI：`UIScene` 通过构造函数接收 `RunState`；HUD/背包全部用程序化 Graphics/Text，不建 `assets/ui.json`；图标用 `icon_asset_id` 的占位纹理。
+> 6. 交互：Tab 暂停并打开列表背包，Tab/Esc 关闭；打开时 GameScene 暂停（物理、输入与 `RunState` 时间都不推进），UIScene 保持活动；关闭后不补算时间。背包内 Up/Down 选择、1–6 分配到空槽、不自动替换、同一道具只占一个槽；关闭时 1–6 选择快捷格、Q 切换手枪/刀；左右键本轮不攻击、不使用道具。Tab 必须阻止浏览器默认焦点。
+> 7. 结构：`InventoryState`/默认 loadout 不依赖 Phaser，保持 Node 单测可跑；UI 只读状态、只发命令；不改移动/碰撞/相机逻辑，保持 step 5 行为。
+> 8. 交付：先更新本文件、`AGENTS.md`、`README.md`、`实现差异清单.md`，再写代码；完整 diff + tsc / vitest / build / build:subpath + 浏览器验收经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
+> 9. **实施结果（2026-11-20）**：step 6 主体已实现并通过 tsc / 189 条单测 / build / 三壳 build:subpath / dev + `/demo/?debug=1` / `/demo/?debug=0` 验收；暂停时额外清零 body 速度，避免恢复首帧残速。主体通过后按 v6.3 追加补充，**189 条为补充前基线**。
 
 > **v6.1（2026-11-20）变更摘要**：
 > 1. step 4 已按 `feat: 真实素材加载入口与换图验收` 提交 `3303f88`（13 文件，469 insertions / 68 deletions）；提交后工作树干净。
@@ -10,9 +30,9 @@
 > 3. step 5 采用 Arcade Physics（gravity 0）只做 XY 速度/碰撞，不重复积分；玩家 body 按 schema 公式计算，当前应为 `left=10 / top=20`（32×32、anchor 0.5/1、12×12、center_offset 0/-6）。
 > 4. 逻辑拆到 `src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`；`GameScene` 只接线、写 registry，不把移动逻辑塞进场景。
 > 5. 速度直接用 `gameplay/player.json` 的 120；移动播 `player_run:run_<dir>`，停止播 `player_idle:idle`；朝向取主方向，`|dx| == |dy|` 时优先横向。
-> 6. 切后台回来不得瞬移。先实测现有 `loop.sleep()/wake()` 下 Arcade 首帧 delta；若仍跳步，做最小 delta/step 守卫并登记差异清单（新增偏差从 D15 起），不静默拍板。
+> 6. 切后台回来不得瞬移。先实测现有 `loop.sleep()/wake()` 下 Arcade 首帧 delta；若仍跳步，做最小 delta/step 守卫并登记差异清单（新增偏差从 D17 起），不静默拍板。
 > 7. step 5 完成前不提交；交付门为完整 diff + tsc / vitest / build / build:subpath + 浏览器验收，用户确认后再做唯一一次 `feat: 八向移动、脚位相机与地形碰撞`。
-> 8. **实施结果（2026-11-20）**：step 5 已实现并全量实测通过（tsc 零错误、13 文件 / 175 条单测、`build` 与 `build:subpath` 成功、dev 与 `/demo/?debug=1` 浏览器验收通过），当前**未提交**，等用户确认后执行唯一一次提交。
+> 8. **实施结果（2026-11-20）**：step 5 已实现并全量实测通过，后续已提交 `71b15d8`；详见 v6.2。
 
 > **v6.0（2026-11-20）变更摘要**：
 > 1. step 3 已按 `docs: 补齐协作文档与子路径验收记录` 提交 `fa5d9a2`（4 文件）；工作树干净。
@@ -53,22 +73,25 @@
 - 占位素材管线：`e1af951`（100 张内存占位纹理、12 条动画、TerrainGrid、SpriteFactory、Day-1 静态场景；15 文件）。
 - 文档与子路径验收：`fa5d9a2`（README、AGENTS、三壳回归与 `validate:assets` 记录；4 文件）。
 - 真实素材加载入口：`3303f88`（manifest、assetUrl、真实加载/占位回退、换图验收；13 文件）。
+- 八向移动与地形碰撞：`71b15d8`（WASD 八向、斜向不加速、Arcade 墙体碰撞/滑动、脚位相机、idle/run；14 文件，+534/−79）。
 - 基线初始化：`0ee6a7f`。
 
-**step 5 已实现并实测（未提交）**
+**step 6 主体与补充均已实现（待用户确认提交）**
 
-- 目标：WASD 八向移动、脚点位置、相机跟随、墙体碰撞、idle/run 动画。
-- 不做：攻击、道具、交互、敌人、UI、真实地图、音效。
-- 逻辑落点：`src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`；`GameScene` 只接线。
-- 实测：tsc 零错误；13 文件 / **175 条单测全绿**；`build` 成功（`index-BfhJ5ztg.js`）；`build:subpath` 三壳成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0。
-- 浏览器（dev 与 `/demo/?debug=1`）：八向速度 120、斜向分量 ±84.8528；撞墙停住并可沿墙滑动；相机 bounds `1024×576`、`followIsPlayer=true`；后台恢复无瞬移；无 404、无运行时错误；`?debug=0` 不暴露钩子。
-- 已登记 D15（恢复前 `loop.resetDelta()`）与 D16（深水 `collides=false` 与 `!isWalkable` 碰撞口径冲突，待水系步骤确认）。
-- 当前未提交；完整 diff 与全量结果已交用户，等确认后做唯一一次 `feat: 八向移动、脚位相机与地形碰撞`。
+- 目标：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效。
+- 状态：`InventoryState` 纯逻辑放入唯一 `RunState`；初始 `fire_bottle` + `bowling_ball` 各 1；`pistol` + `knife` 调试持有；快捷格初始为空；统一数量 1 与武器归属挂 P02 / P08（D17）。
+- 命令：`assignItemToSlot()` 只填空槽；`replaceItemInSlot()` 显式替换占用槽并返回旧道具；`cycleSlot()` 循环快捷格；自动分配永不替换已有快捷格；同一道具只占一个槽。
+- UI：`UIScene` 程序化 HUD 与列表背包，面板不遮挡底部 HUD；Tab 暂停/恢复 GameScene；Tab/Esc 关闭；Up/Down 选择；1–6 放入/替换/选择；Q 切换；滚轮关闭时循环快捷格、打开时滚动列表；Tab 捕获默认焦点。
+- 暂停：GameScene 在 `PAUSE` 事件清零玩家 body 速度并切回 idle，避免恢复首帧残速；暂停期间物理、输入与 `RunState` 时间不推进。
+- 验证：`npx tsc --noEmit` 零错误；14 文件 / **194 条**单测全绿；`build` 与三壳 `build:subpath` 成功；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0；dev 与生产子路径均通过，`?debug=0` 不暴露钩子。
+- 交付门：完整 diff + 全量结果经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
 
 **未开始（后续步骤）**
 
 - 真实 `cave`/`ocean` 布局、objects 完整路径表仍等用户/策划提供。
 - audio/fonts 真实加载在对应素材交付后补。
+- 攻击、道具使用、敌人、生命/伤害/死亡、真实地图、音效。
+- 本轮不做「清空快捷格」键；如后续需要清空，再单独登记。
 
 ---
 
@@ -147,7 +170,7 @@
   - 构建/预览：`npm run build` 成功（`index-BJhqg3J9.js`）；`npm run build:subpath` 成功（`/demo/assets/index-p4Mb9JzW.js`，sha256 `b91964c3…c409f`）；`/demo/` 页面 200、JS 200（1,255,171 bytes）；`/demo/?debug=1` 计数 100/0/100/0、缩放、右键、后台 delta、零 404/运行时错误均通过；`?debug=0` 不暴露钩子（canvas 仍 1024×576）。
   - `index.html` 增加内联 data-URI SVG favicon，避免浏览器默认 `/favicon.ico` 404；不新增 PNG。
 
-**5. 八向移动、脚位相机与地形碰撞（已实现并实测，待确认提交）**
+**5. 八向移动、脚位相机与地形碰撞（已完成并提交 `71b15d8`）**
 
 - **目标**：WASD 八向移动、脚点位置、相机跟随、墙体碰撞、idle/run 动画。
 - **不做**：攻击、道具、交互、敌人、UI、真实地图、音效；不改 `src/data/**`、不加 PNG、不动受保护设计文档。
@@ -192,7 +215,45 @@
   - 后台隐藏 1.3s 位移 0、RunState 累计 0；恢复 250ms 位移 32px；生产 `/demo/?debug=1` 同样通过；无素材请求、无 4xx/404、无运行时错误。
   - `validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0；`build` 成功（`index-BfhJ5ztg.js`）；三壳 `build:subpath` 成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）。
   - D16：本步按指令为所有 `!grid.isWalkable` 地形生成静态 body；`deep_water` 当前「不可走但 `collides=false`」，若后续地图使用深水会被当成墙体，待水系交互步骤确认是否改用 `collides`。
-- 交付门：完整 diff（含未跟踪）+ 全量结果已交用户；**未提交**，等用户确认后再做唯一一次提交 `feat: 八向移动、脚位相机与地形碰撞`。
+- 提交：`71b15d8 feat: 八向移动、脚位相机与地形碰撞`，14 文件，+534/−79；提交后工作树干净。
+
+**6. 六快捷格、列表背包与武器切换（本轮，主体与补充均已实现，待确认提交）**
+
+- **目标**：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效；不做「清空快捷格」键。
+- **数据来源**：
+  - `gameplay/player.json`：`inventory.slot_count = 6`、`weapon_slot_count = 2`。
+  - `gameplay/items.json` 13 条；`gameplay/weapons.json` 2 条。
+  - 不改 `src/data/**`；不新增 `assets/ui.json`；不新增 PNG。
+- **状态层**：
+  - 新增纯逻辑 `InventoryState`（计划路径 `src/game/inventory/InventoryState.ts`）：已拥有道具与数量、六快捷格、当前选中格、当前武器、已拥有武器。
+  - 命令：`assignItemToSlot()` 只填空槽；`replaceItemInSlot()` 显式放入/替换占用槽并返回旧道具；`cycleSlot(direction)` 循环快捷格；`selectSlot()`、武器切换。所有失败（槽已占用、道具已在其它槽、槽号非法、未拥有）返回明确结果且不改状态。
+  - 同一道具只能占一个快捷格；自动分配/拾取永不替换已有快捷格；快捷格初始为空；当前格初始为 1 号。
+  - 默认 loadout 由 `gameplay/player.json`、`items.json`、`weapons.json` 构造：`fire_bottle` + `bowling_ball` 各 1；`pistol` + `knife` 调试持有，当前 `pistol`。数量 1 与武器归属挂 P02 / P08（D17）。
+  - `RunState` 增加唯一的 `inventory` 实例；现有 `new RunState()` 行为保持可用。
+- **UI/交互**：
+  - `UIScene` 构造函数接收 `RunState`；`main.ts` 改成 `new UIScene(runState)`。
+  - HUD 用 Graphics/Text 程序化绘制：底部居中六格，显示槽号、`icon_asset_id` 图标、数量、当前槽高亮；独立武器指示 + Q 键提示。
+  - Tab 打开列表背包：`this.scene.pause(GAME_SCENE_KEY)`，UIScene 保持活动；Tab/Esc 关闭并 `resume`；关闭不补算时间。
+  - 列表显示所有已拥有道具与数量；Up/Down 选择；1–6 放入空槽，占用槽显式替换并提示“已替换快捷格 N”；旧道具仍保留在列表；同一道具只占一个槽。
+  - 滚轮（D19）：背包关闭时循环切换快捷格并同步 HUD；打开时滚动列表选择；不切换快捷格、不使用道具；阻止页面滚动，阈值累积避免一格跳多格。
+  - 关闭状态 1–6 选择快捷格，Q 切换手枪/刀；左右键不攻击、不使用道具。
+  - `addCapture` 阻止 Tab 浏览器默认焦点；背包打开时 WASD 不移动；关闭后恢复。
+  - UI 只读 `RunState.inventory` 并调用命令，不直接改内部数组；UI 不参与移动/碰撞/相机逻辑。
+- **测试与验收**：
+  - `tests/inventoryState.test.ts`：槽位数、默认 loadout、空槽分配、自动分配拒绝占用槽、手动替换占用槽、同道具唯一、未拥有/非法槽拒绝、选槽、`cycleSlot` 正反向、切换武器、数量。
+  - tsc / vitest / build / build:subpath 全绿；`validate:data` 0 error / 100 warning；`validate:assets` 无 PNG exit 0。
+  - dev 与 `/demo/?debug=1`：Tab 暂停、WASD 不动、Up/Down 列表、1–6 放入/替换、滚轮选格/滚列表且页面不滚动、HUD 更新、Q 切换、Tab/Esc 关闭后移动恢复；无 404、无运行时错误；`?debug=0` 不暴露钩子。
+  - 不改受保护设计文档；不带 `temp/`、`dist/`；不新增 PNG。
+- **实施结果（2026-11-20）**：
+  - 新增 `src/game/inventory/InventoryState.ts`（纯逻辑）与 `src/game/inventory/defaultInventory.ts`（从 `gameplay/player.json`、`items.json`、`weapons.json` 构造默认 loadout），`RunState.inventory` 为唯一实例；`src/data/**` 未改。
+  - `UIScene` 已改为构造函数注入 `RunState`；HUD 六格、独立武器指示、列表背包与状态提示全部程序化绘制；背包面板上移，打开时 HUD 仍可见。
+  - `GameScene` 注册 `PAUSE` 事件并调用 `PlayerController.halt()` 清零 body 速度、切回 idle；暂停期间实测 RunState 时间与脚点均不推进，恢复后移动正常。
+  - 手动替换：`assignItemToSlot()` 保持空槽专用；新增 `replaceItemInSlot()`，UI 在目标槽已占用时调用；替换后旧道具仍拥有、列表显示“未装入”，状态提示“已替换快捷格 1”。自动分配路径仍拒绝占用槽。
+  - 滚轮：`UIScene` 在 canvas 上注册 `wheel` 非被动监听并在 SHUTDOWN 移除；`preventDefault` 阻止页面滚动；`deltaMode` 换算、阈值 80、单事件最多一步、反向清零；关闭背包调用 `cycleSlot`，打开调用列表选择，打开/关闭时清零累积。
+  - 单测：`tests/inventoryState.test.ts` 19 条，含手动替换与循环；全量 **14 文件 / 194 条**。
+  - `npx tsc --noEmit` 零错误；`npm run build` 成功（`index-D9JG2_b_.js`）；三壳 `npm run build:subpath` 均成功（`/demo/assets/index-CRBzQoOA.js`）；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0。
+  - dev 与 `/demo/?debug=1`：Tab 打开后 `gamePaused=true`、`uiActive=true`、RunState 时间增量 0、WASD 位移 0；1–6 放入空槽、同道具唯一、自动分配不替换、手动替换成功且旧道具仍在列表；滚轮关闭时 0→1→2→3→4→5→0、反向回 5，40+40 与单次 300 均只走一格，HUD 高亮同步；打开时列表 1→0→1、选中槽保持 4；`defaultPrevented=true`、`scrollY=0`；Q 切换、Tab/Esc 关闭与移动恢复均通过；Tab 默认焦点被阻止；`?debug=0` 无 `__GAME__/__RUN_STATE__`；无素材请求、无 4xx/404、无运行时错误。
+- **交付**：完整 diff + 全量结果经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
 
 ---
 
@@ -318,6 +379,21 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - **切后台**：沿用 `loop.sleep()/wake()` 与 `RunState.advance()` 的 100ms 上限；实测 Arcade 恢复首帧未跳步，仍以 `wake()` 前 `loop.resetDelta()` 作为工程保护并登记 D15。
 - **不做**：攻击、道具、交互、敌人、UI、真实地图、音效；不修改 `src/data/**`。
 
+### 4.16 六快捷格、列表背包与武器切换（step 6）
+- **唯一状态**：`RunState.inventory` 是唯一库存实例；`InventoryState` 不依赖 Phaser，UI 只读快照、只调用命令。
+- **槽位**：长度严格等于 `slot_count = 6`；快捷格初始全空；当前选中格初始为 1 号；`selectSlot` 只接受 0–5；`cycleSlot(direction)` 在 0–5 间环绕。
+- **自动分配**：`assignItemToSlot(itemId, slotIndex)` 只接受已拥有且未在快捷格中的道具，且目标槽必须为空；目标槽已占用时返回 `slot_occupied`，不替换；同一道具已在其它槽时返回失败；成功仅用于自动分配/空槽放入。
+- **手动替换**：`replaceItemInSlot(itemId, slotIndex)` 为显式手动命令，空槽或占用槽均可；占用槽返回 `{ ok:true, replacedItemId }`，旧道具只离开快捷格、仍保留在已拥有列表与数量表中；同一道具不能占第二个槽，未拥有/非法槽拒绝且不改状态。UI 只在背包内 1–6 命中占用槽时调用。
+- **不自动替换**：获得新道具或自动分配永远不会顶掉已有快捷格；替换只由背包内的 1–6 手动触发。
+- **数量**：本轮所有已拥有道具数量为 1 的工程占位；状态支持读取数量，后续拾取/使用再补增减命令。数量最终值挂 P02。
+- **武器**：`pistol` + `knife` 为本轮调试持有，当前武器为 `pistol`；Q 在已拥有武器间切换；武器不占道具格。武器归属与切换规则最终值挂 P08。
+- **初始 loadout**：设计已确认保留 `fire_bottle` + `bowling_ball`；初始快捷格为空，玩家在背包中手动装入。
+- **UI**：`UIScene` 用程序化 Graphics/Text，不建 `assets/ui.json`；HUD 底部六格显示图标、数量、槽号、当前槽高亮；独立武器指示 + Q 提示；列表背包显示已拥有道具与数量，1–6 空槽提示“已放入快捷格 N”、占用槽提示“已替换快捷格 N”。
+- **暂停**：Tab 打开时 `this.scene.pause(GAME_SCENE_KEY)`，GameScene 的物理、输入与 `RunState` 时间不推进，UIScene 保持活动；`PAUSE` 事件调用 `PlayerController.halt()` 清零 body 速度并切回 idle，避免恢复首帧残速；Tab/Esc 关闭时 `resume`，不补算暂停时间。Tab 用 `addCapture` 阻止浏览器默认焦点。
+- **按键**：背包打开时 Up/Down 选择列表项、1–6 放入/替换；关闭时 1–6 选择快捷格、Q 切换武器；左右键本轮无动作。
+- **鼠标滚轮（D19）**：canvas 非被动 `wheel` 监听 + `preventDefault`；`deltaMode` 行/页换算为像素，阈值 80，单次事件最多一步，反向滚动清零累积；背包关闭时 `cycleSlot(direction)` 循环快捷格并刷新 HUD；打开时滚动列表选择，不改快捷格；打开/关闭背包时清零累积；场景 SHUTDOWN 移除监听。不改 1–6 / Q / Tab 键位，不使用道具。
+- **不做**：攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效、清空快捷格键；不改移动/碰撞/相机逻辑。
+
 ---
 
 ## 五、白名单 47 条 provenance
@@ -396,10 +472,15 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - 修改：`src/assets/AssetLoader.ts`、`src/scenes/BootScene.ts`、`package.json`、`index.html`（内联 favicon，消除 404）、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
 - 不改：`src/data/**`、受保护设计文档。
 
-**step 5（已实现并实测，待确认提交）**：
+**step 5（已提交 `71b15d8`）**：
 - 新增：`src/systems/input/InputMap.ts`、`src/entities/player/PlayerController.ts`、`src/systems/physics/arcadeBody.ts`、`tests/inputMap.test.ts`、`tests/arcadeBody.test.ts`、`tests/playerController.test.ts`
 - 修改：`src/game/config.ts`、`src/main.ts`（`wake()` 前 `loop.resetDelta()`，D15）、`src/world/SpriteFactory.ts`、`src/scenes/GameScene.ts`、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
 - 不改：`src/data/**`、受保护设计文档；不新增 PNG。
+
+**step 6（本轮，主体与补充均已实现，待确认提交）**：
+- 新增：`src/game/inventory/InventoryState.ts`（纯逻辑）、`src/game/inventory/defaultInventory.ts`（从 gameplay JSON 构造默认 loadout 与 UI 目录）、`tests/inventoryState.test.ts`
+- 修改：`src/game/RunState.ts`（唯一 `inventory` 实例）、`src/scenes/UIScene.ts`（构造注入、HUD、列表背包、手动替换、D19 滚轮、按键与暂停）、`src/entities/player/PlayerController.ts`（`halt()` 清零速度并回 idle）、`src/scenes/GameScene.ts`（`PAUSE` 事件接线，不改移动/碰撞/相机）、`src/main.ts`（`new UIScene(runState)`）、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
+- 不改：`src/game/config.ts`、`src/data/**`、受保护设计文档；不新增 PNG、`assets/ui.json`。
 
 **不创建**：任何占位/伪造 PNG；`src/data/assets/ui.json`；`交互规则表.xlsx`。
 
@@ -417,7 +498,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - [x] `texturePlan`/`animations`/`TerrainGrid` 单测覆盖帧规格、单行切格、动画键、越界与调色板防御。
 - [x] dev + `/demo/?debug=1`：canvas 缓冲 `1024×576`、1×/2× 正确、无滚动条、右键菜单阻止、后台 delta 钳制、RunState 共享实例、无失败/4xx 响应、无运行时错误。
 - [x] `?debug=1` 精确匹配才暴露内部实例，`?debug=0` 不暴露；钩子只读、无修改接口。
-- [x] `UIScene` 仍为桩；状态文字在右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压玩家。
+- [x] `UIScene` 在 step 5 及以前仍为桩；状态文字在右上角（`LOGICAL_WIDTH - 8`、`origin(1,0)`），不再压玩家。
 - [x] `README.md`、`AGENTS.md` 已创建并提交；命令表、当前进度、协作约束与提交纪律齐全。
 - [x] `npm run validate:assets`（无 PNG）exit 0：100 条目、0 交付、100 项缺失按预期。
 - [x] `npm run build:subpath` + preview `/demo/`：三壳 exit 0、产物哈希一致（step 3 记录 `index-Dq-aV02j.js`）；`/demo/` 页面与 JS 均 200。
@@ -427,23 +508,26 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - [x] step 4 失败回退 `failed=1`，Boot 不崩；`index.html` 内联 favicon，无 `/favicon.ico` 404。
 - [x] step 4 全量：`npx tsc --noEmit` 零错误、164 条单测全绿、`npm run build` / `npm run build:subpath` 成功。
 - [x] step 4 提交 `3303f88`；提交后工作树干净。
+- [x] step 5 全部功能与浏览器验收通过；提交 `71b15d8`，提交后工作树干净。
 
-**step 5 已通过（未提交，待用户确认）**
+**step 6 验收（主体与补充均已实现，待用户确认提交）**
 
-- [x] `src/game/config.ts` 启用 Arcade Physics，gravity 0；全程只用 Arcade 做 XY 速度/碰撞，不重复积分。
-- [x] `normalizeMoveVector` 纯函数：四向、斜向单位化、反向抵消、无输入归零。
-- [x] 玩家 body 由 schema 公式计算：left=10 / top=20；GameScene 无手写魔数。
-- [x] `createTerrainLayer` 返回 `{ count, blockers }`；所有 `!isWalkable` tile 有静态 body（196 个）；玩家与 blockers 有 collider。
-- [x] `createPlayer` 为 Arcade Physics Sprite；速度取 `gameplay/player.json` 的 120。
-- [x] WASD 八向移动；斜向分量 `±84.8528`、模长仍为 120，不变快。
-- [x] 撞墙停住（左墙脚点 `x=22`、右下 `(1002,560)`）、沿墙滑动，不穿透；world/camera bounds 为 1024×576，camera 已 `startFollow(player, true, 1, 1)`。
-- [x] 移动播 `player_run:run_<dir>`，停止播 `player_idle:idle`；朝向相等时优先横向。
-- [x] registry 每帧更新 `scene.playerFoot`、`scene.playerVelocity`、`scene.playerAnimation`（另有 `playerTile`、`playerOrigin`、`playerBody`）。
-- [x] 切后台恢复不瞬移（隐藏 1.3s 位移 0，恢复 250ms 位移 32px）；`wake()` 前 `loop.resetDelta()` 已登记 D15。
-- [x] `npx tsc --noEmit` 零错误；13 文件 / **175 条单测全绿**；`npm run build` 成功（`index-BfhJ5ztg.js`）；三壳 `npm run build:subpath` 成功（`/demo/assets/index-CmK60GO6.js`，sha256 `b3e5107f…39e9ab93`）。
-- [x] `validate:data` 0 error / 100 warning；`validate:assets`（无 PNG）100 条目 / 0 存在 / 100 问题 / exit 0。
-- [x] dev 与 `/demo/?debug=1` 浏览器：八向、斜向、撞墙/滑动、相机、后台恢复、无 404、无运行时错误；`?debug=0` 不暴露钩子。
-- [ ] 提交门：完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 八向移动、脚位相机与地形碰撞`；提交前 `git status` 排除 `temp/`、`dist/`、PNG。
+- [x] `InventoryState` 为纯逻辑，Node 单测可跑；`RunState.inventory` 为唯一实例。
+- [x] 六快捷格长度严格为 6；快捷格初始为空；当前格初始为 1 号。
+- [x] 初始持有 `fire_bottle` + `bowling_ball` 各 1；`pistol` + `knife` 调试持有；数量与归属登记 D17（P02/P08）。
+- [x] 自动分配只进空槽；同一道具只占一个槽；不自动替换；非法/未拥有/占用均拒绝且不改状态。
+- [x] 手动替换：占用槽可显式换入，旧道具仍拥有并回到列表；空槽手动放入返回 `replacedItemId:null`；同道具唯一、未拥有/非法槽拒绝。
+- [x] `cycleSlot` 正反向环绕 0–5；关闭背包时 1–6 选择快捷格、Q 切换武器；左右键无动作。
+- [x] Tab 打开背包时 GameScene 暂停，WASD 不移动，RunState 时间不推进；UIScene 保持活动；`PAUSE` 时清零 body 速度。
+- [x] Tab/Esc 关闭后 GameScene 恢复、移动恢复；不补算暂停时间；Tab 阻止浏览器默认焦点。
+- [x] HUD 六格显示槽号、图标、数量、当前槽高亮；独立武器指示 + Q 提示；背包打开时 HUD 仍可见。
+- [x] 列表背包显示所有已拥有道具与数量；Up/Down 选择；1–6 放入/替换；状态提示“已放入快捷格 N”/“已替换快捷格 N”；HUD 同步更新。
+- [x] 滚轮关闭时循环快捷格并同步高亮；打开时滚动列表且选中槽不变；页面不滚动；阈值 80、单事件最多一步；不改 1–6 / Q / Tab。
+- [x] UI 全部程序化，无 `assets/ui.json`、无新增 PNG、无素材请求；图标取 `icon_asset_id` 占位纹理。
+- [x] `npx tsc --noEmit` 零错误；库存单测 19 条，覆盖默认 loadout、空槽分配、自动分配拒绝占用、手动替换、同道具唯一、未拥有/非法槽、选槽、循环、切换武器、数量；全量 vitest **14 文件 / 194 条**全绿。
+- [x] `npm run build` 与三壳 `npm run build:subpath` 成功（`index-D9JG2_b_.js`、`/demo/assets/index-CRBzQoOA.js`）；`validate:data` 0 error / 100 warning；`validate:assets` 无 PNG exit 0。
+- [x] dev 与 `/demo/?debug=1` 浏览器验收通过：Tab 暂停、WASD 不动、列表、1–6 放入/替换、旧道具保留、滚轮选格/滚列表且页面不滚动、HUD、Q、关闭恢复、无 404、无运行时错误；`?debug=0` 不暴露钩子。
+- [ ] 完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 六快捷格、列表背包与武器切换`；提交前 `git status` 排除 `temp/`、`dist/`、PNG。
 
 **待后续步骤**
 
@@ -464,6 +548,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 7. 真实 `cave`/`ocean` 布局 rows：仍由用户/策划提供，或另开「关卡布局」步骤。
 8. ~~D13~~ **已接受（2026-11-20）**：占位 spritesheet 按 `frame_count` 单行排布；真实 `player_run` 为 6×4，单行帧号仍 0–23，换真图不影响动画。D14 已按评审收紧为 `?debug=1` 精确匹配的只读钩子；真实素材加载入口已在 step 4 以 manifest 实现并实测。
 9. **step 5 无新增设计待定项**：速度 120、碰撞体 12×12、center_offset (0,-6) 均取自已入库数据/只读 schema。工程差异已登记 D15（`wake()` 前 `loop.resetDelta()`，防止 Arcade 积分离开期间的大 delta）与 D16（`deep_water` 的 `collides=false` 与 `!isWalkable` 碰撞口径冲突，待水系交互步骤确认）；不改设计值。
+10. **step 6 无新增设计定案**：初始保留 `fire_bottle` + `bowling_ball` 是设计已确认项；所有道具数量暂为 1、`pistol` + `knife` 调试持有、快捷格初始为空均为工程占位，登记 D17，最终数量/初始库存待 P02、武器归属/切换规则待 P08。UI 程序化、Tab 暂停行为与暂停清零 body 速度登记 D18；鼠标滚轮 D19 为技术输入（设计操作表未列），阈值 80 可试玩调整。手动替换已按设计“暂停时手动换入”修正；本轮不做清空快捷格键。不静默拍板设计待定项。
 
 ---
 

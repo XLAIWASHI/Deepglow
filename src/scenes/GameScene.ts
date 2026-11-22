@@ -70,6 +70,7 @@ export class GameScene extends Phaser.Scene {
 
     this.playerController = new PlayerController(playerSprite, new InputMap(this), player);
     this.physics.add.collider(playerSprite, blockers);
+    this.events.on(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
 
     const bounds = cameraBoundsFor(grid.widthTiles, grid.heightTiles);
     this.physics.world.setBounds(0, 0, bounds.width, bounds.height);
@@ -88,6 +89,14 @@ export class GameScene extends Phaser.Scene {
     });
     this.registry.set('scene.playerBody', bodyGeometry);
     this.registry.set('scene.playerAnimation', animationKeyFor(player.asset_id, 'idle'));
+  }
+
+  private handleScenePause(): void {
+    const controller = this.playerController;
+    if (!controller) return;
+    const snapshot = controller.halt();
+    this.registry.set('scene.playerVelocity', snapshot.velocity);
+    this.registry.set('scene.playerAnimation', snapshot.animation);
   }
 
   override update(_time: number, delta: number): void {
