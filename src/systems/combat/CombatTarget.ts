@@ -33,7 +33,7 @@ export interface CombatTargetSnapshot {
 const DEFAULT_FLASH_MS = 80;
 const LABEL_DEPTH_OFFSET = 5;
 
-/** 训练靶/调试敌人的通用受伤、死亡、显隐与可选复活组件。 */
+/** 训练靶/敌人的通用受伤、死亡、显隐与可选复活组件。 */
 export class CombatTarget {
   readonly id: string;
   readonly assetId: string;
