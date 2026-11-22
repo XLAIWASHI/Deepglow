@@ -212,7 +212,7 @@ export class UIScene extends Phaser.Scene {
       })
       .setDepth(32);
     this.add
-      .text(16, LOGICAL_HEIGHT - 18, 'Tab 背包  Q 切换武器  1-6/滚轮 选择快捷格', {
+      .text(16, LOGICAL_HEIGHT - 18, 'Tab 背包  Q 切换武器  1-6/滚轮 选格  左键攻击', {
         fontFamily: 'monospace',
         fontSize: '11px',
         color: '#6f8093',

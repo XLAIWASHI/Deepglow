@@ -1,8 +1,18 @@
-# Qoder 准备去做（计划记录 · v6.3）
+# Qoder 准备去做（计划记录 · v6.4）
 
 > 本文件是计划的唯一书面记录，放在 `docs/` 目录；**以后每次更新计划，都整体覆盖本文件**（用户 2026-11-20 指示，目录调整后改放 `docs/`）。根目录旧 `qoder准备去做.md` 不再写入。
 > 内部计划文件：`C:\Users\XLAIWASHI\.qoder-cn\plans\snowy-lagoon-owl.md`（只是执行摘要；**计划口径以本文件为准**，两者冲突时按本文件执行）。
 > 硬约束：不改 `docs/设计大纲.md`、`docs/交互系统设计.md`、`docs/ASSET_CONFIG_SCHEMA.md`、`docs/ASSET_GUIDELINES.md`、`docs/物品列表.md`、`docs/文档修订记录.md`、`docs/实施计划审查意见.md`、`docs/素材清单详细描述.md`、`docs/物品清单.xlsx`、`../参考图/参考图规则.md`；所有偏差只写 `实现差异清单.md`。图片不是我的工作。`docs/物品清单.xlsx` 是唯一设计源；不生成/不重导出 `交互规则表.xlsx`。
+
+> **v6.4（2026-11-22）变更摘要**：
+> 1. step 6 已按 `feat: 六快捷格、列表背包与武器切换` 提交 `0601a6e`（12 文件，+1232/−69）；提交后工作树干净。
+> 2. step 7 范围固定：手枪/刀基础攻击 + 一个静止训练靶；不做生命/受击/死亡、敌人 AI、正式遭遇、道具使用、弹药/换弹、真实地图、音效。
+> 3. 攻击数值只读 `gameplay/weapons.json`：pistol 8 伤害 / 30 冲量 / 400ms / 240px / 480 弹速；knife 10 伤害 / 60 冲量 / 350ms / 24px。鼠标左键攻击，瞄准用 `pointer.worldX/worldY`；右键不做任何事；冷却按 `interval_ms`，背包打开或 GameScene 暂停时不攻击。
+> 4. 手枪生成占位投射物 `effect_projectile_bullet`，从脚点向鼠标方向发射；撞墙/超过射程销毁；命中训练靶只结算一次。刀不生成投射物，在 24px 内做距离 + 瞄准夹角判定，同一目标每次挥刀只结算一次。
+> 5. 训练靶（D20）：只在 `cave_test` 场景内硬编码，不写入 `src/data/levels/cave.json`；使用 `enemy_green_slime` 占位纹理，固定位置 `(6,3)` 格脚点 `(104,56)`，HP 20 为工程占位，受击闪白并显示剩余 HP，击破后短暂消失 2000ms 再重置。近战半角 60°、靶 HP、位置、复活时间均为工程占位，挂 P12/D20，不是正式敌人数值。
+> 6. 单测新增 `tests/combat.test.ts` 11 条：瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中、训练靶 HP；全量 **15 文件 / 205 条**已跑绿。浏览器验收覆盖手枪扣血/撞墙/单次命中、刀近远、冷却连点、背包暂停不攻击、无 404/运行时错误。
+> 7. 弹药/换弹仍挂 P08，本轮不实现；生命/受击/死亡重开、正式 3 个敌人与敌人 AI 留到 step 8。
+> 8. 交付门：完整 diff + 全量结果经用户确认后，只做一次 `feat: 手枪/刀基础攻击与训练靶`。
 
 > **v6.3（2026-11-20）变更摘要**：
 > 1. step 6 主体已按用户验收通过；暂不提交、不开始 step 7，先补「手动替换快捷格 + D19 鼠标滚轮」两项。
@@ -74,9 +84,10 @@
 - 文档与子路径验收：`fa5d9a2`（README、AGENTS、三壳回归与 `validate:assets` 记录；4 文件）。
 - 真实素材加载入口：`3303f88`（manifest、assetUrl、真实加载/占位回退、换图验收；13 文件）。
 - 八向移动与地形碰撞：`71b15d8`（WASD 八向、斜向不加速、Arcade 墙体碰撞/滑动、脚位相机、idle/run；14 文件，+534/−79）。
+- 六快捷格、列表背包与武器切换：`0601a6e`（手动替换、D19 滚轮、程序化 UI、暂停；12 文件，+1232/−69）。
 - 基线初始化：`0ee6a7f`。
 
-**step 6 主体与补充均已实现（待用户确认提交）**
+**step 6 已提交 `0601a6e`**
 
 - 目标：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效。
 - 状态：`InventoryState` 纯逻辑放入唯一 `RunState`；初始 `fire_bottle` + `bowling_ball` 各 1；`pistol` + `knife` 调试持有；快捷格初始为空；统一数量 1 与武器归属挂 P02 / P08（D17）。
@@ -84,13 +95,28 @@
 - UI：`UIScene` 程序化 HUD 与列表背包，面板不遮挡底部 HUD；Tab 暂停/恢复 GameScene；Tab/Esc 关闭；Up/Down 选择；1–6 放入/替换/选择；Q 切换；滚轮关闭时循环快捷格、打开时滚动列表；Tab 捕获默认焦点。
 - 暂停：GameScene 在 `PAUSE` 事件清零玩家 body 速度并切回 idle，避免恢复首帧残速；暂停期间物理、输入与 `RunState` 时间不推进。
 - 验证：`npx tsc --noEmit` 零错误；14 文件 / **194 条**单测全绿；`build` 与三壳 `build:subpath` 成功；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0；dev 与生产子路径均通过，`?debug=0` 不暴露钩子。
-- 交付门：完整 diff + 全量结果经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
+- 提交：`0601a6e feat: 六快捷格、列表背包与武器切换`，12 文件，+1232/−69；提交后工作树干净。
+
+**step 7 已实现并验收（2026-11-22，待确认提交）**
+
+- 目标：手枪/刀基础攻击 + 一个静止训练靶；不做生命/受击/死亡重开、敌人 AI、正式遭遇、道具使用、弹药/换弹、真实地图、音效。
+- 数据：攻击数值只读 `gameplay/weapons.json`；`pistol` 8 伤害 / 30 冲量 / 400ms / 240px / 480 弹速；`knife` 10 伤害 / 60 冲量 / 350ms / 24px。当前武器读 `RunState.inventory.currentWeapon`；弹药/换弹仍挂 P08。
+- 输入：鼠标左键攻击，瞄准用 `pointer.worldX/worldY`，禁止拿屏幕坐标直接当世界坐标；右键不做任何事；按 `interval_ms` 冷却，冷却中点击不产生攻击；背包打开或 GameScene 暂停时不攻击。
+- 手枪：生成占位投射物 `effect_projectile_bullet`，从玩家脚点向鼠标方向发射，速度 480；超过 240px 销毁；撞墙销毁；命中训练靶造成一次伤害并销毁，不重复结算；枪口可用 `effect_muzzle_flash`。
+- 刀：不做投射物；在 24px 内按瞄准方向做距离 + 夹角判定；同一目标每次挥刀只结算一次；可用 `effect_slash_arc`。夹角为工程占位。
+- 训练靶（D20）：只在 `cave_test` 场景内硬编码，不写入正式 `levels/cave.json`，不实现移动、反击或 AI；使用 `enemy_green_slime` 占位纹理，固定位置 `(6,3)` 格脚点 `(104,56)`；HP 20、近战半角 60°、击破后 2000ms 重置均为工程占位，挂 P12/D20；受击闪白并显示剩余 HP，击破后短暂消失，不做正式掉落。
+- 测试：单测覆盖瞄准向量归一化、冷却门控、近战距离/夹角、投射物射程/单次命中、训练靶 HP；浏览器 dev 与 `/demo/?debug=1` 覆盖手枪命中扣 HP、子弹撞墙消失、刀近/远、冷却连点不额外伤害、背包打开点击不攻击且关闭恢复、无 404/运行时错误。
+- 实现结果：新增纯逻辑 `src/systems/combat/attack.ts` 与 `tests/combat.test.ts`；GameScene 接入左键攻击、投射物/墙体碰撞、训练靶 overlap、受击/击破/重置与 registry 快照；UIScene HUD 提示补「左键攻击」。Phaser group-vs-sprite 的 overlap 回调以目标在前，已按实际参数顺序接线，避免把训练靶当成投射物。
+- 验证结果：`npx tsc --noEmit` 零错误；**15 文件 / 205 条**单测全绿；`npm run build` 成功（`index-CZpd4h23.js`）；三壳 `npm run build:subpath` 成功（`/demo/assets/index-CRtYOStU.js`）；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / exit 0。
+- 浏览器结果：dev 与 `/demo/?debug=1` 共 26 项检查全部通过；手枪 HP 20→12→4→0、击破隐藏 2000ms 后重置 20；撞墙/超射程投射物销毁且不扣血；刀远距 `hit=false`、近距 22px 命中 20→10→0；冷却连点不额外伤害；背包打开点击不攻击、关闭后恢复；右键无动作；无素材请求、无 404/失败请求、无运行时错误；生产 `?debug=0` 不暴露 `__GAME__/__RUN_STATE__`。
+- 交付：待完整 diff（含未跟踪）+ 全量结果发给用户；确认后只做一次 `feat: 手枪/刀基础攻击与训练靶`，提交前不开始 step 8。
 
 **未开始（后续步骤）**
 
+- 生命/受击/死亡重开、正式 3 个敌人与敌人 AI（step 8）。
+- 弹药/换弹（P08）。
 - 真实 `cave`/`ocean` 布局、objects 完整路径表仍等用户/策划提供。
 - audio/fonts 真实加载在对应素材交付后补。
-- 攻击、道具使用、敌人、生命/伤害/死亡、真实地图、音效。
 - 本轮不做「清空快捷格」键；如后续需要清空，再单独登记。
 
 ---
@@ -217,7 +243,7 @@
   - D16：本步按指令为所有 `!grid.isWalkable` 地形生成静态 body；`deep_water` 当前「不可走但 `collides=false`」，若后续地图使用深水会被当成墙体，待水系交互步骤确认是否改用 `collides`。
 - 提交：`71b15d8 feat: 八向移动、脚位相机与地形碰撞`，14 文件，+534/−79；提交后工作树干净。
 
-**6. 六快捷格、列表背包与武器切换（本轮，主体与补充均已实现，待确认提交）**
+**6. 六快捷格、列表背包与武器切换（已完成并提交 `0601a6e`）**
 
 - **目标**：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效；不做「清空快捷格」键。
 - **数据来源**：
@@ -253,7 +279,22 @@
   - 单测：`tests/inventoryState.test.ts` 19 条，含手动替换与循环；全量 **14 文件 / 194 条**。
   - `npx tsc --noEmit` 零错误；`npm run build` 成功（`index-D9JG2_b_.js`）；三壳 `npm run build:subpath` 均成功（`/demo/assets/index-CRBzQoOA.js`）；`validate:data` 0 error / 100 warning；`validate:assets` 100 条目 / 0 存在 / 100 问题 / exit 0。
   - dev 与 `/demo/?debug=1`：Tab 打开后 `gamePaused=true`、`uiActive=true`、RunState 时间增量 0、WASD 位移 0；1–6 放入空槽、同道具唯一、自动分配不替换、手动替换成功且旧道具仍在列表；滚轮关闭时 0→1→2→3→4→5→0、反向回 5，40+40 与单次 300 均只走一格，HUD 高亮同步；打开时列表 1→0→1、选中槽保持 4；`defaultPrevented=true`、`scrollY=0`；Q 切换、Tab/Esc 关闭与移动恢复均通过；Tab 默认焦点被阻止；`?debug=0` 无 `__GAME__/__RUN_STATE__`；无素材请求、无 4xx/404、无运行时错误。
-- **交付**：完整 diff + 全量结果经用户确认后，只做一次 `feat: 六快捷格、列表背包与武器切换`。
+- **交付**：已按 `feat: 六快捷格、列表背包与武器切换` 提交 `0601a6e`，12 文件，+1232/−69；提交后工作树干净。
+
+**7. 手枪/刀基础攻击与训练靶（step 7，已实现并验收，待确认提交）**
+
+- **目标**：手枪/刀基础攻击 + 一个静止训练靶；不做生命/受击/死亡重开、敌人 AI、正式遭遇、道具使用、弹药/换弹、真实地图、音效。
+- **数据来源**：`gameplay/weapons.json` 的 `attack.*`；当前武器 `RunState.inventory.currentWeapon`；不新增/不改 `src/data/**`；弹药策略仍为 `tbd` + P08。
+- **攻击入口**：GameScene 监听鼠标左键 `pointerdown`；`pointer.worldX/worldY` 与玩家脚点求瞄准向量并归一化；`pointer.button !== 0` 不做任何事；背包打开（registry `ui.inventoryOpen`）或 GameScene 暂停时直接返回。
+- **冷却**：按武器的 `interval_ms` 分别计时；冷却中点击不生成投射物、不挥刀、不结算伤害。
+- **手枪**：`effect_projectile_bullet` 占位投射物从脚点沿瞄准方向以 480 发射；射程 240px；撞墙销毁；与训练靶 overlap 时只结算一次后销毁；可选 `effect_muzzle_flash`。
+- **刀**：不生成投射物；目标脚点距离 ≤ 24px 且瞄准向量与目标方向夹角 ≤ 60°（工程占位）时命中；每次挥刀只结算一次；可选 `effect_slash_arc`。
+- **训练靶（D20）**：`cave_test` 内硬编码一个静止靶，使用 `enemy_green_slime` 占位纹理，位置 `(6,3)` 格脚点 `(104,56)`；HP 20；受击闪白、显示剩余 HP；击破后隐藏 2000ms 再重置；不移动、不反击、无 AI、无正式掉落、不写入 `levels/cave.json`。
+- **纯逻辑**：新增不依赖 Phaser 的攻击数学/冷却/单次命中/靶 HP 模块，保证 Node 单测可跑；Phaser 只在 GameScene 接线。
+- **测试与验收**：单测覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中、靶 HP；tsc / vitest / build / 三壳 build:subpath / `validate:data` 0/100 / `validate:assets` exit 0；dev 与 `/demo/?debug=1` 验证手枪命中扣血、撞墙消失、刀近/远、冷却连点、背包暂停不攻击、无 404/运行时错误。
+- **已实现**：`AttackCooldown`、`HitOnce`、`TrainingTargetState` 与瞄准/射程/近战夹角函数均为纯逻辑；GameScene 负责投射物组、墙体 collider、训练靶 overlap、闪烁/隐藏/重置、registry 快照；训练靶仍在 `cave_test` 内硬编码，`src/data/**` 未改。
+- **验收结果**：**15 文件 / 205 条**单测全绿；`npm run build`（`index-CZpd4h23.js`）与三壳 `build:subpath`（`/demo/assets/index-CRtYOStU.js`）成功；`validate:data` 0/100；`validate:assets` exit 0；dev 与生产子路径的 26 项浏览器检查全部通过，`?debug=0` 无验收钩子，零素材请求、无 404/运行时错误。
+- **交付**：待完整 diff（含未跟踪）+ 全量结果经用户确认后，只做一次 `feat: 手枪/刀基础攻击与训练靶`。
 
 ---
 
@@ -394,6 +435,16 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - **鼠标滚轮（D19）**：canvas 非被动 `wheel` 监听 + `preventDefault`；`deltaMode` 行/页换算为像素，阈值 80，单次事件最多一步，反向滚动清零累积；背包关闭时 `cycleSlot(direction)` 循环快捷格并刷新 HUD；打开时滚动列表选择，不改快捷格；打开/关闭背包时清零累积；场景 SHUTDOWN 移除监听。不改 1–6 / Q / Tab 键位，不使用道具。
 - **不做**：攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效、清空快捷格键；不改移动/碰撞/相机逻辑。
 
+### 4.17 手枪/刀基础攻击与训练靶（step 7）
+- **当前武器**：每次左键攻击时从 `RunState.inventory.currentWeapon` 读取；Q 切换沿用 step 6 逻辑，不新增武器槽/弹药状态。
+- **瞄准**：`pointer.worldX/worldY` 是唯一世界坐标来源；玩家脚点到指针的向量归一化后作为攻击方向；零向量不攻击、不进入冷却。
+- **冷却**：以武器 ID 为键分别记录最后攻击时间，间隔取该武器 `attack.interval_ms`；冷却中的左键不产生任何攻击；暂停/背包打开时也不攻击。
+- **手枪**：投射物纹理 `effect_projectile_bullet`（8×8，anchor 0.5/0.5），生成于玩家脚点；速度 `attack.projectile_speed = 480`；射程 `attack.range_px = 240`；每帧按生成点距离 > 240 销毁；与 blockers 碰撞即销毁；与训练靶 overlap 只结算一次伤害并销毁。枪口 `effect_muzzle_flash` 仅视觉、80ms 淡出。
+- **刀**：不生成投射物；目标脚点到玩家脚点距离 ≤ `attack.range_px = 24`，且瞄准单位向量与目标方向单位向量点积 ≥ `cos(60°)`（半角 60° 为工程占位）时命中；每次挥刀最多结算一次；`effect_slash_arc` 仅视觉。
+- **命中反馈**：训练靶受击 `setTintFill(0xffffff)` 80ms 后清除，世界文本显示 `HP 当前/20`；不新增 UI 素材。
+- **训练靶（D20）**：只在 GameScene 内创建，不写入 `levels/cave.json`、不进入 `object_placements`；固定脚点 `(104,56)`（格 `(6,3)`）；HP 20 为工程占位（P12/D20）；不移动、不反击、无 AI；击破后隐藏、禁用 body，2000ms 后重置 HP 并恢复显示；不做掉落。
+- **不做**：玩家生命/受击/死亡重开、正式敌人与敌人 AI、弹药/换弹、道具使用、真实地图、音效；不改 `src/data/**`、不新增 PNG。
+
 ---
 
 ## 五、白名单 47 条 provenance
@@ -477,10 +528,15 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - 修改：`src/game/config.ts`、`src/main.ts`（`wake()` 前 `loop.resetDelta()`，D15）、`src/world/SpriteFactory.ts`、`src/scenes/GameScene.ts`、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
 - 不改：`src/data/**`、受保护设计文档；不新增 PNG。
 
-**step 6（本轮，主体与补充均已实现，待确认提交）**：
+**step 6（已提交 `0601a6e`）**：
 - 新增：`src/game/inventory/InventoryState.ts`（纯逻辑）、`src/game/inventory/defaultInventory.ts`（从 gameplay JSON 构造默认 loadout 与 UI 目录）、`tests/inventoryState.test.ts`
 - 修改：`src/game/RunState.ts`（唯一 `inventory` 实例）、`src/scenes/UIScene.ts`（构造注入、HUD、列表背包、手动替换、D19 滚轮、按键与暂停）、`src/entities/player/PlayerController.ts`（`halt()` 清零速度并回 idle）、`src/scenes/GameScene.ts`（`PAUSE` 事件接线，不改移动/碰撞/相机）、`src/main.ts`（`new UIScene(runState)`）、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
 - 不改：`src/game/config.ts`、`src/data/**`、受保护设计文档；不新增 PNG、`assets/ui.json`。
+
+**step 7（已实现并验收，待确认提交）**：
+- 新增：`src/systems/combat/attack.ts`（瞄准数学、冷却、单次命中、训练靶 HP 纯逻辑）、`tests/combat.test.ts`
+- 修改：`src/scenes/GameScene.ts`（左键攻击、手枪投射物、刀近战、训练靶、命中反馈、registry、overlap 参数顺序）、`src/scenes/UIScene.ts`（HUD 提示补左键攻击）、`README.md`、`AGENTS.md`、`docs/qoder准备去做.md`、`实现差异清单.md`
+- 不改：`src/data/**`（含 `levels/cave.json`）、受保护设计文档；不新增 PNG、`assets/ui.json`。
 
 **不创建**：任何占位/伪造 PNG；`src/data/assets/ui.json`；`交互规则表.xlsx`。
 
@@ -510,7 +566,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - [x] step 4 提交 `3303f88`；提交后工作树干净。
 - [x] step 5 全部功能与浏览器验收通过；提交 `71b15d8`，提交后工作树干净。
 
-**step 6 验收（主体与补充均已实现，待用户确认提交）**
+**step 6 验收（已通过并提交 `0601a6e`）**
 
 - [x] `InventoryState` 为纯逻辑，Node 单测可跑；`RunState.inventory` 为唯一实例。
 - [x] 六快捷格长度严格为 6；快捷格初始为空；当前格初始为 1 号。
@@ -527,7 +583,20 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 - [x] `npx tsc --noEmit` 零错误；库存单测 19 条，覆盖默认 loadout、空槽分配、自动分配拒绝占用、手动替换、同道具唯一、未拥有/非法槽、选槽、循环、切换武器、数量；全量 vitest **14 文件 / 194 条**全绿。
 - [x] `npm run build` 与三壳 `npm run build:subpath` 成功（`index-D9JG2_b_.js`、`/demo/assets/index-CRBzQoOA.js`）；`validate:data` 0 error / 100 warning；`validate:assets` 无 PNG exit 0。
 - [x] dev 与 `/demo/?debug=1` 浏览器验收通过：Tab 暂停、WASD 不动、列表、1–6 放入/替换、旧道具保留、滚轮选格/滚列表且页面不滚动、HUD、Q、关闭恢复、无 404、无运行时错误；`?debug=0` 不暴露钩子。
-- [ ] 完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 六快捷格、列表背包与武器切换`；提交前 `git status` 排除 `temp/`、`dist/`、PNG。
+- [x] 完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 六快捷格、列表背包与武器切换`（`0601a6e`，12 文件）；提交后工作树干净。
+
+**step 7 验收（已通过，待确认提交）**
+
+- [x] 左键攻击；右键无动作；瞄准使用 `pointer.worldX/worldY`，不从屏幕坐标直接取世界坐标。
+- [x] 当前武器读 `RunState.inventory.currentWeapon`；数值来自 `weapons.json`；弹药/换弹未实现且仍挂 P08。
+- [x] 手枪投射物从脚点发射，速度 480、射程 240、撞墙销毁、命中靶只结算一次；冷却 400ms。
+- [x] 刀无投射物，24px 距离 + 半角 60° 工程夹角判定，同次挥刀只结算一次；冷却 350ms。
+- [x] 训练靶仅在 `cave_test` 场景内，固定 `(6,3)`，HP 20；受击闪白/显示剩余 HP；击破隐藏 2000ms 后重置；不写入 `levels/cave.json`、无 AI/移动/反击/掉落（D20）。
+- [x] 背包打开或 GameScene 暂停时点击不攻击；关闭/恢复后可按冷却继续攻击。
+- [x] 单测覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中、靶 HP；全量 **15 文件 / 205 条**全绿。
+- [x] tsc / build / 三壳 build:subpath / `validate:data` 0/100 / `validate:assets` exit 0。
+- [x] dev 与 `/demo/?debug=1` 浏览器验收 26 项全部通过：手枪扣血/撞墙/单次命中、刀近/远、冷却连点、背包暂停不攻击、无 404/运行时错误；`?debug=0` 不暴露钩子。
+- [ ] 完整 diff（含未跟踪）+ 全量结果经用户确认后，单次提交 `feat: 手枪/刀基础攻击与训练靶`。
 
 **待后续步骤**
 
@@ -549,6 +618,7 @@ xlsx `交互规则` 有 9 列、30 行 = 表头 + R01–R29。逐列契约：
 8. ~~D13~~ **已接受（2026-11-20）**：占位 spritesheet 按 `frame_count` 单行排布；真实 `player_run` 为 6×4，单行帧号仍 0–23，换真图不影响动画。D14 已按评审收紧为 `?debug=1` 精确匹配的只读钩子；真实素材加载入口已在 step 4 以 manifest 实现并实测。
 9. **step 5 无新增设计待定项**：速度 120、碰撞体 12×12、center_offset (0,-6) 均取自已入库数据/只读 schema。工程差异已登记 D15（`wake()` 前 `loop.resetDelta()`，防止 Arcade 积分离开期间的大 delta）与 D16（`deep_water` 的 `collides=false` 与 `!isWalkable` 碰撞口径冲突，待水系交互步骤确认）；不改设计值。
 10. **step 6 无新增设计定案**：初始保留 `fire_bottle` + `bowling_ball` 是设计已确认项；所有道具数量暂为 1、`pistol` + `knife` 调试持有、快捷格初始为空均为工程占位，登记 D17，最终数量/初始库存待 P02、武器归属/切换规则待 P08。UI 程序化、Tab 暂停行为与暂停清零 body 速度登记 D18；鼠标滚轮 D19 为技术输入（设计操作表未列），阈值 80 可试玩调整。手动替换已按设计“暂停时手动换入”修正；本轮不做清空快捷格键。不静默拍板设计待定项。
+11. **step 7 无新增设计定案**：武器伤害/射程/弹速取自已入库 `weapons.json`；射速 400/350 仍按 v6.3 的 P08 工程占位。训练靶 HP 20、位置 `(6,3)`、近战半角 60°、击破后 2000ms 重置、攻击冷却按武器分别计时均为工程占位/实现选择，登记 D20；不当作正式敌人或设计数值，不写入 `levels/cave.json`。弹药/换弹仍挂 P08。
 
 ---
 

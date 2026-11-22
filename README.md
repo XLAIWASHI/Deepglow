@@ -3,15 +3,15 @@
 Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
 逻辑分辨率固定 `1024×576`，16px 网格；`Scale.NONE + setZoom` 做整数/分数缩放。
 
-## 当前进度（2026-11-20）
+## 当前进度（2026-11-22）
 
-- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机均已提交。
-- step 6 主体与补充均已实现并通过全量验收，待用户确认提交：六快捷格 + 简单列表背包 + 手动替换 + 武器持有/切换 + 滚轮选格/滚列表；不做攻击、道具使用、敌人、生命/伤害/死亡、真实地图、UI 素材文件、音效。单测 194 条（14 文件），build 与三壳 build:subpath 成功。
-- 初始持有 `fire_bottle` + `bowling_ball`，`pistol` + `knife` 为调试持有；快捷格初始为空，玩家在背包中手动放入或替换；数量 1 与武器归属为 P02/P08 工程占位（D17）。
-- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动 + 程序化 HUD/背包；无战斗/道具使用/敌人/音效。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机、六快捷格/列表背包/武器切换均已提交。
+- step 7 已实现并通过全量验收，待用户确认提交：手枪/刀基础攻击 + 一个静止训练靶；左键攻击、`pointer.worldX/worldY` 瞄准、手枪投射物与刀近战、冷却与训练靶反馈；不做玩家生命/受击/死亡、正式敌人/AI、道具使用、弹药/换弹、真实地图、音效。15 文件 / 205 条单测、build / 三壳 build:subpath / 数据与素材校验 / dev 与生产子路径浏览器验收均通过。
+- 初始持有 `fire_bottle` + `bowling_ball`，`pistol` + `knife` 为调试持有；快捷格初始为空，玩家在背包中手动放入或替换；数量 1 与武器归属为 P02/P08 工程占位（D17）；训练靶 HP/位置/近战角度/复活为 P12/D20 工程占位。
+- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动 + 程序化 HUD/背包 + 基础攻击/训练靶；无正式敌人/音效。
 - 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
 - 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
-- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation`，均每帧刷新覆盖；库存状态经 `__RUN_STATE__.inventory` 只读检查。
+- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation` / `scene.trainingTarget` / `scene.lastAttack` / `scene.projectiles`；库存状态经 `__RUN_STATE__.inventory` 只读检查。
 - UI 全部程序化绘制，不建 `assets/ui.json`；Tab 暂停并打开列表背包，Tab/Esc 关闭，Q 切换武器；滚轮关闭时循环快捷格，打开时滚动列表。
 
 ## 环境要求
@@ -76,7 +76,8 @@ src/config       xlsx 映射、数据校验、设计数据生成
 src/data         25 个生成 JSON
 src/entities     PlayerController（速度、朝向、idle/run 动画）
 src/game          缩放、RunState、全局配置；inventory/ 库存纯逻辑与默认 loadout
-src/scenes       BootScene / GameScene（移动与碰撞接线）/ UIScene（程序化 HUD 与背包）
+src/scenes       BootScene / GameScene（移动、碰撞、攻击与训练靶接线）/ UIScene（程序化 HUD 与背包）
+src/systems/combat attack（瞄准数学、冷却、单次命中、训练靶 HP）
 src/systems/input   InputMap（WASD + 归一化移动向量）
 src/systems/map     TerrainGrid
 src/systems/physics arcadeBody（schema body 偏移）
@@ -107,11 +108,13 @@ tests            Vitest 单测与生成快照
 - `Tab`：暂停并打开列表背包；`Tab` / `Esc` 关闭并恢复。
 - `↑` / `↓`：背包列表选择。
 - `鼠标滚轮`：关闭背包时循环切换快捷格（1→6→1）；打开背包时滚动列表选择；不切换快捷格，也不使用道具。滚轮事件会阻止页面滚动，阈值累积避免一格跳多格（D19）。
-- 左右键本轮不攻击、不使用道具。
+- `鼠标左键`：使用当前武器攻击；手枪向鼠标方向发射投射物，刀做近距离判定；冷却期间点击无效；背包打开或游戏暂停时不攻击。
+- `鼠标右键`：本轮无动作。
 - 自动拾取不会顶掉已有快捷格；替换只由背包内的 1–6 手动触发。
 
 ## 下一步
 
-1. step 6 全量验收已通过，待用户确认后做唯一提交：`feat: 六快捷格、列表背包与武器切换`。
-2. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
-3. audio/fonts 真实加载在对应素材交付后补。
+1. step 7 已全量验收，先发完整 diff（含未跟踪）+ 结果，确认后做唯一提交：`feat: 手枪/刀基础攻击与训练靶`。
+2. 生命/受击/死亡重开、正式 3 个敌人与敌人 AI（step 8）；弹药/换弹仍挂 P08。
+3. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
+4. audio/fonts 真实加载在对应素材交付后补。
