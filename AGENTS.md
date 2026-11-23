@@ -7,7 +7,7 @@
 - Phaser 3.90.0 + TypeScript `~5.9.3`（strict）+ Vite 7 + Vitest 4；Node `>= 20.19`。
 - 逻辑分辨率 `1024×576`，`TILE_SIZE = 16`，`Scale.NONE + setZoom` 做整数/分数缩放；世界相机叠加 `WORLD_CAMERA_ZOOM = 2`，可见 32×18 格。
 - 入口 `src/main.ts`：先创建唯一 `RunState`，通过构造函数注入 `GameScene` 与 `UIScene`；可见性守卫与场景共用该实例。
-- 当前为 Day-1 移动、库存、基础攻击、生命与交互沙盒场景：64×36 占位洞穴（单层假 3D 墙：墙顶 + 朝南侧面 + 墙脚阴影，相机 2 倍）+ WASD 八向移动、Arcade 墙体碰撞、相机跟随、六快捷格 + 列表背包 + 手动替换 + 武器切换 + 滚轮选格/滚列表 + 手枪/刀基础攻击 + 一个静止训练靶 + 玩家 HP/受击/死亡重开 + 3 个调试点生成的正式敌人（基础索敌/追击/接触伤害）+ 右键五种使用模式（投掷/放置/吸引/抓钩/食用）+ `rules.json` 29 条规则中 28 条可执行（R25 延期）；无 Boss/正式敌人特技、道具拾取/回收、弹药/换弹。
+- 当前为 Day-1 移动、库存、基础攻击、生命与交互沙盒场景：64×36 占位洞穴（单层假 3D 墙：墙顶 + 朝南侧面 + 墙脚阴影，相机 2 倍）+ WASD 八向移动、Arcade 墙体碰撞、相机跟随、六快捷格 + 列表背包 + 手动替换 + 武器切换 + 滚轮选格/滚列表 + 手枪/刀基础攻击 + 一个静止训练靶 + 玩家 HP/受击/死亡重开 + 3 个调试点生成的正式敌人（基础索敌/追击/接触伤害）+ 右键五种使用模式（投掷/放置/吸引/抓钩/食用）+ `rules.json` 29 条规则中 28 条可执行（R25 延期）；另有**配置驱动的种子化正式第一层地图生成**（默认 160×90，固定补给区 + 3 探索区 + Boss 场 + 主路线，DEV/`?debug=1` 下 `?map=layer1` 选用，16 格分块裁剪）；无 Boss/正式敌人特技、道具拾取/回收、弹药/换弹，正式图敌人遭遇点尚未实例化。
 
 ## 硬约束
 
@@ -26,7 +26,7 @@
 2. 每个检查点**只做一个提交**；提交前给出完整 diff（含未跟踪）、类型检查、单测、构建与浏览器结果。
 3. 未获明确确认不得提交，也不得连续提交。
 4. 提交范围只含本步文件；排除 `temp/`、`dist/`、受保护设计文档、PNG、`交互规则表.xlsx`。
-5. 新增临时偏差项从 D28 起编号（D20 训练靶、D21 生命、D22 三敌人、D23 交互沙盒、D24 规则映射、D25 第 9 节交互占位、D26 球-球碰撞/磁铁首吸、D27 假 3D 墙/相机倍率已用）；先检查 `实现差异清单.md` 现有 D 表。
+5. 新增临时偏差项从 D29 起编号（D20 训练靶、D21 生命、D22 三敌人、D23 交互沙盒、D24 规则映射、D25 第 9 节交互占位、D26 球-球碰撞/磁铁首吸、D27 假 3D 墙/相机倍率、D28 第一层地图生成已用）；先检查 `实现差异清单.md` 现有 D 表。
 
 ## 常用校验
 
@@ -41,7 +41,7 @@ npm run validate:data:strict   # 100 error / exit 1（无 PNG，预期）
 npm run validate:assets        # 无 PNG 时如实报 0 项、exit 0
 ```
 
-- 单测当前 263 条（19 个文件）；step 6 覆盖 `InventoryState` 默认 loadout、空槽分配、显式手动替换、自动分配不替换、同道具唯一、滚轮选槽、选槽与武器切换；step 7 覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中；step 8 覆盖 `Damageable`/`PlayerHealth` 扣血、击杀、无敌帧边界、死亡后拒绝伤害、重置与重开后 HP/库存/时间复位；step 9 覆盖三敌配置唯一性、可受伤/死亡/重置、索敌范围与归一化追击、每敌接触门控、不同敌人连续接触仍受玩家无敌帧限制；step 10a 覆盖选择器、点燃/烧焦、冻结/融冰/到期/玩家格保护、弹簧参数与伪高度、滚动摩擦、库存消耗/发放/revision；step 10b 覆盖 `rules.json` 匹配（含 `not_states`）、4 条可执行规则与 25 条 tbd 骨架、R19 方向、R20 有符号冲量；第 9 节覆盖 28 条可执行规则、R25 延期、水火油风蒸汽/爆炸/磁铁/抓钩/黄桃/发射器、`throw` / `place` / `attract` / `tether` / `consume` 五种使用模式，以及球-球 R11 碰撞与磁铁首吸倍率；模块 1 覆盖 `planWallFaces` 的墙顶全集、仅南邻可走才出侧面、南邻墙/水不出、最底行无南邻、行主序稳定与空网格。
+- 单测当前 312 条（21 个文件）；step 6 覆盖 `InventoryState` 默认 loadout、空槽分配、显式手动替换、自动分配不替换、同道具唯一、滚轮选槽、选槽与武器切换；step 7 覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中；step 8 覆盖 `Damageable`/`PlayerHealth` 扣血、击杀、无敌帧边界、死亡后拒绝伤害、重置与重开后 HP/库存/时间复位；step 9 覆盖三敌配置唯一性、可受伤/死亡/重置、索敌范围与归一化追击、每敌接触门控、不同敌人连续接触仍受玩家无敌帧限制；step 10a 覆盖选择器、点燃/烧焦、冻结/融冰/到期/玩家格保护、弹簧参数与伪高度、滚动摩擦、库存消耗/发放/revision；step 10b 覆盖 `rules.json` 匹配（含 `not_states`）、4 条可执行规则与 25 条 tbd 骨架、R19 方向、R20 有符号冲量；第 9 节覆盖 28 条可执行规则、R25 延期、水火油风蒸汽/爆炸/磁铁/抓钩/黄桃/发射器、`throw` / `place` / `attract` / `tether` / `consume` 五种使用模式，以及球-球 R11 碰撞与磁铁首吸倍率；模块 1 覆盖 `planWallFaces` 的墙顶全集、仅南邻可走才出侧面、南邻墙/水不出、最底行无南邻、行主序稳定与空网格；模块 2 覆盖配置自校验与非法配置抛错、7 个种子的尺寸/区域/终端与全部关键点位可达（用运行期同一套 `TerrainGrid`）、同 seed 一致 / 不同 seed 有差异、`maxAttempts: 0` 回退且回退布局与种子无关并自身连通、湖不切断主路线、120×70 与 200×110 仅改配置即可生成、恢复默认仍 160×90、`cave_test` 不受正式配置影响，以及 `planTerrainChunks` / `chunkIndexOf` / `visibleChunkIndices` 的分块铺满、截断、越界与视口可见集。
 - `dev` / `build` / `build:subpath` 会自动重生成 manifest；`test` / `typecheck` 使用已提交版本。
 - 换图流程：放文件 → `npm run assets:manifest` → 重启 dev；删文件后再执行一次 manifest 复原。
 - 三壳构建（Git Bash / cmd / PowerShell）都应执行 `npm run build:subpath` 成功，且 `dist/index.html` 引用 `/demo/assets/...`。
@@ -72,7 +72,9 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - Tab 打开背包时只暂停 GameScene，UIScene 保持活动；关闭不补算暂停时间；GameScene 在 `PAUSE` 事件清零玩家 body 速度并切回 idle。
 - `TerrainGrid` 越界语义：`null`/`-1`、不可走、碰撞、摩擦 1。
 - 单层假 3D 墙（D27）：`planWallFaces()`（纯逻辑，不依赖 Phaser）从静态网格派生墙顶与「南邻可走才有」的朝南侧面；`SpriteFactory` 用同一 `terrain_cave_wall` 纹理 + tint 画顶面/侧面，墙脚阴影用程序化 Graphics。深度固定：地面 0 → 墙顶 1 → 阴影 2 → 墙面 4 → 敌人 9 → 玩家 10。墙格实心，玩家只可能站在墙南侧（永远在墙前），因此不做「墙升起遮挡玩家」的动态遮挡；只有将来加入高于 1 格的前景物体才按脚点 y 排序引入遮挡。
-- 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。
+- 正式第一层地图（D28）由 `src/systems/map/mapConfig.ts` 的 `FIRST_LAYER_MAP_CONFIG` 单一入口驱动：生成器、边界、区域、通路、连通性、内容分布、相机与世界像素一律读配置，**160×90 是配置值不是算法常量**；改宽高只改这份配置。纯逻辑链 `seededRandom → caveCarver → connectivity → layerOneGenerator` 不依赖 Phaser；区域模板用 0..1 归一化坐标；口径为「固定主路线 + 区域内随机挖空」，深水湖先于走廊开挖因此永不切断主路线；校验失败按 `maxAttempts` 重试，全部失败回退到与种子无关的固定布局。正式图**不写入 `src/data/**`**（那里只能由 xlsx 生成），由 `src/game/activeMap.ts` 的 `resolveActiveMap(runState)` 在运行期按本局种子生成；默认仍是 `cave_test`，只有 DEV/`?debug=1` 且 `?map=layer1` 才走正式图。`cave_test` 64×36 只作沙盒回归，训练靶/调试三敌人与沙盒物体都由 `sandboxMode` 门控。
+- 160×90 = 14400 格的渲染规模用 16 格分块裁剪解决：`terrainChunks.ts` 规划块与视口可见集，`SpriteFactory` 把每格对象归块，`GameScene` 每帧只让与视口（+256px 余量）相交的块可见；静态 body 只给「非行走且八邻域内有可行走格」的墙格。裁剪只影响渲染，Arcade body 与可见性无关，隐藏块不会让玩家穿墙。
+- 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。选图参数 `?map=layer1` 与 `?seed=` 同样只在 debug 下生效。
 - 攻击只读 `RunState.inventory.currentWeapon` 与 `weapons.json`；瞄准用 `pointer.worldX/worldY`；左键攻击；背包打开或 GameScene 暂停时不攻击。手枪投射物/刀近战的纯数学与冷却在 `src/systems/combat/attack.ts`，不依赖 Phaser。
 - 右键按当前快捷格道具的 `use.mode` 分派：`throw` 投掷、`place` 放置（炸弹自动 armed）、`attract` 放置磁铁（放置当帧强吸一次，之后每 500ms 吸附）、`tether` 抓钩、`consume` 食用；速度/射程读 `use.speed / use.range_px`，工程常量集中在 D23/D25/D26。左键攻击与右键使用互不替代；靠近已放置发射器时右键转向，`E` 装填当前快捷格的 `launchable` 道具后再右键发射（R23，D25 占位）。瓶子撞墙/进入深水/射程结束爆开，球撞墙或未冻结深水停住；投出/滚停的球可经 R11 互相撞动（D26）。
 - 训练靶（D20）只在 `cave_test` 场景内硬编码，不写入 `src/data/levels/cave.json`；HP/位置/近战半角/复活时间均为工程占位，不当作正式敌人数值。
@@ -89,15 +91,16 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 
 ## 当前状态（2026-11-23）
 
-- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`、真实素材加载 `3303f88`、八向移动/脚位相机/地形碰撞 `71b15d8`、六快捷格/列表背包/武器切换 `0601a6e`、手枪/刀基础攻击与训练靶 `d2aa3b4`、玩家生命/受击/死亡重开 `f507449`、第一层 3 个普通敌人与基础 AI `f822140`、属性交互沙盒三条链 `a8a44f1`、`rules.json` 运行时与第 9 节交互 `7867917`（`feature/Start` 基线）。
+- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`、真实素材加载 `3303f88`、八向移动/脚位相机/地形碰撞 `71b15d8`、六快捷格/列表背包/武器切换 `0601a6e`、手枪/刀基础攻击与训练靶 `d2aa3b4`、玩家生命/受击/死亡重开 `f507449`、第一层 3 个普通敌人与基础 AI `f822140`、属性交互沙盒三条链 `a8a44f1`、`rules.json` 运行时与第 9 节交互 `7867917`、模块 1 单层假 3D 墙与相机 2 倍 `d6fb80a`（`feature/Start`）。
 - step 9 已提交 `f822140`：`glow_beetle` / `green_slime` / `burrowing_worm` 从 `gameplay/enemies.json` 按 ID 生成，复用 `CombatTarget` / `Damageable` / `RunState.health`；D22 集中占位 HP 20/速度 40/接触伤害 10/索敌 240px/接触间隔 800ms，点位 `(12,6)` / `(10,12)` / `(5,10)`；只在 `cave_test` 生成，调试史莱姆已移除，训练靶保留；接触伤害先过每敌门控再过玩家无敌帧；registry 为 `scene.enemies`。
 - step 10a 已提交 `a8a44f1`：右键投掷火/冰瓶与球；可燃藤蔓点燃/4s 烧焦；沙盒深水池 `45..47 × 6..8` 冻结 9 格、可走上冰面、火瓶融冰恢复 blocker；球命中弹簧触发 R19（120/240/500）、伪高度约 30px 后落地。数据契约补可选 `payload` / `component_params`，D23 集中占位；调试补给只在 DEV/`?debug=1`。
 - step 10b + 第 9 节交互已提交 `7867917`（`feature/Start` 基线）：删除 `runtimeRecipes.ts`，R01/R02/R19/R20 改由 `rules.json` 驱动；第 9 节连续补齐 R03–R18、R21–R24、R26–R29，共 28 条可执行，R25 延期待做；新增 `release_payload` 效果与 `not_states` 选择器；右键五种使用模式、E 装填发射器、蒸汽/油面/爆炸/磁铁/抓钩/黄桃 transformed 全部接入。不声称“交互系统完全完成”。
 - 第 9 节浏览器验收（dev）：火瓶点燃藤蔓后水熄灭并生成蒸汽、玩家被蒸汽扣血且 scalded；冰冻结 9 格；油覆盖 13 格且降低摩擦；炸弹放置后被手枪击中爆炸 R16；磁铁 R17 吸引并 R18 锁定球；抓钩 R22 把玩家拉向锚点；E 装填炸弹后右键发射 R23；黄桃 R26 transformed 且攻击伤害不变；移动/攻击/死亡重开回归通过，重开后 HP/库存/时间/敌人/沙盒/冰/油/道具/transformed 全部复位，无运行时错误。
 - 第 9 节补充已提交 `7867917`：球-球碰撞走 R11，已滚停的保龄球可被第二颗球撞动，`scene.lastItemCollision` 记录冲量/伤害；磁铁放置当帧以 3x 首吸立即触发 R17，随后每 500ms 周期吸附；`attractForce` 不再重复除质量。斥力球保持原设计路径。
-- 模块 1 已实现并通过全量验收，待用户确认提交：新增纯逻辑 `planWallFaces()` + `src/game/depths.ts`，`SpriteFactory` 产出墙顶面/墙脚阴影/朝南侧面三层假 3D 墙；`WORLD_CAMERA_ZOOM = 2` 使逻辑视口内可见 32×18 格；玩家 depth 10 恒高于墙面 4，因此不做墙体动态遮挡（D27）。19 文件 / 263 条单测；浏览器实测 `camZoom=2`、朝南侧面 62 个、贴墙站立玩家完整可见、按住 S 脚点 22→106、零运行时错误。
+- 模块 1 已提交 `d6fb80a`：新增纯逻辑 `planWallFaces()` + `src/game/depths.ts`，`SpriteFactory` 产出墙顶面/墙脚阴影/朝南侧面三层假 3D 墙；`WORLD_CAMERA_ZOOM = 2` 使逻辑视口内可见 32×18 格；玩家 depth 10 恒高于墙面 4，因此不做墙体动态遮挡（D27）。
+- 模块 2 已实现并通过全量验收，待用户确认提交：配置驱动的正式第一层地图生成（`src/systems/map/{mapConfig,seededRandom,caveCarver,connectivity,layerOneGenerator,terrainChunks}.ts` + `src/game/activeMap.ts`），默认 160×90 但尺寸只作为配置值；固定主路线 + 区域内随机挖空 + 湖不堵路 + 失败回退固定布局；`?map=layer1`（DEV/`?debug=1`）选图，`?seed=` 指定种子；16 格分块裁剪 + 只给贴着可行走区域的墙格建 body；正式图不生成训练靶/调试三敌人与沙盒物体。21 文件 / 312 条单测；浏览器实测 14400 格 / 60 块 / 可见 20 块 / 917 blocker / fps 61，六个关键点位（补给点、治疗点、三终端、Boss 场入口）全部键盘走到，同 seed 一致、换 seed 不同，临时 120×70 验证后已恢复 160×90，`cave_test` 回归正常，零运行时错误（D28）。
 - 重开保持 UIScene 存活（stop + launch），HP/库存/时间/训练靶/3 个敌人/投射物/沙盒对象/冰/油/蒸汽/放置道具/transformed 全部复位；刷新不续玩。
-- 不做 R25（延期待做）、Boss、第一层闭环、正式敌人特技（俯冲/跳跃/钻地）、第二层、道具拾取/回收、弹药/换弹；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
+- 不做 R25（延期待做）、Boss、第一层闭环、正式敌人特技（俯冲/跳跃/钻地）、第二层、道具拾取/回收、弹药/换弹；正式第一层图的敌人遭遇点当前只生成配置与诊断快照，**尚未实例化为运行期敌人**（模块 4 范围）；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
 
 ## 关键文件
 
@@ -121,6 +124,10 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - 局内状态：`src/game/RunState.ts`（库存、生命、时间、重开）
 - 地形查询：`src/systems/map/TerrainGrid.ts`
 - 墙面派生（纯逻辑）：`src/systems/map/wallFaces.ts`
+- 第一层地图唯一配置：`src/systems/map/mapConfig.ts`（`FIRST_LAYER_MAP_CONFIG`，尺寸/区域/通路/湖泊/敌人/装饰/资源都在这里）
+- 地图生成纯逻辑：`src/systems/map/{seededRandom,caveCarver,connectivity,layerOneGenerator}.ts`
+- 分块裁剪规划（纯逻辑）：`src/systems/map/terrainChunks.ts`
+- 本局地图选择：`src/game/activeMap.ts`（`cave_test` 沙盒 / `layer_one` 正式图）
 - 渲染层次常量：`src/game/depths.ts`
 - 缩放/相机：`src/game/scaling.ts`（`TILE_SIZE`、`WORLD_CAMERA_ZOOM`、`cameraBoundsFor`）
 - 场景：`src/scenes/{BootScene,GameScene,UIScene}.ts`

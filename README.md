@@ -5,14 +5,15 @@ Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
 
 ## 当前进度（2026-11-23）
 
-- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机、六快捷格/列表背包/武器切换、手枪/刀基础攻击与训练靶、玩家生命/受击/死亡重开、3 个基础 AI 敌人、属性交互沙盒三条链、`rules.json` 运行时与第 9 节交互（`feature/Start` 基线 `7867917`）均已提交。
-- 模块 1「单层假 3D 墙 + 相机 2 倍」已实现并通过全量验收，待用户确认提交：`planWallFaces()` 派生墙顶与朝南侧面，`SpriteFactory` 画顶面/墙脚阴影/侧面三层，深度固定为地面 0 → 墙顶 1 → 阴影 2 → 墙面 4 → 敌人 9 → 玩家 10；19 文件 / 263 条单测。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机、六快捷格/列表背包/武器切换、手枪/刀基础攻击与训练靶、玩家生命/受击/死亡重开、3 个基础 AI 敌人、属性交互沙盒三条链、`rules.json` 运行时与第 9 节交互 `7867917`、模块 1「单层假 3D 墙 + 相机 2 倍」`d6fb80a` 均已提交（分支 `feature/Start`）。
+- 模块 1：`planWallFaces()` 派生墙顶与朝南侧面，`SpriteFactory` 画顶面/墙脚阴影/侧面三层，深度固定为地面 0 → 墙顶 1 → 阴影 2 → 墙面 4 → 地图标记 6 → 敌人 9 → 玩家 10。
+- 模块 2「配置驱动的正式第一层地图生成」已实现并通过全量验收，待用户确认提交：地图尺寸、区域、通路、连通性、内容分布、世界像素与相机范围全部读 `src/systems/map/mapConfig.ts`，**160×90 只是当前配置值**；结构为固定补给区 + 3 个探索区（各带终端）+ 1 个 Boss 场 + 固定主路线，探索区内部按本局种子随机挖空，探索区可出现小深水湖但永不切断主路线；校验失败重试、全部失败回退到验证过的固定布局；16 格分块裁剪支撑 14400 格（实测可见 20 块、917 个碰撞体、fps 61）。21 文件 / 312 条单测。
 - 重开：HP 回满、默认库存重建、时间清零、训练靶/3 个敌人/投射物/沙盒对象/冰/油/蒸汽/放置道具/transformed 重建；UIScene 保持存活；刷新不续玩。
 - 初始持有 `fire_bottle` + `bowling_ball`，`pistol` + `knife` 为调试持有；快捷格初始为空，玩家在背包中手动放入或替换；数量 1 与武器归属为 P02/P08 工程占位（D17）；训练靶为 P12/D20；三敌为 P12/P17/D22；交互沙盒与规则数值占位为 D23/D24/D25。
-- 当前场景：`cave_test` 64×36 占位洞穴（单层假 3D 墙：墙顶 + 朝南侧面 + 墙脚阴影，2 倍镜头）+ 玩家移动 + 程序化 HUD/背包 + 基础攻击/训练靶 + 玩家生命/死亡重开 + 3 个基础 AI 敌人 + 28 条 `rules.json` 交互规则（R25 延期待做）；无 Boss/正式敌人特技、道具拾取/回收、音效。
+- 当前场景：默认 `cave_test` 64×36 占位洞穴（单层假 3D 墙：墙顶 + 朝南侧面 + 墙脚阴影，2 倍镜头）+ 玩家移动 + 程序化 HUD/背包 + 基础攻击/训练靶 + 玩家生命/死亡重开 + 3 个基础 AI 敌人 + 28 条 `rules.json` 交互规则（R25 延期待做）；DEV 或 `?debug=1` 下加 `?map=layer1` 可切到**正式第一层 160×90 生成图**（可用 `?seed=` 指定种子），该图不生成训练靶、调试敌人与沙盒物体，只用程序化标记显示出生点/补给点/治疗点/终端/Boss 场入口；无 Boss/正式敌人特技、道具拾取/回收、音效，正式图的敌人遭遇点尚未实例化。
 - 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
 - 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
-- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation` / `scene.trainingTarget` / `scene.enemies` / `scene.playerHealth` / `scene.status` / `scene.lastAttack` / `scene.projectiles` / `scene.lastThrow` / `scene.lastPayload` / `scene.lastSpringLaunch` / `scene.springLaunches` / `scene.lastLanding` / `scene.lastBlast` / `scene.lastAttract` / `scene.lastTether` / `scene.lastLauncher` / `scene.lastItemCollision` / `scene.lastStatus` / `scene.lastContact` / `scene.lastSteam` / `scene.sandboxObjects` / `scene.surfaceIce` / `scene.surfaceOil` / `scene.waterBlockersDisabled` / `scene.steamClouds` / `scene.throwables` / `scene.items` / `scene.playerStatus` / `scene.transformed` / `scene.debugSupply`；库存与生命状态经 `__RUN_STATE__.inventory` / `__RUN_STATE__.health` 只读检查。
+- 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation` / `scene.trainingTarget` / `scene.enemies` / `scene.playerHealth` / `scene.status` / `scene.lastAttack` / `scene.projectiles` / `scene.lastThrow` / `scene.lastPayload` / `scene.lastSpringLaunch` / `scene.springLaunches` / `scene.lastLanding` / `scene.lastBlast` / `scene.lastAttract` / `scene.lastTether` / `scene.lastLauncher` / `scene.lastItemCollision` / `scene.lastStatus` / `scene.lastContact` / `scene.lastSteam` / `scene.sandboxObjects` / `scene.surfaceIce` / `scene.surfaceOil` / `scene.waterBlockersDisabled` / `scene.steamClouds` / `scene.throwables` / `scene.items` / `scene.playerStatus` / `scene.transformed` / `scene.debugSupply`；地图与生成结果可读 `scene.mapSource` / `scene.mapSeed` / `scene.mapSize` / `scene.terrainTiles` / `scene.terrainBlockers` / `scene.terrainChunks` / `scene.visibleChunks` / `scene.visibleTerrainSprites` / `scene.layerOne`（区域、终端、遭遇、资源、counts、failures）；库存与生命状态经 `__RUN_STATE__.inventory` / `__RUN_STATE__.health` 只读检查。
 - UI 全部程序化绘制，不建 `assets/ui.json`；右上角 HP 条、死亡失败遮罩；Tab 暂停并打开列表背包，Tab/Esc 关闭，Q 切换武器；滚轮关闭时循环快捷格，打开时滚动列表。
 
 ## 环境要求
@@ -81,7 +82,9 @@ src/scenes       BootScene / GameScene（移动、碰撞、攻击/目标/敌人/
 src/systems/combat attack（瞄准数学、冷却、单次命中）、health（伤害/玩家无敌帧）、CombatTarget（目标受伤/死亡/显隐）、enemyRoster（三敌占位配置/AI 纯逻辑）
 src/systems/interaction selector / calculators / height / surfaceGrid / ruleEngine / world（交互纯逻辑，不依赖 Phaser；运行时执行 rules.json 中 28 条已映射规则，R25 延期）
 src/systems/input   InputMap（WASD + 归一化移动向量）
-src/systems/map     TerrainGrid
+src/systems/map     TerrainGrid、wallFaces（假 3D 墙派生）、terrainChunks（分块裁剪）、
+                    mapConfig（第一层唯一地图配置）、seededRandom / caveCarver / connectivity /
+                    layerOneGenerator（种子化地图生成，均不依赖 Phaser）
 src/systems/physics arcadeBody（schema body 偏移）
 src/world        SpriteFactory
 scripts          数据管线、校验、子路径构建
@@ -118,9 +121,8 @@ tests            Vitest 单测与生成快照
 
 ## 下一步
 
-1. step 10b + 第 9 节交互系统已全量验收，先发完整 diff（含未跟踪）+ 结果，确认后做唯一提交：`feat: 交互系统接入 rules.json`。
-2. R25 延期待做，放到第一层正式内容步骤；不声称交互系统完全完成。
-3. Boss 与第一层闭环；正式敌人特技、掉落、寻路留待对应设计确认。
-4. 弹药/换弹仍挂 P08；道具拾取/回收、第二层留到后续步骤。
-5. 真实 `cave` / `ocean` 布局与 objects 完整路径表仍等用户/策划提供。
-6. audio/fonts 真实加载在对应素材交付后补。
+1. 模块 2（正式第一层地图生成）已全量验收，先发完整 diff（含未跟踪）+ 验收报告，确认后做唯一一次模块提交。
+2. 模块 3：标题菜单 → 可跳过教学试炼 → 正式第一层 → 进入 Boss 场即显示「第一层 Demo 完成」的流程串接。
+3. 模块 4：点数/制作/补给箱/治疗点，以及把正式图已有的 18 个敌人遭遇点实例化为运行期敌人（含正式行为）。
+4. 模块 5：两段式右键 + 35% 慢动作与真实阻碍指示线；模块 6：奇幻地底风 UI。
+5. R25 延期待做；Boss 本体 AI、第二/三层、道具拾取/回收、弹药/换弹、audio/fonts 与真实素材不在当前范围。

@@ -2,8 +2,10 @@ import Phaser from 'phaser';
 import { ASSET_FILES } from '../assets/AssetLoader';
 import { animationKeyFor } from '../assets/animations';
 import { PlayerController } from '../entities/player/PlayerController';
+import { resolveActiveMap, type ActiveMap } from '../game/activeMap';
 import { BACKGROUND_COLOR } from '../game/config';
 import { isDebugEnabled } from '../game/debug';
+import { MAP_MARKER_DEPTH } from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
 import { cameraBoundsFor, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
@@ -44,8 +46,8 @@ import {
   type ObjectPlacement,
 } from '../systems/interaction/world';
 import { TerrainGrid } from '../systems/map/TerrainGrid';
+import { visibleChunkIndices, visibleWorldRect, type ChunkRect } from '../systems/map/terrainChunks';
 import { arcadeBodyGeometry } from '../systems/physics/arcadeBody';
-import caveData from '../data/levels/cave.json';
 import playerData from '../data/gameplay/player.json';
 import enemiesData from '../data/gameplay/enemies.json';
 import objectsData from '../data/gameplay/objects.json';
@@ -61,12 +63,10 @@ import type {
   WeaponDefinition,
 } from '../types/gameplay';
 import type { RuleEvent } from '../types/interaction';
-import type { LevelDefinition, LevelFile } from '../types/level';
 import { SpriteFactory, type TerrainLayer } from '../world/SpriteFactory';
 
 export const GAME_SCENE_KEY = 'GameScene';
 
-const CAVE_FILE = caveData as unknown as LevelFile;
 const PLAYER_FILE = playerData as unknown as PlayerFile;
 const ENEMY_FILE = enemiesData as unknown as EnemyFile;
 const OBJECT_FILE = objectsData as unknown as ObjectFile;
@@ -86,6 +86,9 @@ const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 const ENEMY_DEPTH = 9;
+
+/** 墙侧面与阴影要越过分块边界显示，因此视口向四周多留一段余量再判定可见块。 */
+const TERRAIN_CULL_MARGIN_PX = 256;
 
 /** D23/D25 沙盒对象只在 cave_test 内放置，不写入 levels/cave.json。 */
 const SANDBOX_OBJECT_PLACEMENTS: readonly ObjectPlacement[] = [
@@ -166,12 +169,6 @@ interface EnemyStatusRuntime {
   knockbackY: number;
 }
 
-function requireCaveTest(): LevelDefinition {
-  const level = CAVE_FILE.entries.find((entry) => entry.id === 'cave_test');
-  if (!level) throw new Error('levels/cave.json 缺少 cave_test');
-  return level;
-}
-
 function requirePlayer(): PlayerDefinition {
   const player = PLAYER_FILE.entries.find((entry) => entry.id === 'player');
   if (!player) throw new Error('gameplay/player.json 缺少 player');
@@ -237,6 +234,12 @@ export class GameScene extends Phaser.Scene {
 
   private grid?: TerrainGrid;
   private terrainLayer?: TerrainLayer;
+  /** cave_test 沙盒专属内容（训练靶、调试敌人、固定沙盒物体）不进正式第一层。 */
+  private sandboxMode = true;
+  private chunkRects: readonly ChunkRect[] = [];
+  private chunkObjects: readonly (readonly Phaser.GameObjects.GameObject[])[] = [];
+  private chunkVisible: boolean[] = [];
+  private mapMarkerTexts: Phaser.GameObjects.Text[] = [];
   private surfaceGrid?: SurfaceGrid;
   private interactionWorld?: InteractionWorld;
   private sandboxSprites = new Map<string, Phaser.GameObjects.Image>();
@@ -273,7 +276,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
-    const level = requireCaveTest();
+    const activeMap = resolveActiveMap(this.runState);
+    this.sandboxMode = activeMap.source === 'cave_test';
+    const level = activeMap.level;
     const player = requirePlayer();
     const grid = new TerrainGrid(level, TERRAIN_FILE.entries);
     const factory = new SpriteFactory(this, ASSET_FILES);
@@ -343,9 +348,20 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(playerSprite, true, 1, 1);
     this.cameras.main.setZoom(WORLD_CAMERA_ZOOM);
     this.cameras.main.setBackgroundColor(BACKGROUND_COLOR);
+    this.initTerrainCulling(terrainLayer);
 
     this.registry.set('scene.terrainTiles', terrainTiles);
     this.registry.set('scene.terrainBlockers', blockers.getLength());
+    this.registry.set('scene.mapSource', activeMap.source);
+    this.registry.set('scene.mapSeed', activeMap.seed);
+    this.registry.set('scene.mapSize', {
+      widthTiles: grid.widthTiles,
+      heightTiles: grid.heightTiles,
+      widthPx: bounds.width,
+      heightPx: bounds.height,
+    });
+    this.registerLayerOneDiagnostics(activeMap.layerOne);
+    this.drawLayerOneMarkers(activeMap.layerOne);
     this.registry.set('scene.playerTile', { x: level.spawn.x_tiles, y: level.spawn.y_tiles });
     this.registry.set('scene.playerFoot', { x: spawnX, y: spawnY });
     this.registry.set('scene.playerVelocity', { x: 0, y: 0 });
@@ -375,13 +391,44 @@ export class GameScene extends Phaser.Scene {
     this.contactGate.reset();
     this.attackSequence = 0;
 
+    const onChange = () => this.syncCombatState();
+    if (this.sandboxMode) {
+      this.createSandboxActors(blockers, player, factory, onChange);
+    } else {
+      // 正式第一层的敌人由生成的遭遇点驱动，属于后续模块；这里不放 cave_test 的调试单位。
+      this.trainingTarget = undefined;
+      this.enemies = [];
+    }
+
+    this.targets = [this.trainingTarget, ...this.enemies.map((enemy) => enemy.target)].filter(
+      (target): target is CombatTarget => target !== undefined && target !== null,
+    );
+
+    for (const target of this.targets) {
+      this.physics.add.overlap(target.sprite, projectiles, (_target, projectile) => {
+        this.handleProjectileTarget(projectile as Phaser.Physics.Arcade.Image, target);
+      });
+    }
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
+
+    this.registry.set('scene.lastAttack', null);
+    this.registry.set('scene.projectiles', 0);
+    this.syncCombatState();
+  }
+
+  /** D20 训练靶 + D22 三个调试敌人：点位与数值都是 cave_test 专用占位。 */
+  private createSandboxActors(
+    blockers: Phaser.Physics.Arcade.StaticGroup,
+    player: Phaser.Physics.Arcade.Sprite,
+    factory: SpriteFactory,
+    onChange: () => void,
+  ): void {
     const trainingDefinition = requireEnemy('green_slime');
     const trainingBody = arcadeBodyGeometry(
       factory.anchorOf(trainingDefinition.asset_id),
       factory.frameSizeOf(trainingDefinition.asset_id),
       trainingDefinition.collision,
     );
-    const onChange = () => this.syncCombatState();
 
     this.trainingTarget = new CombatTarget(this, {
       id: 'training_target_1',
@@ -428,27 +475,17 @@ export class GameScene extends Phaser.Scene {
       );
       return runtime;
     });
-
-    this.targets = [this.trainingTarget, ...this.enemies.map((enemy) => enemy.target)];
-
-    for (const target of this.targets) {
-      this.physics.add.overlap(target.sprite, projectiles, (_target, projectile) => {
-        this.handleProjectileTarget(projectile as Phaser.Physics.Arcade.Image, target);
-      });
-    }
-    this.input.on(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
-
-    this.registry.set('scene.lastAttack', null);
-    this.registry.set('scene.projectiles', 0);
-    this.syncCombatState();
   }
 
   private createInteractions(grid: TerrainGrid, factory: SpriteFactory): void {
     const surface = new SurfaceGrid(grid);
     this.surfaceGrid = surface;
+    // 沙盒物体（藤蔓/弹簧/水池/发射器）属于 cave_test 的交互回归用例，
+    // 正式第一层的物体一律来自生成的 object_placements。
+    const sandboxPlacements = this.sandboxMode ? SANDBOX_OBJECT_PLACEMENTS : [];
     const world = new InteractionWorld(
       OBJECT_FILE.entries,
-      SANDBOX_OBJECT_PLACEMENTS,
+      sandboxPlacements,
       surface,
       TILE_SIZE,
     );
@@ -720,6 +757,129 @@ export class GameScene extends Phaser.Scene {
     }
     const scale = next / speed;
     runtime.sprite.setVelocity(body.velocity.x * scale, body.velocity.y * scale);
+  }
+
+  /** 分块显隐只在可见集合变化时写属性，每帧只重算视口矩形。 */
+  private initTerrainCulling(layer: TerrainLayer): void {
+    this.chunkRects = layer.chunks.map((chunk) => chunk.rect);
+    this.chunkObjects = layer.chunks.map((chunk) => chunk.objects);
+    this.chunkVisible = layer.chunks.map(() => true);
+    this.updateTerrainCulling();
+    this.registry.set('scene.terrainChunks', layer.chunks.length);
+  }
+
+  private updateTerrainCulling(): void {
+    const chunks = this.chunkRects;
+    if (chunks.length === 0) return;
+    const camera = this.cameras.main;
+    const view = visibleWorldRect(
+      camera.scrollX,
+      camera.scrollY,
+      camera.width,
+      camera.height,
+      camera.zoom,
+    );
+    const visible = visibleChunkIndices(chunks, TILE_SIZE, view, TERRAIN_CULL_MARGIN_PX);
+    const next = chunks.map(() => false);
+    for (const index of visible) next[index] = true;
+    let changed = false;
+    for (let i = 0; i < next.length; i += 1) {
+      if ((next[i] ?? false) === (this.chunkVisible[i] ?? false)) continue;
+      this.chunkVisible[i] = next[i] ?? false;
+      changed = true;
+    }
+    if (!changed) return;
+    this.syncTerrainCulling();
+  }
+
+  private syncTerrainCulling(): void {
+    let visibleObjects = 0;
+    let visibleChunks = 0;
+    for (let i = 0; i < this.chunkObjects.length; i += 1) {
+      const shown = this.chunkVisible[i] ?? false;
+      if (shown) visibleChunks += 1;
+      for (const obj of this.chunkObjects[i] ?? []) {
+        if (obj instanceof Phaser.GameObjects.Image || obj instanceof Phaser.GameObjects.Graphics) {
+          obj.setVisible(shown);
+          if (shown) visibleObjects += 1;
+        }
+      }
+    }
+    this.registry.set('scene.visibleChunks', visibleChunks);
+    this.registry.set('scene.visibleTerrainSprites', visibleObjects);
+  }
+
+  private registerLayerOneDiagnostics(layerOne: ActiveMap['layerOne']): void {
+    if (!layerOne) {
+      this.registry.set('scene.layerOne', null);
+      return;
+    }
+    this.registry.set('scene.layerOne', {
+      regions: layerOne.regions.map((region) => ({
+        id: region.id,
+        kind: region.kind,
+        rect: region.rect,
+        center: region.center,
+        hasTerminal: region.terminal !== null,
+      })),
+      terminals: layerOne.terminals,
+      spawn: layerOne.spawn,
+      supplyChest: layerOne.supplyChest,
+      healPoint: layerOne.healPoint,
+      bossGate: layerOne.bossGate,
+      encounters: layerOne.encounters.length,
+      resourcePoints: layerOne.resourcePoints.length,
+      failures: layerOne.failures,
+      reachableTiles: layerOne.reachableTiles,
+      seed: layerOne.seed,
+      attempts: layerOne.attempts,
+      usedFallback: layerOne.usedFallback,
+      counts: layerOne.counts,
+    });
+  }
+
+  /**
+   * 模块 2 的阶段 1：终端 / Boss 场入口 / 补给箱 / 治疗点 / 出生点用程序化 Graphics + Text 标出，
+   * 供浏览器走位验证可达性；正式美术与消费逻辑属于后续模块，不新增 asset_id。
+   */
+  private drawLayerOneMarkers(layerOne: ActiveMap['layerOne']): void {
+    this.mapMarkerTexts = [];
+    if (!layerOne) return;
+    const markers: { label: string; xTiles: number; yTiles: number; color: number }[] = [
+      { label: '出生点', xTiles: layerOne.spawn.xTiles, yTiles: layerOne.spawn.yTiles, color: 0x8ad3ff },
+      { label: '补给点', xTiles: layerOne.supplyChest.xTiles, yTiles: layerOne.supplyChest.yTiles, color: 0xffd166 },
+      { label: '治疗点', xTiles: layerOne.healPoint.xTiles, yTiles: layerOne.healPoint.yTiles, color: 0x7be495 },
+      { label: 'Boss 场入口', xTiles: layerOne.bossGate.xTiles, yTiles: layerOne.bossGate.yTiles, color: 0xff6b6b },
+    ];
+    layerOne.terminals.forEach((terminal, index) => {
+      markers.push({
+        label: `终端 ${index + 1}`,
+        xTiles: terminal.xTiles,
+        yTiles: terminal.yTiles,
+        color: 0xc792ea,
+      });
+    });
+
+    const graphics = this.add.graphics().setDepth(MAP_MARKER_DEPTH);
+    for (const marker of markers) {
+      const centerX = (marker.xTiles + 0.5) * TILE_SIZE;
+      const centerY = (marker.yTiles + 0.5) * TILE_SIZE;
+      graphics.fillStyle(marker.color, 0.9);
+      graphics.fillCircle(centerX, centerY, 3);
+      graphics.lineStyle(1, 0x0b0d10, 0.8);
+      graphics.strokeCircle(centerX, centerY, 5);
+      const text = this.add
+        .text(centerX, centerY - 12, marker.label, {
+          fontFamily: 'monospace',
+          fontSize: '10px',
+          color: '#e6edf3',
+          stroke: '#0b0d10',
+          strokeThickness: 2,
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(MAP_MARKER_DEPTH + 1);
+      this.mapMarkerTexts.push(text);
+    }
   }
 
   private updateItems(deltaMs: number): void {
@@ -2341,6 +2501,7 @@ export class GameScene extends Phaser.Scene {
 
   override update(_time: number, delta: number): void {
     const advancedMs = this.runState.advance(delta);
+    this.updateTerrainCulling();
     this.updateProjectiles();
     this.updateEnemies();
     this.updateStatuses();

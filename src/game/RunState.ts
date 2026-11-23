@@ -1,4 +1,5 @@
 import { PlayerHealth } from '../systems/combat/health';
+import { mixSeeds } from '../systems/map/seededRandom';
 import {
   createDefaultInventory,
   PLAYER_DEFINITION,
@@ -19,6 +20,8 @@ export class RunState {
   private playerHealth: PlayerHealth;
   private accumulatedMs = 0;
   private hidden = false;
+  private mapSeed: number | null = null;
+  private runIndex = 0;
 
   constructor(
     inventory: InventoryState = createDefaultInventory(),
@@ -44,6 +47,20 @@ export class RunState {
     return this.hidden;
   }
 
+  get currentMapSeed(): number | null {
+    return this.mapSeed;
+  }
+
+  /**
+   * 本局地图种子：首次进图固定为演示种子，重开（reset 之后）换新种子，
+   * 对应设计大纲 §七「手动重新开始时重置……随机种子」。
+   */
+  assignMapSeed(baseSeed: number): number {
+    if (this.mapSeed !== null) return this.mapSeed;
+    this.mapSeed = this.runIndex === 0 ? baseSeed : mixSeeds(baseSeed, this.runIndex);
+    return this.mapSeed;
+  }
+
   /** 返回本帧实际允许推进的毫秒数；隐藏期间返回 0。 */
   advance(rawDeltaMs: number): number {
     if (this.hidden) return 0;
@@ -61,11 +78,13 @@ export class RunState {
     this.hidden = false;
   }
 
-  /** 新一局：重建默认库存、满血、时间归零。 */
+  /** 新一局：重建默认库存、满血、时间归零，并让地图换用新的随机种子。 */
   reset(): void {
     this.inventoryState = createDefaultInventory();
     this.playerHealth = new PlayerHealth(PLAYER_DEFINITION.stats.hp);
     this.accumulatedMs = 0;
     this.hidden = false;
+    this.mapSeed = null;
+    this.runIndex += 1;
   }
 }

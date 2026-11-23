@@ -6,3 +6,5 @@
 export const WALL_TOP_DEPTH = 1;
 export const WALL_SHADOW_DEPTH = 2;
 export const WALL_SIDE_DEPTH = 4;
+/** 地图验收标记（终端 / Boss 场入口 / 补给点 / 治疗点）：高于墙面，低于实体。 */
+export const MAP_MARKER_DEPTH = 6;
