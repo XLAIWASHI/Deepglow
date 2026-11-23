@@ -18,8 +18,10 @@ import {
   ATTACK_MODES,
   BASE_TERRAIN_IDS,
   CAPABILITY_KEYS,
+  COMPONENT_PARAM_KEYS,
   INVENTORY_MODES,
   ITEM_CATEGORIES,
+  ITEM_PAYLOAD_KEYS,
   OBJECT_CATEGORIES,
   REWARD_KINDS,
   USE_AIMS,
@@ -62,7 +64,7 @@ const PHYSICAL_KEYS = [
   'impact_threshold',
   'durability',
 ];
-const ELEMENTAL_KEYS = ['heat_capacity', 'flammability', 'heat_retention', 'wind_exposure'];
+const ELEMENTAL_KEYS = ['heat_capacity', 'flammability', 'fuel', 'heat_retention', 'wind_exposure'];
 const INITIAL_STATE_KEYS = ['temperature', 'wetness', 'oil_amount', 'surface_heat'];
 const CAPABILITY_KEY_LIST: readonly string[] = CAPABILITY_KEYS;
 
@@ -82,6 +84,7 @@ const ITEM_KEYS = [
   'icon_asset_id',
   'use',
   'inventory',
+  'payload',
   'tags',
   'capabilities',
   'physical',
@@ -162,6 +165,7 @@ const OBJECT_KEYS = [
   'capabilities',
   'resistance',
   'component_id',
+  'component_params',
   'resource_amount',
   'related_rules',
   ...PROVENANCE_KEYS,
@@ -1563,6 +1567,7 @@ export class Validator {
           '场景保留物不能同时是可消耗库存（实例必须唯一关联）',
         );
       }
+      this.checkItemPayload(file.label, path, entry);
       this.checkTagsCapsAndRules(file.label, path, entry);
       this.checkPhysicalBlock(file.label, path, entry);
       this.checkElementalBlock(file.label, path, entry);
@@ -1574,6 +1579,95 @@ export class Validator {
       if (this.weaponIds.has(id)) {
         this.report.error(file.label, `${path}.id`, '同一身份不能同时存在于 items 与 weapons');
       }
+    }
+  }
+
+  private checkItemPayload(fileLabel: string, path: string, entry: Rec): void {
+    const payload = entry['payload'];
+    if (payload === undefined) return;
+    const record = asRec(payload);
+    if (!record) {
+      this.report.error(fileLabel, `${path}.payload`, 'payload 必须是对象');
+      return;
+    }
+    const keys = Object.keys(record);
+    if (keys.length === 0) {
+      this.report.error(fileLabel, `${path}.payload`, 'payload 不能为空对象');
+    }
+    const bounded = new Set([
+      'heat',
+      'fuel',
+      'cold',
+      'water_dose',
+      'oil_dose',
+      'surface_heat_max',
+    ]);
+    const positive = new Set(['radius_px', 'length_px', 'duration_ms']);
+    for (const key of keys) {
+      if (!(ITEM_PAYLOAD_KEYS as readonly string[]).includes(key)) {
+        this.report.error(fileLabel, `${path}.payload.${key}`, '未声明的载荷字段');
+        continue;
+      }
+      if (key === 'attraction') {
+        if (boolOf(record[key]) === null) {
+          this.report.error(fileLabel, `${path}.payload.attraction`, 'attraction 必须是布尔');
+        }
+        continue;
+      }
+      const value = numOf(record[key]);
+      if (value === null || value < 0) {
+        this.report.error(fileLabel, `${path}.payload.${key}`, '载荷必须是非负有限数');
+        continue;
+      }
+      if (positive.has(key) && value <= 0) {
+        this.report.error(fileLabel, `${path}.payload.${key}`, '载荷尺寸/时长必须为正');
+      }
+      if (bounded.has(key) && value > 100) {
+        this.report.error(fileLabel, `${path}.payload.${key}`, '该载荷上限为 100');
+      }
+    }
+  }
+
+  private checkComponentParams(
+    fileLabel: string,
+    path: string,
+    entry: Rec,
+    componentId: string | null,
+  ): void {
+    const raw = entry['component_params'];
+    if (componentId === 'spring_launcher') {
+      const params = asRec(raw);
+      if (!params) {
+        this.report.error(fileLabel, `${path}.component_params`, '弹簧组件必须给出参数');
+        return;
+      }
+      for (const key of Object.keys(params)) {
+        if (!(COMPONENT_PARAM_KEYS as readonly string[]).includes(key)) {
+          this.report.error(fileLabel, `${path}.component_params.${key}`, '未声明的组件参数');
+          continue;
+        }
+        const value = numOf(params[key]);
+        if (value === null || value <= 0) {
+          this.report.error(
+            fileLabel,
+            `${path}.component_params.${key}`,
+            '弹簧参数必须是正有限数',
+          );
+        }
+      }
+      for (const key of COMPONENT_PARAM_KEYS) {
+        if (!(key in params)) {
+          this.report.error(fileLabel, `${path}.component_params.${key}`, '缺少弹簧参数');
+        }
+      }
+      return;
+    }
+    if (raw !== undefined) {
+      this.report.error(
+        fileLabel,
+        `${path}.component_params`,
+        '当前只有 spring_launcher 登记了结构化参数',
+      );
     }
   }
 
@@ -1923,6 +2017,7 @@ export class Validator {
       if (componentId !== null && !COMPONENT_ID_LIST.includes(componentId)) {
         this.report.error(file.label, `${path}.component_id`, `未注册机关组件：${componentId}`);
       }
+      this.checkComponentParams(file.label, path, entry, componentId);
       this.checkTagsCapsAndRules(file.label, path, entry);
       this.checkPhysicalBlock(file.label, path, entry);
       this.checkElementalBlock(file.label, path, entry);

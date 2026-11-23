@@ -121,6 +121,20 @@ const ITEM_EXTRA_TBD_REFS: Record<string, string[]> = {
   repulsion_ball: ['P13'],
 };
 
+/** D23 沙盒工程占位；不是设计定案，正式对象数值仍等 P11/P12。 */
+const FLAMMABLE_VINE_PLACEHOLDERS = {
+  flammability: 0.6,
+  fuel: 6,
+  anchored: true,
+} as const;
+
+/** spring_shroom 只给 spring_impulse；其余参数按 xlsx 建议登记为 D23 工程占位。 */
+const SPRING_COMPONENT_PLACEHOLDERS = {
+  vertical_velocity: 120,
+  gravity: 240,
+  retrigger_ms: 500,
+} as const;
+
 const RULE_CERTAINTY: Record<string, 'confirmed' | 'suggested' | 'tbd'> = {
   R01: 'confirmed',
   R02: 'suggested',
@@ -517,15 +531,39 @@ interface ObjectSpec {
   asset_id: string;
   tags: string[];
   component_id?: string;
+  component_params?: Entry;
   capabilities?: Entry;
+  physicalOverrides?: Entry;
+  elementalOverrides?: Entry;
   resource_amount?: number;
 }
 
 const OBJECT_SPECS: ObjectSpec[] = [
-  { id: 'flammable_vine', name: '可燃藤蔓', category: 'plant', material: 'organic', asset_id: 'object_flammable_vine', tags: ['plant', 'flammable'] },
+  {
+    id: 'flammable_vine',
+    name: '可燃藤蔓',
+    category: 'plant',
+    material: 'organic',
+    asset_id: 'object_flammable_vine',
+    tags: ['plant', 'flammable'],
+    physicalOverrides: { anchored: FLAMMABLE_VINE_PLACEHOLDERS.anchored },
+    elementalOverrides: {
+      flammability: FLAMMABLE_VINE_PLACEHOLDERS.flammability,
+      fuel: FLAMMABLE_VINE_PLACEHOLDERS.fuel,
+    },
+  },
   { id: 'glow_mushroom', name: '荧光蘑菇', category: 'plant', material: 'organic', asset_id: 'object_glow_mushroom', tags: ['plant', 'glow'] },
   { id: 'crystal_cluster', name: '晶簇', category: 'mineral', material: 'crystal', asset_id: 'object_crystal_cluster', tags: ['mineral', 'crystal'] },
-  { id: 'spring', name: '弹簧机关', category: 'mechanism', material: 'metal', asset_id: 'object_spring', tags: ['mechanism', 'spring'], component_id: 'spring_launcher' },
+  {
+    id: 'spring',
+    name: '弹簧机关',
+    category: 'mechanism',
+    material: 'metal',
+    asset_id: 'object_spring',
+    tags: ['mechanism', 'spring'],
+    component_id: 'spring_launcher',
+    component_params: { ...SPRING_COMPONENT_PLACEHOLDERS },
+  },
   { id: 'grapple_anchor', name: '抓钩锚点', category: 'mechanism', material: 'metal', asset_id: 'object_grapple_anchor', tags: ['mechanism', 'anchor'], capabilities: { grapple_anchor: true } },
   { id: 'metal_scrap', name: '金属残骸', category: 'prop', material: 'metal', asset_id: 'object_metal_scrap', tags: ['prop', 'metal'] },
   { id: 'breakable_rock', name: '脆弱墙', category: 'prop', material: 'stone', asset_id: 'object_breakable_rock', tags: ['prop', 'breakable'], component_id: 'breakable' },
@@ -841,6 +879,7 @@ function buildItemsAndWeapons(
       icon_asset_id: `${id}_icon`,
       use,
       inventory: { mode: retained ? 'recoverable' : 'consumable' },
+      ...(mapped.payload === undefined ? {} : { payload: mapped.payload }),
       physical: mapped.physical,
       elemental: mapped.elemental,
       initial_state: mapped.initial_state,
@@ -965,19 +1004,31 @@ function buildBoss(): Entry {
   };
 }
 
-function buildObjects(): Entry[] {
+function buildObjects(items: readonly Entry[]): Entry[] {
   const sizeById = new Map(OBJECT_ASSETS.map((asset) => [asset.id, asset]));
+  const springShroom = items.find((entry) => entry.id === 'spring_shroom');
+  const springPayload = springShroom?.['payload'] as Record<string, unknown> | undefined;
+  const springImpulse = springPayload?.['spring_impulse'];
+  if (typeof springImpulse !== 'number' || !Number.isFinite(springImpulse)) {
+    throw new Error('spring_shroom 缺少结构化 spring_impulse，无法桥接场景弹簧');
+  }
+
   return OBJECT_SPECS.map((spec) => {
     const asset = sizeById.get(spec.asset_id);
     if (!asset) throw new Error(`对象 ${spec.id} 缺素材尺寸`);
+    const sandboxPlaceholder = spec.id === 'flammable_vine' || spec.id === 'spring';
     const entry: Entry = {
       id: spec.id,
       name: spec.name,
       category: spec.category,
       material: spec.material,
       asset_id: spec.asset_id,
-      physical: { ...physicalPlaceholders(), anchored: spec.category === 'mechanism' || spec.category === 'gate' },
-      elemental: elementalPlaceholders(),
+      physical: {
+        ...physicalPlaceholders(),
+        anchored: spec.category === 'mechanism' || spec.category === 'gate',
+        ...spec.physicalOverrides,
+      },
+      elemental: { ...elementalPlaceholders(), ...spec.elementalOverrides },
       initial_state: initialStateZero(),
       collision: collisionRect(asset.width, asset.height),
       tags: spec.tags,
@@ -985,10 +1036,20 @@ function buildObjects(): Entry[] {
       resistance: {},
       related_rules: [],
       certainty: 'tbd',
-      tbd_refs: ['D09', 'P11', 'P12'],
-      notes: '对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）',
+      tbd_refs: sandboxPlaceholder
+        ? ['D09', 'D23', 'P11', 'P12']
+        : ['D09', 'P11', 'P12'],
+      notes: sandboxPlaceholder
+        ? '对象骨架：材质/尺寸按素材清单；藤蔓可燃性/锚定与弹簧组件参数为 D23 沙盒占位（P11、P12）'
+        : '对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）',
     };
     if (spec.component_id) entry.component_id = spec.component_id;
+    if (spec.component_params) {
+      entry.component_params =
+        spec.id === 'spring'
+          ? { spring_impulse: springImpulse, ...spec.component_params }
+          : { ...spec.component_params };
+    }
     if (spec.resource_amount !== undefined) entry.resource_amount = spec.resource_amount;
     return entry;
   });
@@ -1071,14 +1132,24 @@ function buildLevels(): Record<string, DataFile> {
   const wallRow = '#'.repeat(width);
   const floorRow = `#${'.'.repeat(width - 2)}#`;
   const rows = [wallRow, ...Array.from({ length: height - 2 }, () => floorRow), wallRow];
+  const grid = rows.map((row) => [...row]);
+  const waterX = 45;
+  const waterY = 6;
+  const waterWidth = 3;
+  const waterHeight = 3;
+  for (let y = waterY; y < waterY + waterHeight; y += 1) {
+    const row = grid[y];
+    if (!row) throw new Error(`沙盒水面行越界：${y}`);
+    for (let x = waterX; x < waterX + waterWidth; x += 1) row[x] = '~';
+  }
   const cave: Entry = {
     id: 'cave_test',
     biome: 'cave',
     tile_size: 16,
     width_tiles: width,
     height_tiles: height,
-    terrain_palette: { '#': 'wall', '.': 'ground' },
-    rows,
+    terrain_palette: { '#': 'wall', '.': 'ground', '~': 'deep_water' },
+    rows: grid.map((row) => row.join('')),
     spawn: { x_tiles: 2, y_tiles: 2 },
     entry: { x_tiles: 2, y_tiles: 2 },
     exit: { x_tiles: width - 3, y_tiles: 2 },
@@ -1089,8 +1160,8 @@ function buildLevels(): Record<string, DataFile> {
     random_points: [],
     initial_map_state: { terrain_overrides: [], timers: [] },
     certainty: 'tbd',
-    tbd_refs: ['D11'],
-    notes: '本轮固定 64×36（1024×576）连通占位布局；真实 cave 布局待用户/策划提供（D11）',
+    tbd_refs: ['D11', 'D23'],
+    notes: '本轮固定 64×36（1024×576）连通占位布局；45..47 × 6..8 为 D23 交互沙盒水面；真实 cave 布局待用户/策划提供（D11）',
   };
   return {
     'src/data/levels/cave.json': file([cave]),
@@ -1158,7 +1229,7 @@ export function buildFromDesign(dump: DesignDump): BuiltDesignData {
     'src/data/gameplay/weapons.json': file(weapons),
     'src/data/gameplay/enemies.json': file(buildEnemies()),
     'src/data/gameplay/bosses.json': file([buildBoss()]),
-    'src/data/gameplay/objects.json': file(buildObjects()),
+    'src/data/gameplay/objects.json': file(buildObjects(items)),
     'src/data/gameplay/terrain.json': file(buildTerrain()),
     'src/data/gameplay/forms.json': file(buildForms()),
     'src/data/gameplay/rewards.json': file(buildRewards(ruleIdByDesign)),

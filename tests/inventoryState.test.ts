@@ -209,6 +209,49 @@ describe('武器切换', () => {
   });
 });
 
+describe('消耗与发放', () => {
+  it('consumeOne 扣减数量，归零时移除并清空快捷格', () => {
+    const inventory = customInventory({
+      ownedItems: [
+        { itemId: 'fire_bottle', quantity: 2 },
+        { itemId: 'bowling_ball', quantity: 1 },
+      ],
+    });
+    inventory.assignItemToSlot('fire_bottle', 0);
+    expect(inventory.consumeOne('fire_bottle')).toBe(true);
+    expect(inventory.quantityOf('fire_bottle')).toBe(1);
+    expect(inventory.slots[0]).toBe('fire_bottle');
+    expect(inventory.consumeOne('fire_bottle')).toBe(true);
+    expect(inventory.quantityOf('fire_bottle')).toBe(0);
+    expect(inventory.ownedItems.map((item) => item.itemId)).toEqual(['bowling_ball']);
+    expect(inventory.slots[0]).toBeNull();
+    expect(inventory.consumeOne('fire_bottle')).toBe(false);
+  });
+
+  it('grantItem 累加数量并拒绝非正整数', () => {
+    const inventory = customInventory();
+    expect(inventory.grantItem('ice_bottle', 3)).toBe(3);
+    expect(inventory.grantItem('ice_bottle', 2)).toBe(5);
+    expect(inventory.quantityOf('ice_bottle')).toBe(5);
+    expect(() => inventory.grantItem('ice_bottle', 0)).toThrow('必须是正整数');
+  });
+
+  it('revision 随库存命令变化，非法操作不增加', () => {
+    const inventory = customInventory();
+    const start = inventory.revision;
+    inventory.consumeOne('fire_bottle');
+    expect(inventory.revision).toBeGreaterThan(start);
+    const afterConsume = inventory.revision;
+    inventory.consumeOne('fire_bottle');
+    expect(inventory.revision).toBe(afterConsume);
+    inventory.grantItem('ice_bottle', 1);
+    expect(inventory.revision).toBeGreaterThan(afterConsume);
+    const afterGrant = inventory.revision;
+    inventory.assignItemToSlot('missing', 0);
+    expect(inventory.revision).toBe(afterGrant);
+  });
+});
+
 describe('数量与初始化防御', () => {
   it('保留并读取已拥有道具数量', () => {
     const inventory = customInventory({

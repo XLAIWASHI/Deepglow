@@ -49,6 +49,7 @@ export class InventoryState {
   private selectedSlot: number;
   private readonly ownedWeaponIds: readonly string[];
   private activeWeaponId: string;
+  private revisionValue = 0;
 
   constructor(init: InventoryInit) {
     this.slotCount = positiveInt(init.slotCount, 'slotCount');
@@ -110,6 +111,11 @@ export class InventoryState {
     return this.selectedSlot;
   }
 
+  /** 每次可用性变化自增；UI 用它发现场景侧消耗/发放。 */
+  get revision(): number {
+    return this.revisionValue;
+  }
+
   quantityOf(itemId: string): number {
     return this.itemQuantities.get(itemId) ?? 0;
   }
@@ -120,13 +126,42 @@ export class InventoryState {
 
   selectSlot(slotIndex: number): boolean {
     if (!validSlotIndex(slotIndex, this.slotCount)) return false;
-    this.selectedSlot = slotIndex;
+    if (this.selectedSlot !== slotIndex) {
+      this.selectedSlot = slotIndex;
+      this.revisionValue += 1;
+    }
     return true;
   }
 
   cycleSlot(direction: 1 | -1): number {
     this.selectedSlot = (this.selectedSlot + direction + this.slotCount) % this.slotCount;
+    this.revisionValue += 1;
     return this.selectedSlot;
+  }
+
+  /** 消耗一个；归零时移除道具并清空所有指向它的快捷格。 */
+  consumeOne(itemId: string): boolean {
+    const quantity = this.itemQuantities.get(itemId);
+    if (quantity === undefined) return false;
+    if (quantity <= 1) {
+      this.itemQuantities.delete(itemId);
+      for (let index = 0; index < this.quickSlots.length; index += 1) {
+        if (this.quickSlots[index] === itemId) this.quickSlots[index] = null;
+      }
+    } else {
+      this.itemQuantities.set(itemId, quantity - 1);
+    }
+    this.revisionValue += 1;
+    return true;
+  }
+
+  /** 调试补给/未来拾取入口；返回发放后的持有数量。 */
+  grantItem(itemId: string, count: number): number {
+    positiveInt(count, 'grantItem.count');
+    const next = (this.itemQuantities.get(itemId) ?? 0) + count;
+    this.itemQuantities.set(itemId, next);
+    this.revisionValue += 1;
+    return next;
   }
 
   /** 只放入空槽；不替换、不移动已在其它槽的同名道具。 */
@@ -144,6 +179,7 @@ export class InventoryState {
       return { ok: false, reason: 'item_already_slotted' };
     }
     this.quickSlots[slotIndex] = itemId;
+    this.revisionValue += 1;
     return { ok: true, slotIndex };
   }
 
@@ -160,6 +196,7 @@ export class InventoryState {
     }
     const replacedItemId = this.quickSlots[slotIndex] ?? null;
     this.quickSlots[slotIndex] = itemId;
+    this.revisionValue += 1;
     return { ok: true, slotIndex, replacedItemId };
   }
 
@@ -169,6 +206,7 @@ export class InventoryState {
     const next = this.ownedWeaponIds[(current + 1) % this.ownedWeaponIds.length];
     if (next === undefined) throw new Error('武器轮换失败');
     this.activeWeaponId = next;
+    this.revisionValue += 1;
     return this.activeWeaponId;
   }
 }

@@ -226,6 +226,39 @@ describe('状态与素材骨架', () => {
     expect(capabilities['grapple_anchor']).toBe(true);
   });
 
+  it('结构化使用释放载荷只出现在建议行，且键序稳定', () => {
+    const items = readJson('src/data/gameplay/items.json').entries;
+    const payloadOf = (id: string): Rec | undefined =>
+      items.find((entry) => entry['id'] === id)?.['payload'] as Rec | undefined;
+    expect(payloadOf('fire_bottle')).toEqual({ heat: 70, fuel: 40, radius_px: 32 });
+    expect(Object.keys(payloadOf('fire_bottle') ?? {})).toEqual(['heat', 'fuel', 'radius_px']);
+    expect(payloadOf('ice_bottle')).toEqual({ cold: 80, radius_px: 48 });
+    expect(payloadOf('spring_shroom')).toEqual({ spring_impulse: 420 });
+    expect(payloadOf('bowling_ball')).toEqual({ surface_heat_max: 100 });
+    expect(payloadOf('magnet')).toEqual({ radius_px: 96, attraction: true });
+    expect(payloadOf('yellow_peach')).toBeUndefined();
+    expect(payloadOf('pistol')).toBeUndefined();
+    expect(payloadOf('knife')).toBeUndefined();
+  });
+
+  it('弹簧组件参数来自 spring_shroom 桥接，藤蔓锚定/可燃性由生成器落库', () => {
+    const objects = readJson('src/data/gameplay/objects.json').entries;
+    const spring = objects.find((entry) => entry['id'] === 'spring');
+    expect(spring?.['component_id']).toBe('spring_launcher');
+    expect(spring?.['component_params']).toEqual({
+      spring_impulse: 420,
+      vertical_velocity: 120,
+      gravity: 240,
+      retrigger_ms: 500,
+    });
+    expect((spring?.['tbd_refs'] as unknown[]).map(String)).toContain('D23');
+
+    const vine = objects.find((entry) => entry['id'] === 'flammable_vine');
+    expect((vine?.['physical'] as Rec)['anchored']).toBe(true);
+    expect((vine?.['elemental'] as Rec)['flammability']).toBe(0.6);
+    expect((vine?.['tbd_refs'] as unknown[]).map(String)).toContain('D23');
+  });
+
   it('通用补给不引用 R25；黄桃唯一掉落必须引用 r25_unique_special_drop', () => {
     const rewards = readJson('src/data/gameplay/rewards.json').entries;
     const supply = rewards.find((entry) => entry['id'] === 'supply_exchange_generic');
@@ -270,7 +303,7 @@ describe('验收追踪与交互矩阵闭合', () => {
 });
 
 describe('关卡占位（D11）', () => {
-  it('cave_test 为 64×36 且行列自洽，挂 D11', () => {
+  it('cave_test 为 64×36 且行列自洽，挂 D11/D23', () => {
     const entries = readJson('src/data/levels/cave.json').entries;
     expect(entries).toHaveLength(1);
     const cave = entries[0];
@@ -281,6 +314,11 @@ describe('关卡占位（D11）', () => {
     expect(rows).toHaveLength(36);
     expect(rows.every((row) => row.length === 64)).toBe(true);
     expect((cave?.['tbd_refs'] as unknown[]).map(String)).toContain('D11');
+    expect((cave?.['tbd_refs'] as unknown[]).map(String)).toContain('D23');
+    expect((cave?.['terrain_palette'] as Rec)['~']).toBe('deep_water');
+    for (let y = 6; y <= 8; y += 1) {
+      expect(rows[y]?.slice(45, 48), `row ${y}`).toBe('~~~');
+    }
   });
 
   it('ocean 本轮为空，map_config 只有固定种子', () => {

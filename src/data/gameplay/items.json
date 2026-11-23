@@ -16,6 +16,11 @@
       "inventory": {
         "mode": "consumable"
       },
+      "payload": {
+        "heat": 70,
+        "fuel": 40,
+        "radius_px": 32
+      },
       "physical": {
         "mass": 1,
         "friction": 0.9,
@@ -81,6 +86,10 @@
       "inventory": {
         "mode": "consumable"
       },
+      "payload": {
+        "cold": 80,
+        "radius_px": 48
+      },
       "physical": {
         "mass": 1,
         "friction": 0.9,
@@ -145,6 +154,11 @@
       "inventory": {
         "mode": "consumable"
       },
+      "payload": {
+        "impulse": 240,
+        "length_px": 96,
+        "duration_ms": 500
+      },
       "physical": {
         "mass": 1,
         "friction": 0.9,
@@ -207,6 +221,10 @@
       },
       "inventory": {
         "mode": "consumable"
+      },
+      "payload": {
+        "oil_dose": 60,
+        "radius_px": 32
       },
       "physical": {
         "mass": 1,
@@ -273,6 +291,10 @@
       "inventory": {
         "mode": "consumable"
       },
+      "payload": {
+        "water_dose": 60,
+        "radius_px": 32
+      },
       "physical": {
         "mass": 1,
         "friction": 0.9,
@@ -333,6 +355,11 @@
       },
       "inventory": {
         "mode": "recoverable"
+      },
+      "payload": {
+        "heat": 50,
+        "blast_impulse": 360,
+        "radius_px": 48
       },
       "physical": {
         "mass": 2,
@@ -400,6 +427,10 @@
       "inventory": {
         "mode": "recoverable"
       },
+      "payload": {
+        "radius_px": 96,
+        "attraction": true
+      },
       "physical": {
         "mass": 2,
         "friction": 1.4,
@@ -459,6 +490,9 @@
       },
       "inventory": {
         "mode": "recoverable"
+      },
+      "payload": {
+        "spring_impulse": 420
       },
       "physical": {
         "mass": 2,
@@ -527,6 +561,9 @@
       "inventory": {
         "mode": "recoverable"
       },
+      "payload": {
+        "surface_heat_max": 100
+      },
       "physical": {
         "mass": 4,
         "friction": 0.8,
@@ -594,6 +631,9 @@
       "inventory": {
         "mode": "recoverable"
       },
+      "payload": {
+        "tether_force": 800
+      },
       "physical": {
         "mass": 1,
         "friction": 1,
@@ -653,6 +693,9 @@
       "inventory": {
         "mode": "consumable"
       },
+      "payload": {
+        "radial_impulse": 360
+      },
       "physical": {
         "mass": 2,
         "friction": 1.2,
@@ -711,6 +754,9 @@
       },
       "inventory": {
         "mode": "recoverable"
+      },
+      "payload": {
+        "launch_speed": 360
       },
       "physical": {
         "mass": 8,

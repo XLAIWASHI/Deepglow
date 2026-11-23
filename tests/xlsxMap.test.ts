@@ -16,6 +16,7 @@ import {
   normalizeRuleEvents,
   normalizeStateChannel,
   parseCertainty,
+  parsePayloadText,
   runtimeRuleId,
   SPLIT_STATE_ROWS,
   tokenizeDesignCell,
@@ -280,10 +281,56 @@ describe('使用方式归一', () => {
   });
 });
 
+describe('使用释放载荷解析', () => {
+  it('火瓶按固定键序解析 heat/fuel/radius_px', () => {
+    const parsed = parsePayloadText('heat=70;fuel=40;radius=32px', 'fire_bottle');
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.payload).toEqual({ heat: 70, fuel: 40, radius_px: 32 });
+    expect(Object.keys(parsed.payload ?? {})).toEqual(['heat', 'fuel', 'radius_px']);
+  });
+
+  it('冰瓶 cold、弹球 surface_heat<=100、风瓶 life→duration_ms', () => {
+    expect(parsePayloadText('cold=80;radius=48px', 'ice_bottle').payload).toEqual({
+      cold: 80,
+      radius_px: 48,
+    });
+    expect(parsePayloadText('surface_heat<=100', 'bowling_ball').payload).toEqual({
+      surface_heat_max: 100,
+    });
+    expect(parsePayloadText('impulse=240;length=96px;life=0.5s', 'wind_bottle').payload).toEqual({
+      impulse: 240,
+      length_px: 96,
+      duration_ms: 500,
+    });
+  });
+
+  it('弹簧冲量、裸 attraction 与 form_override 忽略', () => {
+    expect(parsePayloadText('spring_impulse=420', 'spring_shroom').payload).toEqual({
+      spring_impulse: 420,
+    });
+    expect(parsePayloadText('attraction;radius=96px', 'magnet').payload).toEqual({
+      attraction: true,
+      radius_px: 96,
+    });
+    expect(parsePayloadText('form_override=待确认', 'yellow_peach')).toEqual({
+      payload: undefined,
+      issues: [],
+    });
+  });
+
+  it('空文本不产出 payload；未知字段/重复字段/单位缺失报错', () => {
+    expect(parsePayloadText('', 'bomb').payload).toBeUndefined();
+    expect(parsePayloadText('magnet_force=1', 'bomb').issues[0]?.message).toContain('未登记的载荷字段');
+    expect(parsePayloadText('heat=1;heat=2', 'bomb').issues[0]?.message).toContain('载荷字段重复');
+    expect(parsePayloadText('radius=32', 'bomb').issues[0]?.message).toContain('px');
+    expect(parsePayloadText('life=0.5', 'wind_bottle').issues[0]?.message).toContain('s/ms');
+  });
+});
+
 describe('映射字段白名单 provenance', () => {
-  it('恰好 47 条，path 唯一、无通配', () => {
-    expect(MAPPED_FIELD_WHITELIST).toHaveLength(47);
-    expect(new Set(MAPPED_FIELD_PATHS).size).toBe(47);
+  it('恰好 64 条，path 唯一、无通配', () => {
+    expect(MAPPED_FIELD_WHITELIST).toHaveLength(64);
+    expect(new Set(MAPPED_FIELD_PATHS).size).toBe(64);
     for (const field of MAPPED_FIELD_WHITELIST) {
       expect(field.path, field.path).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/);
       expect(field.path).not.toMatch(/[*?[\]]/);
@@ -339,6 +386,23 @@ describe('映射字段白名单 provenance', () => {
       'tbd_refs',
       'notes',
       'design_state_payload',
+      'payload',
+      'payload.heat',
+      'payload.fuel',
+      'payload.cold',
+      'payload.water_dose',
+      'payload.oil_dose',
+      'payload.impulse',
+      'payload.blast_impulse',
+      'payload.spring_impulse',
+      'payload.tether_force',
+      'payload.radial_impulse',
+      'payload.launch_speed',
+      'payload.surface_heat_max',
+      'payload.radius_px',
+      'payload.length_px',
+      'payload.duration_ms',
+      'payload.attraction',
       'attack.mode',
       'attack.base_damage',
       'attack.impulse',

@@ -50,6 +50,8 @@ export interface Physical {
 export interface Elemental {
   heat_capacity: number;
   flammability: number;
+  /** 有限燃料；D23 沙盒占位只在可燃藤蔓等显式给出。 */
+  fuel?: number;
   heat_retention: number;
   wind_exposure: number;
 }
@@ -59,6 +61,60 @@ export interface InitialState {
   wetness: number;
   oil_amount: number;
   surface_heat: number;
+}
+
+export const ITEM_PAYLOAD_KEYS = [
+  'heat',
+  'fuel',
+  'cold',
+  'water_dose',
+  'oil_dose',
+  'impulse',
+  'blast_impulse',
+  'spring_impulse',
+  'tether_force',
+  'radial_impulse',
+  'launch_speed',
+  'surface_heat_max',
+  'radius_px',
+  'length_px',
+  'duration_ms',
+  'attraction',
+] as const;
+
+/** 结构化释放载荷；数值来自「元素与能力#使用释放载荷_建议」，不解析 notes。 */
+export interface ItemPayload {
+  heat?: number;
+  fuel?: number;
+  cold?: number;
+  water_dose?: number;
+  oil_dose?: number;
+  impulse?: number;
+  blast_impulse?: number;
+  spring_impulse?: number;
+  tether_force?: number;
+  radial_impulse?: number;
+  launch_speed?: number;
+  surface_heat_max?: number;
+  radius_px?: number;
+  length_px?: number;
+  duration_ms?: number;
+  attraction?: boolean;
+}
+
+export const COMPONENT_PARAM_KEYS = [
+  'spring_impulse',
+  'vertical_velocity',
+  'gravity',
+  'retrigger_ms',
+] as const;
+
+/** 机关组件的结构化参数；当前只登记弹簧，其余组件仍待设计。 */
+export interface ComponentParams {
+  spring_impulse?: number;
+  vertical_velocity?: number;
+  gravity?: number;
+  retrigger_ms?: number;
 }
 
 export const USE_MODES = ['throw', 'place', 'attract', 'tether', 'consume'] as const;
@@ -99,6 +155,7 @@ export interface ItemDefinition extends DefinitionBase {
   icon_asset_id: string;
   use: UseParams;
   inventory: InventoryPolicy;
+  payload?: ItemPayload;
   physical: Physical;
   elemental: Elemental;
   initial_state: InitialState;
@@ -201,6 +258,7 @@ export interface ObjectDefinition extends DefinitionBase {
   resistance: Resistance;
   /** 机关组件 ID；本轮只登记声明，不实现行为。 */
   component_id?: string;
+  component_params?: ComponentParams;
   resource_amount?: number;
 }
 

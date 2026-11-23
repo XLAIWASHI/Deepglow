@@ -78,6 +78,7 @@ export class UIScene extends Phaser.Scene {
   private inventoryOpen = false;
   private inventoryListIndex = 0;
   private wheelAccumulator = 0;
+  private inventoryRevision = -1;
 
   private hudGraphics!: Phaser.GameObjects.Graphics;
   private healthGraphics!: Phaser.GameObjects.Graphics;
@@ -134,6 +135,7 @@ export class UIScene extends Phaser.Scene {
 
   override update(): void {
     this.refreshHealthHud();
+    this.syncInventoryRevision();
 
     if (!this.runState.health.alive) {
       if (!this.deathOpen) this.showDeathOverlay();
@@ -243,7 +245,7 @@ export class UIScene extends Phaser.Scene {
       })
       .setDepth(32);
     this.add
-      .text(16, LOGICAL_HEIGHT - 18, 'Tab 背包  Q 切换武器  1-6/滚轮 选格  左键攻击', {
+      .text(16, LOGICAL_HEIGHT - 18, 'Tab 背包  Q 切换武器  1-6/滚轮 选格  左键攻击  右键投掷道具', {
         fontFamily: 'monospace',
         fontSize: '11px',
         color: '#6f8093',
@@ -362,6 +364,7 @@ export class UIScene extends Phaser.Scene {
 
   private restartRun(): void {
     this.runState.reset();
+    this.inventoryRevision = -1;
     this.hideDeathOverlay();
     this.inventoryOpen = false;
     this.inventoryListIndex = 0;
@@ -565,6 +568,14 @@ export class UIScene extends Phaser.Scene {
 
     this.registry.set('ui.currentWeapon', inventory.currentWeapon);
     this.registry.set('ui.selectedSlot', selected);
+  }
+
+  private syncInventoryRevision(): void {
+    const revision = this.runState.inventory.revision;
+    if (revision === this.inventoryRevision) return;
+    this.inventoryRevision = revision;
+    this.refreshHud();
+    if (this.inventoryOpen) this.refreshInventoryPanel();
   }
 
   private refreshInventoryPanel(): void {

@@ -8,6 +8,12 @@ import type { PlayerDefinition } from '../types/gameplay';
 export interface TerrainLayer {
   count: number;
   blockers: Phaser.Physics.Arcade.StaticGroup;
+  /** 非行走格（含水）的碰撞精灵；运行时结冰需要按格临时禁用/恢复 body。 */
+  blockerByTile: ReadonlyMap<string, Phaser.Physics.Arcade.Sprite>;
+}
+
+function tileKey(x: number, y: number): string {
+  return `${x},${y}`;
 }
 
 /** 只把地形与玩家实例化成场景对象；其余资产仅保留内存纹理。 */
@@ -44,6 +50,7 @@ export class SpriteFactory {
   /** 每格一张 16×16 地形图；不可行走格同时注册静态 body 作为墙体。 */
   createTerrainLayer(grid: TerrainGrid): TerrainLayer {
     const blockers = this.scene.physics.add.staticGroup();
+    const blockerByTile = new Map<string, Phaser.Physics.Arcade.Sprite>();
     let count = 0;
     for (let y = 0; y < grid.heightTiles; y += 1) {
       for (let x = 0; x < grid.widthTiles; x += 1) {
@@ -56,11 +63,12 @@ export class SpriteFactory {
         } else {
           const blocker = blockers.create(centerX, centerY, assetId) as Phaser.Physics.Arcade.Sprite;
           blocker.setDepth(0);
+          blockerByTile.set(tileKey(x, y), blocker);
         }
         count += 1;
       }
     }
-    return { count, blockers };
+    return { count, blockers, blockerByTile };
   }
 
   /** 脚点由调用方给出；origin 取素材 JSON 的 anchor（玩家为 0.5,1）。 */

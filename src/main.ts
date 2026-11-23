@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { createGameConfig } from './game/config';
+import { isDebugEnabled } from './game/debug';
 import { displayZoomFor } from './game/scaling';
 import { RunState } from './game/RunState';
 import { BootScene } from './scenes/BootScene';
@@ -60,10 +61,8 @@ export function bootstrap(): Bootstrap {
   installVisibilityGuard(game, runState);
   installZoomGuard(game);
   installAudioUnlock(game);
-  // 验收钩子只读：仅 ?debug=1 暴露内部实例引用，不提供任何修改接口。
-  const debugEnabled =
-    import.meta.env.DEV || new URLSearchParams(window.location.search).get('debug') === '1';
-  if (debugEnabled) {
+  // 验收钩子只读：仅 DEV 或 ?debug=1 暴露内部实例引用，不提供任何修改接口。
+  if (isDebugEnabled()) {
     Object.defineProperties(window, {
       __GAME__: { value: game, writable: false, configurable: true },
       __RUN_STATE__: { value: runState, writable: false, configurable: true },
