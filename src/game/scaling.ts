@@ -3,6 +3,9 @@ export const LOGICAL_WIDTH = 1024;
 export const LOGICAL_HEIGHT = 576;
 export const TILE_SIZE = 16;
 
+/** 世界相机倍率：叠加在 1024×576 逻辑视口上，可见范围固定为 32×18 格。 */
+export const WORLD_CAMERA_ZOOM = 2;
+
 /** 取能完整放进视口的最大整数倍缩放；小于 1 时返回 1，避免画面缩到逻辑尺寸以下。 */
 export function integerZoomFor(viewportWidth: number, viewportHeight: number): number {
   const zoom = Math.min(

@@ -1,5 +1,11 @@
 import type Phaser from 'phaser';
 import { TILE_SIZE } from '../game/scaling';
+import {
+  WALL_SHADOW_DEPTH,
+  WALL_SIDE_DEPTH,
+  WALL_TOP_DEPTH,
+} from '../game/depths';
+import { planWallFaces } from '../systems/map/wallFaces';
 import type { TerrainGrid } from '../systems/map/TerrainGrid';
 import type { Anchor, FrameSize } from '../types/common';
 import type { AssetFile } from '../types/assets';
@@ -47,10 +53,11 @@ export class SpriteFactory {
     return anchor;
   }
 
-  /** 每格一张 16×16 地形图；不可行走格同时注册静态 body 作为墙体。 */
+  /** 每格一张 16×16 地形图；墙额外派生顶面、朝南侧面与阴影。 */
   createTerrainLayer(grid: TerrainGrid): TerrainLayer {
     const blockers = this.scene.physics.add.staticGroup();
     const blockerByTile = new Map<string, Phaser.Physics.Arcade.Sprite>();
+    const shadowGraphics = this.scene.add.graphics().setDepth(WALL_SHADOW_DEPTH);
     let count = 0;
     for (let y = 0; y < grid.heightTiles; y += 1) {
       for (let x = 0; x < grid.widthTiles; x += 1) {
@@ -62,12 +69,37 @@ export class SpriteFactory {
           this.scene.add.image(centerX, centerY, assetId).setDepth(0);
         } else {
           const blocker = blockers.create(centerX, centerY, assetId) as Phaser.Physics.Arcade.Sprite;
-          blocker.setDepth(0);
+          blocker.setDepth(grid.terrainIdAt(x, y) === 'wall' ? WALL_TOP_DEPTH : 0);
+          if (grid.terrainIdAt(x, y) === 'wall') blocker.setTint(0x7b8494);
           blockerByTile.set(tileKey(x, y), blocker);
         }
         count += 1;
       }
     }
+
+    const wallFaces = planWallFaces({
+      widthTiles: grid.widthTiles,
+      heightTiles: grid.heightTiles,
+      isWall: (x, y) => grid.terrainIdAt(x, y) === 'wall',
+      isWalkable: (x, y) => grid.isWalkable(x, y),
+    });
+
+    for (const side of wallFaces.southSides) {
+      const centerX = side.xTiles * TILE_SIZE + TILE_SIZE / 2;
+      const southTopY = side.southTiles * TILE_SIZE;
+      const assetId = grid.assetIdAt(side.xTiles, side.yTiles);
+      if (!assetId) continue;
+
+      shadowGraphics.fillStyle(0x000000, 0.28);
+      shadowGraphics.fillRect(centerX - 7, southTopY + 2, 14, 6);
+
+      this.scene.add
+        .image(centerX, southTopY, assetId)
+        .setOrigin(0.5, 0)
+        .setTint(0x30343b)
+        .setDepth(WALL_SIDE_DEPTH);
+    }
+
     return { count, blockers, blockerByTile };
   }
 

@@ -6,7 +6,7 @@ import { BACKGROUND_COLOR } from '../game/config';
 import { isDebugEnabled } from '../game/debug';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
-import { cameraBoundsFor, TILE_SIZE, tileIndexOf } from '../game/scaling';
+import { cameraBoundsFor, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
 import {
   AttackCooldown,
   HitOnce,
@@ -341,6 +341,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, bounds.width, bounds.height);
     this.cameras.main.setBounds(0, 0, bounds.width, bounds.height);
     this.cameras.main.startFollow(playerSprite, true, 1, 1);
+    this.cameras.main.setZoom(WORLD_CAMERA_ZOOM);
     this.cameras.main.setBackgroundColor(BACKGROUND_COLOR);
 
     this.registry.set('scene.terrainTiles', terrainTiles);

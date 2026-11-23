@@ -1,15 +1,15 @@
 # 地下世界 2D 像素探索冒险
 
 Phaser 3.90.0 + TypeScript（strict）+ Vite 7 的 2D 像素探索游戏。
-逻辑分辨率固定 `1024×576`，16px 网格；`Scale.NONE + setZoom` 做整数/分数缩放。
+逻辑分辨率固定 `1024×576`，16px 网格；`Scale.NONE + setZoom` 做整数/分数缩放，世界相机再叠加 2 倍，可见 32×18 格。
 
 ## 当前进度（2026-11-23）
 
-- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机、六快捷格/列表背包/武器切换、手枪/刀基础攻击与训练靶、玩家生命/受击/死亡重开、3 个基础 AI 敌人、属性交互沙盒三条链均已提交（最近 `a8a44f1`）。
-- step 10b 与第 9 节交互系统已实现并通过全量验收，待用户确认提交：删除 10a 临时 `runtimeRecipes`，`rules.json` 29 条规则中 28 条可执行（R25 延期待做）；新增 `release_payload`、`not_states` 与 R03–R18、R21–R24、R26–R29 映射；右键五种使用模式（投掷/放置/吸引/抓钩/食用）、E 装填发射器、蒸汽/油面/爆炸/磁铁/抓钩/黄桃 transformed 全部接入；补充球-球 R11 碰撞与磁铁放置首吸；18 文件 / 257 条单测。
+- 检查点 0、数据层 25 JSON、占位素材管线、文档与子路径验收、真实素材加载入口、WASD 八向移动/地形碰撞/脚位相机、六快捷格/列表背包/武器切换、手枪/刀基础攻击与训练靶、玩家生命/受击/死亡重开、3 个基础 AI 敌人、属性交互沙盒三条链、`rules.json` 运行时与第 9 节交互（`feature/Start` 基线 `7867917`）均已提交。
+- 模块 1「单层假 3D 墙 + 相机 2 倍」已实现并通过全量验收，待用户确认提交：`planWallFaces()` 派生墙顶与朝南侧面，`SpriteFactory` 画顶面/墙脚阴影/侧面三层，深度固定为地面 0 → 墙顶 1 → 阴影 2 → 墙面 4 → 敌人 9 → 玩家 10；19 文件 / 263 条单测。
 - 重开：HP 回满、默认库存重建、时间清零、训练靶/3 个敌人/投射物/沙盒对象/冰/油/蒸汽/放置道具/transformed 重建；UIScene 保持存活；刷新不续玩。
 - 初始持有 `fire_bottle` + `bowling_ball`，`pistol` + `knife` 为调试持有；快捷格初始为空，玩家在背包中手动放入或替换；数量 1 与武器归属为 P02/P08 工程占位（D17）；训练靶为 P12/D20；三敌为 P12/P17/D22；交互沙盒与规则数值占位为 D23/D24/D25。
-- 当前场景：`cave_test` 64×36 占位洞穴 + 玩家移动 + 程序化 HUD/背包 + 基础攻击/训练靶 + 玩家生命/死亡重开 + 3 个基础 AI 敌人 + 28 条 `rules.json` 交互规则（R25 延期待做）；无 Boss/正式敌人特技、道具拾取/回收、音效。
+- 当前场景：`cave_test` 64×36 占位洞穴（单层假 3D 墙：墙顶 + 朝南侧面 + 墙脚阴影，2 倍镜头）+ 玩家移动 + 程序化 HUD/背包 + 基础攻击/训练靶 + 玩家生命/死亡重开 + 3 个基础 AI 敌人 + 28 条 `rules.json` 交互规则（R25 延期待做）；无 Boss/正式敌人特技、道具拾取/回收、音效。
 - 未交付真实 PNG 时，100 条视觉素材仍为**内存占位纹理**，零素材请求；玩家 7 张 sheet 注册 12 条动画。
 - 被 assets JSON 引用的真实文件放入 `public/assets` 并执行 `npm run assets:manifest` 后会优先加载；缺失或加载失败自动回退占位。
 - 验收脚本可读 `scene.playerFoot` / `scene.playerVelocity` / `scene.playerAnimation` / `scene.trainingTarget` / `scene.enemies` / `scene.playerHealth` / `scene.status` / `scene.lastAttack` / `scene.projectiles` / `scene.lastThrow` / `scene.lastPayload` / `scene.lastSpringLaunch` / `scene.springLaunches` / `scene.lastLanding` / `scene.lastBlast` / `scene.lastAttract` / `scene.lastTether` / `scene.lastLauncher` / `scene.lastItemCollision` / `scene.lastStatus` / `scene.lastContact` / `scene.lastSteam` / `scene.sandboxObjects` / `scene.surfaceIce` / `scene.surfaceOil` / `scene.waterBlockersDisabled` / `scene.steamClouds` / `scene.throwables` / `scene.items` / `scene.playerStatus` / `scene.transformed` / `scene.debugSupply`；库存与生命状态经 `__RUN_STATE__.inventory` / `__RUN_STATE__.health` 只读检查。
