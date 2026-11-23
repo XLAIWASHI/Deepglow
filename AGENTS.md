@@ -7,7 +7,7 @@
 - Phaser 3.90.0 + TypeScript `~5.9.3`（strict）+ Vite 7 + Vitest 4；Node `>= 20.19`。
 - 逻辑分辨率 `1024×576`，`TILE_SIZE = 16`，`Scale.NONE + setZoom` 做整数/分数缩放。
 - 入口 `src/main.ts`：先创建唯一 `RunState`，通过构造函数注入 `GameScene` 与 `UIScene`；可见性守卫与场景共用该实例。
-- 当前为 Day-1 移动、库存、基础攻击、生命与交互沙盒场景：64×36 占位洞穴 + WASD 八向移动、Arcade 墙体碰撞、相机跟随、六快捷格 + 列表背包 + 手动替换 + 武器切换 + 滚轮选格/滚列表 + 手枪/刀基础攻击 + 一个静止训练靶 + 玩家 HP/受击/死亡重开 + 3 个调试点生成的正式敌人（基础索敌/追击/接触伤害）+ 右键投掷火/冰瓶与球（燃烧、深水结冰、弹簧 R19 三条沙盒链）；无 `rules.json` 实体规则/Boss/正式敌人特技、道具拾取/使用、弹药/换弹。
+- 当前为 Day-1 移动、库存、基础攻击、生命与交互沙盒场景：64×36 占位洞穴 + WASD 八向移动、Arcade 墙体碰撞、相机跟随、六快捷格 + 列表背包 + 手动替换 + 武器切换 + 滚轮选格/滚列表 + 手枪/刀基础攻击 + 一个静止训练靶 + 玩家 HP/受击/死亡重开 + 3 个调试点生成的正式敌人（基础索敌/追击/接触伤害）+ 右键五种使用模式（投掷/放置/吸引/抓钩/食用）+ `rules.json` 29 条规则中 28 条可执行（R25 延期）；无 Boss/正式敌人特技、道具拾取/回收、弹药/换弹。
 
 ## 硬约束
 
@@ -26,7 +26,7 @@
 2. 每个检查点**只做一个提交**；提交前给出完整 diff（含未跟踪）、类型检查、单测、构建与浏览器结果。
 3. 未获明确确认不得提交，也不得连续提交。
 4. 提交范围只含本步文件；排除 `temp/`、`dist/`、受保护设计文档、PNG、`交互规则表.xlsx`。
-5. 新增临时偏差项从 D24 起编号（D20 训练靶、D21 生命、D22 三敌人、D23 交互沙盒已用）；先检查 `实现差异清单.md` 现有 D 表。
+5. 新增临时偏差项从 D27 起编号（D20 训练靶、D21 生命、D22 三敌人、D23 交互沙盒、D24 规则映射、D25 第 9 节交互占位、D26 球-球碰撞/磁铁首吸已用）；先检查 `实现差异清单.md` 现有 D 表。
 
 ## 常用校验
 
@@ -41,7 +41,7 @@ npm run validate:data:strict   # 100 error / exit 1（无 PNG，预期）
 npm run validate:assets        # 无 PNG 时如实报 0 项、exit 0
 ```
 
-- 单测当前 245 条（18 个文件）；step 6 覆盖 `InventoryState` 默认 loadout、空槽分配、显式手动替换、自动分配不替换、同道具唯一、滚轮选槽、选槽与武器切换；step 7 覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中；step 8 覆盖 `Damageable`/`PlayerHealth` 扣血、击杀、无敌帧边界、死亡后拒绝伤害、重置与重开后 HP/库存/时间复位；step 9 覆盖三敌配置唯一性、可受伤/死亡/重置、索敌范围与归一化追击、每敌接触门控、不同敌人连续接触仍受玩家无敌帧限制；step 10a 覆盖选择器、五条运行时配方、点燃/烧焦、冻结/融冰/到期/玩家格保护、弹簧参数与伪高度、滚动摩擦、库存消耗/发放/revision。
+- 单测当前 257 条（18 个文件）；step 6 覆盖 `InventoryState` 默认 loadout、空槽分配、显式手动替换、自动分配不替换、同道具唯一、滚轮选槽、选槽与武器切换；step 7 覆盖瞄准归一化、冷却门控、近战距离/夹角、投射物射程/单次命中；step 8 覆盖 `Damageable`/`PlayerHealth` 扣血、击杀、无敌帧边界、死亡后拒绝伤害、重置与重开后 HP/库存/时间复位；step 9 覆盖三敌配置唯一性、可受伤/死亡/重置、索敌范围与归一化追击、每敌接触门控、不同敌人连续接触仍受玩家无敌帧限制；step 10a 覆盖选择器、点燃/烧焦、冻结/融冰/到期/玩家格保护、弹簧参数与伪高度、滚动摩擦、库存消耗/发放/revision；step 10b 覆盖 `rules.json` 匹配（含 `not_states`）、4 条可执行规则与 25 条 tbd 骨架、R19 方向、R20 有符号冲量；第 9 节覆盖 28 条可执行规则、R25 延期、水火油风蒸汽/爆炸/磁铁/抓钩/黄桃/发射器、`throw` / `place` / `attract` / `tether` / `consume` 五种使用模式，以及球-球 R11 碰撞与磁铁首吸倍率。
 - `dev` / `build` / `build:subpath` 会自动重生成 manifest；`test` / `typecheck` 使用已提交版本。
 - 换图流程：放文件 → `npm run assets:manifest` → 重启 dev；删文件后再执行一次 manifest 复原。
 - 三壳构建（Git Bash / cmd / PowerShell）都应执行 `npm run build:subpath` 成功，且 `dist/index.html` 引用 `/demo/assets/...`。
@@ -73,25 +73,29 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - `TerrainGrid` 越界语义：`null`/`-1`、不可走、碰撞、摩擦 1。
 - 验收钩子只在 DEV 或精确 `?debug=1` 下暴露 `__GAME__/__RUN_STATE__`，属性只读、不提供修改接口；不得参与游戏逻辑。
 - 攻击只读 `RunState.inventory.currentWeapon` 与 `weapons.json`；瞄准用 `pointer.worldX/worldY`；左键攻击；背包打开或 GameScene 暂停时不攻击。手枪投射物/刀近战的纯数学与冷却在 `src/systems/combat/attack.ts`，不依赖 Phaser。
-- 右键投掷当前快捷格道具，只接受 `use.mode='throw'`；速度/射程读 `use.speed / use.range_px`，工程常量只有 250ms 冷却、12px 命中半径、-8px 出生偏移。瓶子撞墙/进入深水/射程结束爆开，球撞墙或未冻结深水停住；左键攻击与右键投掷互不替代。
+- 右键按当前快捷格道具的 `use.mode` 分派：`throw` 投掷、`place` 放置（炸弹自动 armed）、`attract` 放置磁铁（放置当帧强吸一次，之后每 500ms 吸附）、`tether` 抓钩、`consume` 食用；速度/射程读 `use.speed / use.range_px`，工程常量集中在 D23/D25/D26。左键攻击与右键使用互不替代；靠近已放置发射器时右键转向，`E` 装填当前快捷格的 `launchable` 道具后再右键发射（R23，D25 占位）。瓶子撞墙/进入深水/射程结束爆开，球撞墙或未冻结深水停住；投出/滚停的球可经 R11 互相撞动（D26）。
 - 训练靶（D20）只在 `cave_test` 场景内硬编码，不写入 `src/data/levels/cave.json`；HP/位置/近战半角/复活时间均为工程占位，不当作正式敌人数值。
 - 生命/伤害纯逻辑在 `src/systems/combat/health.ts`（`Damageable` / `PlayerHealth`），不依赖 Phaser；玩家生命由唯一 `RunState.health` 持有，重开调用 `RunState.reset()` 重建库存、生命与时间。
 - 受伤/死亡/显隐/可选复活的 Phaser 目标统一用 `CombatTarget`；训练靶与 3 个敌人共用，不在 GameScene 复制目标代码。
 - 三敌人运行期数值集中在 `src/systems/combat/enemyRoster.ts`（D22）：只在 `cave_test` 调试点生成，不写入 `levels/cave.json`；HP/速度/接触伤害/索敌/间隔/点位均为 P12/P17 工程占位；只做索敌范围内直线追击与接触伤害，无发光甲虫俯冲、史莱姆跳跃、蠕虫钻地、寻路、掉落、复活。
 - 接触伤害先过每敌 `ContactAttackGate`，再由 `PlayerHealth` 的 800ms 无敌帧最终门控；registry 用 `scene.enemies` 提供三敌快照（`scene.slime` 已移除）。
 - 玩家受击闪白 80ms、无敌帧 800ms、接触伤害 10 均为工程占位；UIScene 右上角绘制 HP 条与 `HP 当前/最大` 文本，HP 归零暂停 GameScene 并显示失败遮罩，R/Enter 重开。重开从 UIScene 使用 `scene.stop(GameScene)` + `scene.launch(GameScene)`，不能用 `ScenePlugin.start`（会关闭 UIScene）。
-- 交互核心在 `src/systems/interaction/**`，不依赖 Phaser；运行时配方只能用 tags/capabilities/attributes/states/events/calculators/effects 选择，禁止按 `itemId` 分支。5 条配方只是 10a 临时实现，10b 必须映射回 `rules.json`；`rules.json` 从未被运行时读取，其 `effects/selectors/limits/dedup` 仍是 D10 的 `tbd` 骨架（条目 `certainty` 保留设计原文）。
+- 交互核心在 `src/systems/interaction/**`，不依赖 Phaser；规则选择只能用 tags/capabilities/attributes/states/not_states/events/calculators/effects，禁止按 `itemId` 分支。运行时只从 `src/data/interaction/rules.json` 读取规则：29 条中 28 条可执行（R03–R18、R21–R24、R26–R29 与原有 R01/R02/R19/R20），R25 延期到第一层正式内容；R01 只释放 heat/cold/water/oil/wind，路径仍为 `projectile_hit` / `range_end`；R02 点燃只走 `collision`；10a 的 `runtimeRecipes.ts` 已删除，不得恢复第二套规则逻辑。
 - 深水按「静态 blocker 阻挡、运行时冰覆盖通行」处理（D16/D23）；`SurfaceGrid` 仅内存维护冰格，按格启停 blocker body，静态 `terrain.json` / `TerrainGrid` 不改。
 - D23 占位集中在 `buildFromDesign.ts`（藤蔓/弹簧/水池）与 `INTERACTION_PLACEHOLDERS`；调试补给与只读验收钩子共用 `isDebugEnabled()`（DEV 或精确 `?debug=1`），不得进入默认库存或参与游戏逻辑。
-- 投出的 `recoverable` 球当前不实现拾取/回收，只保留运行时对象；不要声称已支持道具回收。
+- 投出的 `recoverable` 球当前不实现拾取/回收，只保留运行时对象；R18 捕获只把目标锁定/停下，不自动拾取；不要声称已支持道具回收。
+- 第 9 节交互的工程占位集中在 `INTERACTION_PLACEHOLDERS` 与 D25：蒸汽、油、风、爆炸、磁铁、抓钩、发射器、黄桃 transformed 数值均为占位；R25 延期，不当作设计定案。
 
 ## 当前状态（2026-11-23）
 
-- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`、真实素材加载 `3303f88`、八向移动/脚位相机/地形碰撞 `71b15d8`、六快捷格/列表背包/武器切换 `0601a6e`、手枪/刀基础攻击与训练靶 `d2aa3b4`、玩家生命/受击/死亡重开 `f507449`、第一层 3 个普通敌人与基础 AI `f822140`。
+- 已提交：检查点 0 `5902965`、数据层 `de4fcca`、占位素材管线 `e1af951`、文档与子路径验收 `fa5d9a2`、真实素材加载 `3303f88`、八向移动/脚位相机/地形碰撞 `71b15d8`、六快捷格/列表背包/武器切换 `0601a6e`、手枪/刀基础攻击与训练靶 `d2aa3b4`、玩家生命/受击/死亡重开 `f507449`、第一层 3 个普通敌人与基础 AI `f822140`、属性交互沙盒三条链 `a8a44f1`。
 - step 9 已提交 `f822140`：`glow_beetle` / `green_slime` / `burrowing_worm` 从 `gameplay/enemies.json` 按 ID 生成，复用 `CombatTarget` / `Damageable` / `RunState.health`；D22 集中占位 HP 20/速度 40/接触伤害 10/索敌 240px/接触间隔 800ms，点位 `(12,6)` / `(10,12)` / `(5,10)`；只在 `cave_test` 生成，调试史莱姆已移除，训练靶保留；接触伤害先过每敌门控再过玩家无敌帧；registry 为 `scene.enemies`。
-- step 10a 已实现并通过全量验收，待用户确认提交：右键投掷火/冰瓶与球；可燃藤蔓点燃/4s 烧焦；沙盒深水池 `45..47 × 6..8` 冻结 9 格、可走上冰面、火瓶融冰恢复 blocker；球命中弹簧触发 R19（120/240/500）、伪高度约 30px 后落地。数据契约补可选 `payload` / `component_params`，D23 集中占位；调试补给只在 DEV/`?debug=1`。18 文件 / 245 条单测、build / 三壳 build:subpath / 数据与素材校验 / dev 完整三条链 + 生产子路径火链、弹簧链与冰冻结冒烟均通过；`rules.json` 仍是 D10 `tbd` 骨架且未被运行时读取，10b 必须映射回 JSON 规则。
-- 重开保持 UIScene 存活（stop + launch），HP/库存/时间/训练靶/3 个敌人/投射物/沙盒对象/冰覆盖全部复位；刷新不续玩。
-- 不做 `rules.json` 实体规则、Boss、第一层闭环、正式敌人特技（俯冲/跳跃/钻地）、第二层、道具拾取/使用、弹药/换弹；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
+- step 10a 已提交 `a8a44f1`：右键投掷火/冰瓶与球；可燃藤蔓点燃/4s 烧焦；沙盒深水池 `45..47 × 6..8` 冻结 9 格、可走上冰面、火瓶融冰恢复 blocker；球命中弹簧触发 R19（120/240/500）、伪高度约 30px 后落地。数据契约补可选 `payload` / `component_params`，D23 集中占位；调试补给只在 DEV/`?debug=1`。
+- step 10b 已实现并通过全量验收，待用户确认提交：删除 `runtimeRecipes.ts`，R01/R02/R19/R20 改由 `rules.json` 驱动；第 9 节连续补齐 R03–R18、R21–R24、R26–R29，共 28 条可执行，R25 延期待做；新增 `release_payload` 效果与 `not_states` 选择器；右键五种使用模式、E 装填发射器、蒸汽/油面/爆炸/磁铁/抓钩/黄桃 transformed 全部接入；18 文件 / 256 条单测。不声称“交互系统完全完成”。
+- 第 9 节浏览器验收（dev）：火瓶点燃藤蔓后水熄灭并生成蒸汽、玩家被蒸汽扣血且 scalded；冰冻结 9 格；油覆盖 13 格且降低摩擦；炸弹放置后被手枪击中爆炸 R16；磁铁 R17 吸引并 R18 锁定球；抓钩 R22 把玩家拉向锚点；E 装填炸弹后右键发射 R23；黄桃 R26 transformed 且攻击伤害不变；移动/攻击/死亡重开回归通过，重开后 HP/库存/时间/敌人/沙盒/冰/油/道具/transformed 全部复位，无运行时错误。
+- 第 9 节补充（待确认提交）：球-球碰撞走 R11，已滚停的保龄球可被第二颗球撞动，`scene.lastItemCollision` 记录冲量/伤害；磁铁放置当帧以 3x 首吸立即触发 R17，随后每 500ms 周期吸附；`attractForce` 不再重复除质量。18 文件 / 257 条单测；浏览器验证球速 0→103、零运行时错误。斥力球保持原设计路径。
+- 重开保持 UIScene 存活（stop + launch），HP/库存/时间/训练靶/3 个敌人/投射物/沙盒对象/冰/油/蒸汽/放置道具/transformed 全部复位；刷新不续玩。
+- 不做 R25（延期待做）、Boss、第一层闭环、正式敌人特技（俯冲/跳跃/钻地）、第二层、道具拾取/回收、弹药/换弹；真实 `cave`/`ocean` 布局与 objects 完整路径表仍等用户/策划提供；audio/fonts 待素材交付后补。
 
 ## 关键文件
 
@@ -110,8 +114,8 @@ npm run data:build   # dump → 25 JSON + docs/验收追踪.md + tests/fixtures/
 - 生命/伤害纯逻辑：`src/systems/combat/health.ts`
 - 通用战斗目标：`src/systems/combat/CombatTarget.ts`
 - 三敌人占位配置/追击/接触门控：`src/systems/combat/enemyRoster.ts`
-- 交互纯逻辑：`src/systems/interaction/{selector,calculators,height,surfaceGrid,runtimeRecipes,world}.ts`
-- 调试开关：`src/game/debug.ts`（DEV 或精确 `?debug=1`；验收钩子与 D23 补给）
+- 交互纯逻辑：`src/systems/interaction/{selector,calculators,height,surfaceGrid,ruleEngine,world}.ts`
+- 调试开关：`src/game/debug.ts`（DEV 或精确 `?debug=1`；验收钩子与 D23/D25 调试补给）
 - 局内状态：`src/game/RunState.ts`（库存、生命、时间、重开）
 - 地形查询：`src/systems/map/TerrainGrid.ts`
 - 场景：`src/scenes/{BootScene,GameScene,UIScene}.ts`

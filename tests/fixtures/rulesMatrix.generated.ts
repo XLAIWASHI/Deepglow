@@ -634,7 +634,10 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "不重复释放；风沿原投掷方向",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D10",
+      "D24",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -649,7 +652,10 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "无燃料不无限自燃",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D10",
+      "D24",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -664,7 +670,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "晚进入未冻结对象走R08；Boss抗冻建议",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12",
+      "P17"
     ]
   },
   {
@@ -679,7 +687,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "先汇总再结算；油料不直接消失",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -694,7 +704,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "汽化、冷却、蒸汽携热共享预算，不重复扣血",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -709,7 +721,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "保存底层；湿物冻结阈值单独配置",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -724,7 +738,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "玩家占用融冰格时暂留承载，离开后恢复",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12"
     ]
   },
   {
@@ -739,7 +754,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "不假定在冰上所有物体都减速",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12",
+      "P17"
     ]
   },
   {
@@ -754,7 +771,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "源扣除热；不搬走整棵燃烧植物",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11"
     ]
   },
   {
@@ -769,7 +787,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "不能用一击删除全部地表燃料",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11"
     ]
   },
   {
@@ -784,7 +803,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "固定墙不动但仍参与冲击；武器一次命中不双算",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11",
+      "P12"
     ]
   },
   {
@@ -799,7 +820,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "水油独立有限；fuel不是额外复制的一份油燃料",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P01",
+      "P11"
     ]
   },
   {
@@ -814,7 +837,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "不加速；与角色主动移动控制分开",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12"
     ]
   },
   {
@@ -829,7 +853,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "普通子弹不因此成为通用火源",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P07"
     ]
   },
   {
@@ -844,7 +869,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "普通手放无landed冲击；炸弹2×120=240>门槛180（建议初值）",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P07"
     ]
   },
   {
@@ -859,7 +885,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "先标已触发；每tick最多32连锁建议",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P07",
+      "P11"
     ]
   },
   {
@@ -874,7 +902,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "默认支持道具而非仅金属；中心捕获不震荡",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P13"
     ]
   },
   {
@@ -889,7 +918,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "是否自动入背包待确认；不强制吞球",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P13"
     ]
   },
   {
@@ -904,7 +934,10 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "瓶子先碎；同对象弹射冷却；场景弹簧/磁铁是否可弹为建议",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D10",
+      "D24",
+      "P05",
+      "P12"
     ]
   },
   {
@@ -919,7 +952,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "炸弹是否炸由R15；弹簧落地恢复机关",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D10",
+      "D24",
+      "P12"
     ]
   },
   {
@@ -934,7 +969,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "移动重置停止计时；不是持续护盾",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P13"
     ]
   },
   {
@@ -949,7 +985,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "敌人停玩家前2格；避墙且不拉远近端目标",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P05"
     ]
   },
   {
@@ -964,7 +1001,7 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "同一库存/场景实例，发射失败回滚；禁止复制载荷；输入状态隔离",
     "certainty": "tbd",
     "tbd_refs": [
-      "D10",
+      "D25",
       "P06"
     ]
   },
@@ -980,7 +1017,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "攻击旋转不默认摧毁/引爆；方向符号待定",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P06"
     ]
   },
   {
@@ -995,7 +1033,9 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "换层再回来不能重复刷",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D10",
+      "D25",
+      "P10"
     ]
   },
   {
@@ -1010,7 +1050,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "攻击变化/时长/恢复条件待确认",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P10"
     ]
   },
   {
@@ -1025,7 +1066,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "伤害与碰撞能量不双算；装备不当场景实体",
     "certainty": "confirmed",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12"
     ]
   },
   {
@@ -1040,7 +1082,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "不要求本体可燃；湿度/冷量可清除热",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P11"
     ]
   },
   {
@@ -1055,7 +1098,8 @@ export const RULE_DESIGN_SNAPSHOT: RuleDesignSnapshot[] = [
     "design_dedup": "建议每目标500ms一次；不重复叠一份scalded伤害",
     "certainty": "suggested",
     "tbd_refs": [
-      "D10"
+      "D25",
+      "P12"
     ]
   }
 ];

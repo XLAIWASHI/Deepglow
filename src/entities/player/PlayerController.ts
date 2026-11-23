@@ -36,6 +36,7 @@ export class PlayerController {
   private readonly idleKey: string;
   private facing: PlayerFacing = 'down';
   private currentAnimation: string;
+  private speedMultiplier = 1;
 
   constructor(
     private readonly sprite: Phaser.Physics.Arcade.Sprite,
@@ -56,7 +57,8 @@ export class PlayerController {
     const moving = move.x !== 0 || move.y !== 0;
     if (moving) this.facing = facingFromMove(move, this.facing);
 
-    this.body.setVelocity(move.x * this.speed, move.y * this.speed);
+    const speed = this.speed * this.speedMultiplier;
+    this.body.setVelocity(move.x * speed, move.y * speed);
 
     const animation = moving ? runAnimationKeyFor(this.facing) : this.idleKey;
     this.playAnimation(animation);
@@ -66,6 +68,10 @@ export class PlayerController {
       velocity: { x: this.body.velocity.x, y: this.body.velocity.y },
       animation,
     };
+  }
+
+  setSpeedMultiplier(multiplier: number): void {
+    this.speedMultiplier = Math.max(0, multiplier);
   }
 
   /** 场景暂停时清零速度，避免恢复后的第一帧用旧速度位移。 */

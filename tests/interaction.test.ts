@@ -8,6 +8,7 @@ import {
   INTERACTION_PLACEHOLDERS,
   freezeBudget,
   igniteCheck,
+  landingImpulse,
   meltBudget,
   netHeatBudget,
   payloadBudget,
@@ -15,13 +16,19 @@ import {
   springLaunch,
 } from '../src/systems/interaction/calculators';
 import { heightAtRest, launchHeight, stepHeight } from '../src/systems/interaction/height';
-import { matchingRecipes, RUNTIME_RECIPES } from '../src/systems/interaction/runtimeRecipes';
+import {
+  EXECUTABLE_RULES,
+  matchingRules,
+  ruleByDesignId,
+} from '../src/systems/interaction/ruleEngine';
 import { matchesSelector, type InteractionEntity } from '../src/systems/interaction/selector';
 import { SurfaceGrid } from '../src/systems/interaction/surfaceGrid';
 import {
   InteractionWorld,
+  actorInteractionEntity,
   itemInteractionEntity,
   objectInteractionEntity,
+  resolveActorRuleEffects,
   type ObjectPlacement,
 } from '../src/systems/interaction/world';
 import { TerrainGrid } from '../src/systems/map/TerrainGrid';
@@ -68,22 +75,22 @@ function entity(overrides: Partial<InteractionEntity> = {}): InteractionEntity {
       'elemental.fuel': 6,
       'elemental.temperature': 0,
     },
-    states: { thermal: 'normal' },
+    states: {},
     position: { x: 0, y: 0 },
     ...overrides,
   };
 }
 
 describe('规则选择器', () => {
-  it('按标签、能力、属性、派生状态组合匹配', () => {
+  it('按标签、能力、属性、状态组合匹配', () => {
     expect(
       matchesSelector(
         {
           all_tags: ['plant', 'flammable'],
           attributes: [{ path: 'elemental.flammability', op: 'gte', value: 0.5 }],
-          states: [{ channel: 'thermal', is: 'normal' }],
+          states: [{ channel: 'thermal', is: 'burning' }],
         },
-        entity({ capabilities: { springable: true } }),
+        entity({ capabilities: { springable: true }, states: { thermal: 'burning' } }),
       ),
     ).toBe(true);
     expect(
@@ -94,8 +101,12 @@ describe('规则选择器', () => {
     ).toBe(false);
   });
 
-  it('none_tags / 缺失属性 / 状态不符都拒绝', () => {
+  it('none_tags / not_states / 缺失属性 / 状态不符都拒绝', () => {
     expect(matchesSelector({ none_tags: ['plant'] }, entity())).toBe(false);
+    expect(matchesSelector({ not_states: ['burning'] }, entity())).toBe(true);
+    expect(
+      matchesSelector({ not_states: ['burning'] }, entity({ states: { thermal: 'burning' } })),
+    ).toBe(false);
     expect(
       matchesSelector({ attributes: [{ path: 'elemental.missing', op: 'gt', value: 0 }] }, entity()),
     ).toBe(false);
@@ -105,34 +116,48 @@ describe('规则选择器', () => {
   });
 });
 
-describe('临时运行时配方只按能力选择', () => {
-  it('火瓶/冰瓶分别匹配不同载荷配方，改 id 不影响结果', () => {
-    const heat = matchingRecipes('projectile_hit', itemEntity('fire_bottle'));
-    const cold = matchingRecipes('projectile_hit', itemEntity('ice_bottle'));
-    expect(heat.map((recipe) => recipe.id)).toContain('heat_payload_burst');
-    expect(heat.map((recipe) => recipe.id)).not.toContain('cold_payload_burst');
-    expect(cold.map((recipe) => recipe.id)).toContain('cold_payload_burst');
-    expect(cold.map((recipe) => recipe.id)).not.toContain('heat_payload_burst');
+describe('rules.json 运行时规则只按能力/状态选择', () => {
+  it('火瓶/冰瓶都匹配 R01，改 id 不影响结果', () => {
+    const heat = matchingRules('projectile_hit', itemEntity('fire_bottle'));
+    const cold = matchingRules('projectile_hit', itemEntity('ice_bottle'));
+    expect(heat.map((rule) => rule.design_rule_id)).toContain('R01');
+    expect(cold.map((rule) => rule.design_rule_id)).toContain('R01');
 
     const renamed = { ...itemEntity('fire_bottle'), id: 'not_fire_bottle' };
-    expect(matchingRecipes('projectile_hit', renamed).map((recipe) => recipe.id)).toEqual(
-      heat.map((recipe) => recipe.id),
+    expect(matchingRules('projectile_hit', renamed).map((rule) => rule.id)).toEqual(
+      heat.map((rule) => rule.id),
     );
   });
 
-  it('弹簧碰撞需要来源带 springable 且目标有 spring 标签', () => {
+  it('R19 以弹簧为来源、springable 对象为目标', () => {
     const ball = itemEntity('bowling_ball');
     const { world } = createFixtures();
     const spring = world.objectEntity('spring');
-    expect(matchingRecipes('collision', ball, spring).map((recipe) => recipe.id)).toContain(
-      'spring_contact_launch',
+    expect(matchingRules('collision', spring, ball).map((rule) => rule.design_rule_id)).toContain(
+      'R19',
     );
     expect(
-      matchingRecipes('collision', itemEntity('fire_bottle'), spring).map((recipe) => recipe.id),
-    ).not.toContain('spring_contact_launch');
+      matchingRules('collision', ball, spring).map((rule) => rule.design_rule_id),
+    ).not.toContain('R19');
     expect(
-      matchingRecipes('collision', ball, objectInteractionEntity(world.objectState('flammable_vine'))),
-    ).not.toContain('spring_contact_launch');
+      matchingRules(
+        'collision',
+        spring,
+        objectInteractionEntity(world.objectState('flammable_vine')),
+      ).map((rule) => rule.design_rule_id),
+    ).not.toContain('R19');
+  });
+
+  it('R20 只匹配 airborne 状态，落地后才结算', () => {
+    const grounded = itemEntity('bowling_ball');
+    const airborne: InteractionEntity = { ...grounded, states: { motion: 'airborne' } };
+    expect(matchingRules('landed', grounded).map((rule) => rule.design_rule_id)).not.toContain(
+      'R20',
+    );
+    expect(matchingRules('landed', airborne).map((rule) => rule.design_rule_id)).toContain('R20');
+    expect(ruleByDesignId('R20').effects).toEqual([
+      { type: 'apply_impulse', calculator_id: 'landing_impulse' },
+    ]);
   });
 });
 
@@ -141,7 +166,8 @@ describe('火链：热量、点燃与烧焦', () => {
     const { world } = createFixtures();
     const fire = itemEntity('fire_bottle', VINE_CENTER.x, VINE_CENTER.y);
     const release = world.releasePayload(fire, 'projectile_hit', VINE_CENTER, 0);
-    expect(release.recipeIds).toContain('heat_payload_burst');
+    expect(release.ruleIds).toEqual(['r01_release_payload']);
+    expect(release.designRuleIds).toEqual(['R01']);
     expect(release.destroySource).toBe(true);
     expect(release.igniteTargets).toEqual(['flammable_vine']);
     expect(world.objectState('flammable_vine').burning).toBe(true);
@@ -152,6 +178,18 @@ describe('火链：热量、点燃与烧焦', () => {
     expect(vine.burning).toBe(false);
     expect(vine.charred).toBe(true);
     expect(objectInteractionEntity(vine).states.thermal).toBeUndefined();
+  });
+
+  it('normal 不是状态 ID；R02 拒绝已燃烧目标', () => {
+    const { world } = createFixtures();
+    expect(objectInteractionEntity(world.objectState('flammable_vine')).states).toEqual({});
+    expect(ruleByDesignId('R02').target.not_states).toEqual(['burning', 'frozen']);
+
+    const fire = itemEntity('fire_bottle', VINE_CENTER.x, VINE_CENTER.y);
+    expect(world.releasePayload(fire, 'projectile_hit', VINE_CENTER, 0).igniteTargets).toEqual([
+      'flammable_vine',
+    ]);
+    expect(world.releasePayload(fire, 'projectile_hit', VINE_CENTER, 10).igniteTargets).toEqual([]);
   });
 
   it('湿透的藤蔓被 net_heat_budget 压到点燃阈值以下', () => {
@@ -249,7 +287,8 @@ describe('球/弹簧链', () => {
   it('弹簧参数桥接 spring_impulse，retrigger 来自 D23', () => {
     const { world } = createFixtures();
     const result = world.springLaunchFor(itemEntity('bowling_ball'), 'spring');
-    expect(result?.recipe.designRuleId).toBe('R19');
+    expect(result?.designRuleId).toBe('R19');
+    expect(result?.ruleIds).toEqual(['r19_spring_launch']);
     expect(result?.launch).toEqual({ verticalVelocity: 120, gravity: 240, retriggerMs: 500 });
     expect(springLaunch({ spring_impulse: 420, vertical_velocity: 120, gravity: 240, retrigger_ms: 500 })).toEqual(
       result?.launch,
@@ -277,13 +316,170 @@ describe('球/弹簧链', () => {
     expect(payloadBudget(ITEM_CATALOG.get('bowling_ball')?.payload).radiusPx).toBe(16);
   });
 
-  it('运行时配方表只含本轮登记的五条', () => {
-    expect(RUNTIME_RECIPES.map((recipe) => recipe.id)).toEqual([
-      'heat_payload_burst',
-      'cold_payload_burst',
-      'ignite_flammable',
-      'spring_contact_launch',
-      'rolling_landing_impulse',
-    ]);
+  it('落地由 R20 结算，且冲量随垂直速度增加', () => {
+    const { world } = createFixtures();
+    const airborne: InteractionEntity = {
+      ...itemEntity('bowling_ball'),
+      states: { motion: 'airborne' },
+    };
+    const soft = world.resolveLanding(airborne, 10, -20);
+    const hard = world.resolveLanding(airborne, 30, -120);
+    expect(soft?.designRuleId).toBe('R20');
+    expect(soft?.ruleIds).toEqual(['r20_resolve_landing']);
+    expect(soft?.impulse).toBeCloseTo(4);
+    expect(hard?.impulse).toBeCloseTo(18);
+    expect(hard?.impulse).toBeGreaterThan(soft?.impulse ?? 0);
+    expect(landingImpulse(30, -120)).toBeCloseTo(18);
+    expect(landingImpulse(30, 120)).toBeCloseTo(6);
+    expect(world.resolveLanding(itemEntity('bowling_ball'), 30, -120)).toBeNull();
+  });
+
+  it('第 9 节 28 条可执行；R25 留 tbd', () => {
+    const ids = EXECUTABLE_RULES.map((rule) => rule.design_rule_id);
+    expect(ids).toHaveLength(28);
+    expect(ids).not.toContain('R25');
+    expect(ids).toContain('R23');
+    expect(ids).toContain('R29');
+  });
+});
+
+describe('第 9 节：水火油风与状态', () => {
+  function livingActor(id: string, x: number, y: number): InteractionEntity {
+    return actorInteractionEntity(id, x, y, {
+      tags: ['living', 'enemy'],
+      attributes: {
+        'physical.mass': 1,
+        'elemental.heat_capacity': 1,
+        'elemental.heat_retention': 0.8,
+      },
+    });
+  }
+
+  it('水熄灭燃烧对象并生成蒸汽；蒸汽按 R29 伤害并附加 scalded', () => {
+    const { world } = createFixtures();
+    world.releasePayload(itemEntity('fire_bottle', VINE_CENTER.x, VINE_CENTER.y), 'projectile_hit', VINE_CENTER, 0);
+    expect(world.objectState('flammable_vine').burning).toBe(true);
+
+    const water = world.releasePayload(
+      itemEntity('water_bottle', VINE_CENTER.x, VINE_CENTER.y),
+      'projectile_hit',
+      VINE_CENTER,
+      100,
+    );
+    expect(water.extinguishedTargets).toContain('flammable_vine');
+    expect(water.wetTargets).toContain('flammable_vine');
+    expect(water.steamClouds).toHaveLength(1);
+    expect(world.objectState('flammable_vine').burning).toBe(false);
+
+    const actor = livingActor('dummy', VINE_CENTER.x, VINE_CENTER.y);
+    const steam = world.steamTick([actor], 200);
+    expect(steam.ruleIds).toContain('r29_steam_damage');
+    expect(steam.effects[0]?.damage).toBeGreaterThan(0);
+    expect(steam.effects[0]?.statuses).toContain('scalded');
+  });
+
+  it('冰瓶冻结活体与油瓶覆盖地表', () => {
+    const { world, surface } = createFixtures();
+    const actor = livingActor('dummy', VINE_CENTER.x, VINE_CENTER.y);
+    const cold = world.releasePayload(
+      itemEntity('ice_bottle', VINE_CENTER.x, VINE_CENTER.y),
+      'projectile_hit',
+      VINE_CENTER,
+      0,
+      undefined,
+      [actor],
+    );
+    expect(cold.actorEffects[0]?.statuses).toContain('frozen');
+
+    const oil = world.releasePayload(
+      itemEntity('oil_flask', VINE_CENTER.x, VINE_CENTER.y),
+      'projectile_hit',
+      VINE_CENTER,
+      10,
+    );
+    expect(oil.oilTiles.length).toBeGreaterThan(0);
+    expect(world.objectState('flammable_vine').oilAmount).toBeGreaterThan(0);
+    const cell = surface.oilAt(4, 4);
+    expect(cell?.amount).toBeGreaterThan(0);
+    expect(surface.frictionAt(4, 4)).toBe(INTERACTION_PLACEHOLDERS.oilFrictionMultiplier);
+  });
+
+  it('风瓶按 R09 产出风向冲量', () => {
+    const { world } = createFixtures();
+    const wind = world.releasePayload(
+      itemEntity('wind_bottle', VINE_CENTER.x, VINE_CENTER.y),
+      'projectile_hit',
+      VINE_CENTER,
+      0,
+    );
+    expect(wind.ruleIds).toContain('r09_wind_transport_heat');
+    expect(wind.windImpulse).not.toBeNull();
+  });
+
+  it('爆炸按距离衰减并输出 R16', () => {
+    const { world } = createFixtures();
+    const bomb = itemEntity('bomb', VINE_CENTER.x, VINE_CENTER.y);
+    const actor = livingActor('dummy', VINE_CENTER.x + 8, VINE_CENTER.y);
+    const blast = world.blastAt(bomb, VINE_CENTER, 48, 360, [actor]);
+    expect(blast.ruleIds).toContain('r16_blast_area');
+    expect(blast.effects[0]?.damage).toBeGreaterThan(0);
+    expect(blast.effects[0]?.impulse).toBeGreaterThan(0);
+  });
+
+  it('磁铁吸引可响应对象；抓钩对锚点给出反向拉力', () => {
+    const { world } = createFixtures();
+    const magnet = itemEntity('magnet', VINE_CENTER.x, VINE_CENTER.y);
+    const ball = itemEntity('bowling_ball', VINE_CENTER.x + 20, VINE_CENTER.y);
+    const attract = world.attractTick(magnet, VINE_CENTER, 96, [ball]);
+    expect(attract.ruleIds).toContain('r17_attract_responsive');
+    expect(attract.effects[0]?.impulse).toBeGreaterThan(0);
+
+    const hook = itemEntity('grapple_hook', VINE_CENTER.x, VINE_CENTER.y);
+    const anchor = objectInteractionEntity(world.objectState('flammable_vine'));
+    const tether = world.tetherTo(hook, anchor, 800);
+    expect(tether.ruleIds).toContain('r22_tether_pull');
+    expect(tether.impulse).toBe(0);
+    expect(tether.direction).not.toBeNull();
+  });
+
+  it('球-球碰撞走 R11，磁铁放置首吸倍率放大冲量（D26）', () => {
+    const ball = itemEntity('bowling_ball', 0, 0);
+    const other = itemEntity('bowling_ball', 12, 0);
+    const rules = matchingRules('collision', ball, other);
+    expect(rules.map((rule) => rule.design_rule_id)).toContain('R11');
+    const effect = resolveActorRuleEffects('collision', ball, other, {
+      mass: 4,
+      speed: 200,
+      impulse: 400,
+      direction: { x: 1, y: 0 },
+    });
+    expect(effect.impulse).toBeGreaterThan(0);
+    expect(effect.damage).toBeGreaterThan(0);
+
+    const { world } = createFixtures();
+    const magnet = itemEntity('magnet', VINE_CENTER.x, VINE_CENTER.y);
+    const target = itemEntity('bowling_ball', VINE_CENTER.x + 20, VINE_CENTER.y);
+    const normal = world.attractTick(magnet, VINE_CENTER, 96, [target]);
+    const boosted = world.attractTick(magnet, VINE_CENTER, 96, [target], 3);
+    expect(boosted.effects[0]?.impulse).toBeCloseTo(
+      (normal.effects[0]?.impulse ?? 0) * 3,
+    );
+  });
+
+  it('黄桃 consume 触发 R26 transformed', () => {
+    const peach = itemEntity('yellow_peach');
+    const player = actorInteractionEntity('player', 0, 0, {
+      tags: ['player'],
+      attributes: { 'physical.mass': 2 },
+    });
+    const rules = matchingRules('consume', peach, player);
+    expect(rules.map((rule) => rule.design_rule_id)).toContain('R26');
+  });
+
+  it('发射器 fire 事件匹配 R23 launchable 载荷', () => {
+    const launcher = itemEntity('item_launcher');
+    const bomb = itemEntity('bomb');
+    const rules = matchingRules('fire', launcher, bomb);
+    expect(rules.map((rule) => rule.design_rule_id)).toContain('R23');
   });
 });

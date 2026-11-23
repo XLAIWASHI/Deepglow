@@ -285,6 +285,7 @@ const SELECTOR_KEYS = [
   'none_tags',
   'all_capabilities',
   'states',
+  'not_states',
   'attributes',
 ];
 const EFFECT_KEYS = [
@@ -923,6 +924,22 @@ export class Validator {
         });
       }
     }
+    const notStates = selector['not_states'];
+    if (notStates !== undefined) {
+      const arr = arrayOf(notStates);
+      if (!arr) {
+        this.report.error(fileLabel, `${path}.not_states`, '必须是数组');
+      } else {
+        arr.forEach((raw, index) => {
+          const stateId = strOf(raw);
+          if (!stateId) {
+            this.report.error(fileLabel, `${path}.not_states[${index}]`, '缺少状态 ID');
+          } else if (!this.stateIds.has(stateId)) {
+            this.report.error(fileLabel, `${path}.not_states[${index}]`, `未知状态 ID：${stateId}`);
+          }
+        });
+      }
+    }
     const attributes = selector['attributes'];
     if (attributes !== undefined) {
       const arr = arrayOf(attributes);
@@ -991,7 +1008,7 @@ export class Validator {
       if (!calculator || !(CALCULATOR_IDS as readonly string[]).includes(calculator)) {
         this.report.error(fileLabel, `${path}.calculator_id`, `未注册的计算器：${String(calculator)}`);
       }
-    } else if (type && type !== 'activate' && type !== 'tbd') {
+    } else if (type && type !== 'activate' && type !== 'destroy' && type !== 'tbd') {
       this.report.error(
         fileLabel,
         `${path}.calculator_id`,

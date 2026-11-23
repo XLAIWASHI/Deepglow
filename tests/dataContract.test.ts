@@ -146,14 +146,59 @@ describe('规则骨架（D10）', () => {
     );
   });
 
-  it('effects/selectors/limits/dedup 只做 tbd 骨架，不猜数值', () => {
+  it('第 9 节 28 条可执行；R25 留 tbd 延期待做', () => {
     for (const rule of RULES) {
-      expect(rule['effects']).toEqual([{ type: 'tbd' }]);
-      expect(rule['source']).toEqual({});
-      expect(rule['target']).toEqual({});
-      expect(rule['limits']).toEqual({});
-      expect(rule['dedup']).toBe('tbd');
+      const designId = String(rule['design_rule_id']);
+      if (designId === 'R25') {
+        expect(rule['effects'], designId).toEqual([{ type: 'tbd' }]);
+        expect(rule['source'], designId).toEqual({ any_tags: ['once_per_run'] });
+        expect(rule['target'], designId).toEqual({});
+        expect(rule['limits'], designId).toEqual({});
+        expect(rule['dedup'], designId).toBe('tbd');
+        expect((rule['tbd_refs'] as unknown[]).map(String), designId).toContain('D10');
+      } else {
+        expect(rule['effects'], designId).not.toEqual([{ type: 'tbd' }]);
+        expect(rule['dedup'], designId).not.toBe('tbd');
+        const refs = (rule['tbd_refs'] as unknown[]).map(String);
+        expect(refs.some((ref) => ref === 'D24' || ref === 'D25'), designId).toBe(true);
+      }
     }
+  });
+
+  it('10b 规则映射与沙盒三条链一致', () => {
+    const byDesignId = new Map(RULES.map((rule) => [String(rule['design_rule_id']), rule]));
+    expect(byDesignId.get('R01')?.['effects']).toEqual([
+      { type: 'release_payload', calculator_id: 'payload_budget' },
+      { type: 'destroy' },
+    ]);
+    expect(byDesignId.get('R01')?.['source']).toEqual({ all_tags: ['fragile'] });
+    expect(byDesignId.get('R01')?.['target']).toEqual({});
+
+    expect(byDesignId.get('R02')?.['source']).toEqual({
+      any_tags: ['heat_source', 'heat_carrier'],
+    });
+    expect(byDesignId.get('R02')?.['target']).toEqual({
+      any_tags: ['flammable', 'oiled'],
+      attributes: [
+        { path: 'elemental.flammability', op: 'gt', value: 0 },
+        { path: 'elemental.fuel', op: 'gt', value: 0 },
+      ],
+      not_states: ['burning', 'frozen'],
+    });
+    expect(byDesignId.get('R02')?.['effects']).toEqual([
+      { type: 'change_state', state_id: 'burning', calculator_id: 'ignite_check' },
+    ]);
+
+    expect(byDesignId.get('R19')?.['source']).toEqual({ all_tags: ['spring'] });
+    expect(byDesignId.get('R19')?.['target']).toEqual({ all_capabilities: ['springable'] });
+    expect(byDesignId.get('R19')?.['dedup']).toBe('contact_pair_cooldown');
+
+    expect(byDesignId.get('R20')?.['source']).toEqual({
+      states: [{ channel: 'motion', is: 'airborne' }],
+    });
+    expect(byDesignId.get('R20')?.['effects']).toEqual([
+      { type: 'apply_impulse', calculator_id: 'landing_impulse' },
+    ]);
   });
 
   it('certainty 为 confirmed 17 / suggested 11 / tbd 1', () => {
@@ -166,14 +211,20 @@ describe('规则骨架（D10）', () => {
     expect(RULES.find((rule) => rule['certainty'] === 'tbd')?.['design_rule_id']).toBe('R23');
   });
 
-  it('每条挂 D10，R23 追加 P06', () => {
+  it('R25 保留 D10；映射规则统一挂 D25，R23 追加 P06', () => {
     for (const rule of RULES) {
-      expect((rule['tbd_refs'] as unknown[]).map(String), String(rule['id'])).toContain('D10');
+      const refs = (rule['tbd_refs'] as unknown[]).map(String);
+      if (rule['design_rule_id'] === 'R25') expect(refs, String(rule['id'])).toContain('D10');
+      else {
+        expect(
+          refs.some((ref) => ref === 'D24' || ref === 'D25'),
+          String(rule['id']),
+        ).toBe(true);
+      }
     }
-    expect((RULES.find((rule) => rule['design_rule_id'] === 'R23')?.['tbd_refs'] as unknown[]).map(String)).toEqual([
-      'D10',
-      'P06',
-    ]);
+    expect(
+      (RULES.find((rule) => rule['design_rule_id'] === 'R23')?.['tbd_refs'] as unknown[]).map(String),
+    ).toEqual(['D25', 'P06']);
   });
 });
 

@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from '../types/common';
-import type { AttributeGroup, AttributeType } from '../types/interaction';
+import type { AttributeGroup, AttributeType, RuleDef } from '../types/interaction';
 import {
   CATEGORY_BY_ZH,
   SPLIT_STATE_ROWS,
@@ -167,6 +167,301 @@ const RULE_CERTAINTY: Record<string, 'confirmed' | 'suggested' | 'tbd'> = {
   R29: 'suggested',
 };
 
+/**
+ * 第 9 节一次性映射 28 条可理解规则；R25 需要第一层特殊怪生成流程，延期。
+ * 选择器只表达设计原文可确认的条件；数值预算仍由计算器占位。
+ */
+interface RuleRuntimeSpec {
+  source: RuleDef['source'];
+  target: RuleDef['target'];
+  effects: RuleDef['effects'];
+  limits: RuleDef['limits'];
+  dedup: RuleDef['dedup'];
+  intervalMs?: number;
+  tbdRefs: string[];
+}
+
+const RULE_RUNTIME_SPECS: Readonly<Record<string, RuleRuntimeSpec>> = {
+  R01: {
+    source: { all_tags: ['fragile'] },
+    target: {},
+    effects: [
+      { type: 'release_payload', calculator_id: 'payload_budget' },
+      { type: 'destroy' },
+    ],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D10', 'D24', 'P11', 'P12'],
+  },
+  R02: {
+    source: { any_tags: ['heat_source', 'heat_carrier'] },
+    target: {
+      any_tags: ['flammable', 'oiled'],
+      attributes: [
+        { path: 'elemental.flammability', op: 'gt', value: 0 },
+        { path: 'elemental.fuel', op: 'gt', value: 0 },
+      ],
+      not_states: ['burning', 'frozen'],
+    },
+    effects: [{ type: 'change_state', state_id: 'burning', calculator_id: 'ignite_check' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D10', 'D24', 'P11', 'P12'],
+  },
+  R19: {
+    source: { all_tags: ['spring'] },
+    target: { all_capabilities: ['springable'] },
+    effects: [{ type: 'launch', calculator_id: 'spring_launch' }],
+    limits: {},
+    dedup: 'contact_pair_cooldown',
+    tbdRefs: ['D10', 'D24', 'P05', 'P12'],
+  },
+  R20: {
+    source: { states: [{ channel: 'motion', is: 'airborne' }] },
+    target: {},
+    effects: [{ type: 'apply_impulse', calculator_id: 'landing_impulse' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D10', 'D24', 'P12'],
+  },
+  R03: {
+    source: { any_tags: ['cold_source'] },
+    target: { any_tags: ['living', 'water', 'water_source'], not_states: ['frozen'] },
+    effects: [{ type: 'change_state', state_id: 'frozen', calculator_id: 'freeze_budget' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P12', 'P17'],
+  },
+  R04: {
+    source: { any_tags: ['water_source'] },
+    target: { any_tags: ['flammable', 'living', 'water_source'] },
+    effects: [
+      { type: 'extinguish', calculator_id: 'consumed_steam_budget' },
+      { type: 'apply_status', state_id: 'wet', calculator_id: 'consumed_steam_budget' },
+    ],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11', 'P12'],
+  },
+  R05: {
+    source: { any_tags: ['water_source'] },
+    target: {},
+    effects: [
+      { type: 'consume_water_and_heat', calculator_id: 'consumed_steam_budget' },
+      { type: 'spawn_area', calculator_id: 'steam_budget', area: 'steam', duration_ms: 5000 },
+    ],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11', 'P12'],
+  },
+  R06: {
+    source: { any_tags: ['cold_source'] },
+    target: { any_tags: ['water', 'water_source', 'wet'] },
+    effects: [{ type: 'change_state', state_id: 'frozen', calculator_id: 'freeze_budget' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11', 'P12'],
+  },
+  R07: {
+    source: { any_tags: ['heat_source', 'heat_carrier'] },
+    target: { states: [{ channel: 'thermal', is: 'frozen' }] },
+    effects: [{ type: 'change_attribute', calculator_id: 'melt_budget' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P12'],
+  },
+  R08: {
+    source: { any_tags: ['cold_source', 'cold_zone'] },
+    target: { any_tags: ['living'], not_states: ['frozen'] },
+    effects: [{ type: 'apply_status', state_id: 'slowed', calculator_id: 'slow_factor' }],
+    limits: {},
+    dedup: 'area_target_interval',
+    intervalMs: 500,
+    tbdRefs: ['D25', 'P12', 'P17'],
+  },
+  R09: {
+    source: { any_tags: ['wind_source'] },
+    target: { any_tags: ['heat_source', 'heat_carrier', 'flammable'] },
+    effects: [
+      { type: 'apply_impulse', calculator_id: 'wind_heat_transfer' },
+      { type: 'change_attribute', calculator_id: 'wind_heat_transfer' },
+    ],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11'],
+  },
+  R10: {
+    source: { any_tags: ['impact_source', 'wind_source', 'rolling_object'] },
+    target: { states: [{ channel: 'thermal', is: 'burning' }] },
+    effects: [{ type: 'extinguish', calculator_id: 'flame_disperse' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11'],
+  },
+  R11: {
+    source: { any_tags: ['wind_source', 'repulsion_source', 'impact_source', 'rolling_object'] },
+    target: { all_capabilities: ['pushable'] },
+    effects: [
+      { type: 'apply_impulse', calculator_id: 'effective_impulse' },
+      { type: 'damage', calculator_id: 'collision_damage' },
+    ],
+    limits: {},
+    dedup: 'contact_pair_cooldown',
+    tbdRefs: ['D25', 'P11', 'P12'],
+  },
+  R12: {
+    source: { any_tags: ['oil_source'] },
+    target: {},
+    effects: [{ type: 'change_attribute', calculator_id: 'oil_spread' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P01', 'P11'],
+  },
+  R13: {
+    source: { any_tags: ['ice', 'oil'] },
+    target: { any_tags: ['player', 'living', 'rolling_object'] },
+    effects: [{ type: 'change_attribute', calculator_id: 'friction_multiplier' }],
+    limits: {},
+    dedup: 'contact_pair_cooldown',
+    tbdRefs: ['D25', 'P12'],
+  },
+  R14: {
+    source: { any_tags: ['impact_source', 'heat_source'] },
+    target: { all_tags: ['detonatable'], not_states: ['triggered', 'broken'] },
+    effects: [{ type: 'activate', calculator_id: 'detonate_check' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P07'],
+  },
+  R15: {
+    source: { any_tags: ['impact_source', 'rolling_object'] },
+    target: {
+      all_tags: ['detonatable'],
+      states: [{ channel: 'lifecycle', is: 'armed' }],
+      not_states: ['triggered'],
+    },
+    effects: [{ type: 'activate', calculator_id: 'impact_impulse' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P07'],
+  },
+  R16: {
+    source: { any_tags: ['explosive'] },
+    target: { any_tags: ['damageable', 'flammable', 'pushable', 'detonatable'] },
+    effects: [
+      { type: 'spawn_area', calculator_id: 'blast_falloff', area: 'blast' },
+      { type: 'damage', calculator_id: 'blast_falloff' },
+      { type: 'apply_impulse', calculator_id: 'radial_impulse' },
+    ],
+    limits: { max_targets: 32, max_chain: 32, max_radius_px: 96 },
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P07', 'P11'],
+  },
+  R17: {
+    source: { any_tags: ['attraction_source'] },
+    target: {
+      attributes: [{ path: 'physical.magnetic_response', op: 'gt', value: 0 }],
+      not_states: ['locked'],
+    },
+    effects: [{ type: 'apply_impulse', calculator_id: 'attract_force' }],
+    limits: {},
+    dedup: 'area_target_interval',
+    intervalMs: 500,
+    tbdRefs: ['D25', 'P13'],
+  },
+  R18: {
+    source: { any_tags: ['attraction_source'] },
+    target: {
+      attributes: [{ path: 'physical.magnetic_response', op: 'gt', value: 0 }],
+      not_states: ['locked'],
+    },
+    effects: [{ type: 'change_state', state_id: 'locked', calculator_id: 'capture_resolve' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P13'],
+  },
+  R21: {
+    source: { any_tags: ['repulsion_source'] },
+    target: {},
+    effects: [{ type: 'apply_impulse', calculator_id: 'radial_impulse' }],
+    limits: { max_targets: 32, max_radius_px: 96 },
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P13'],
+  },
+  R22: {
+    source: { any_tags: ['tether_source'] },
+    target: {},
+    effects: [{ type: 'apply_impulse', calculator_id: 'tether_resolve' }],
+    limits: { max_damage: 0 },
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P05'],
+  },
+  R23: {
+    source: { any_tags: ['launcher'] },
+    target: { all_capabilities: ['launchable'] },
+    effects: [{ type: 'launch', calculator_id: 'launch_velocity' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P06'],
+  },
+  R24: {
+    source: { any_tags: ['impact_source'] },
+    target: { all_capabilities: ['rotatable'] },
+    effects: [{ type: 'change_attribute', calculator_id: 'attack_rotation' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P06'],
+  },
+  R26: {
+    source: { any_tags: ['form_source'] },
+    target: { all_tags: ['player'] },
+    effects: [{ type: 'change_state', state_id: 'transformed', calculator_id: 'form_override' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P10'],
+  },
+  R27: {
+    source: { any_tags: ['weapon'] },
+    target: { any_tags: ['damageable'] },
+    effects: [
+      { type: 'damage', calculator_id: 'weapon_damage' },
+      { type: 'apply_impulse', calculator_id: 'impact_impulse' },
+    ],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P12'],
+  },
+  R28: {
+    source: { any_tags: ['heat_source', 'heat_carrier'] },
+    target: { any_tags: ['heat_carrier'], not_states: ['frozen'] },
+    effects: [{ type: 'change_attribute', calculator_id: 'surface_heat_transfer' }],
+    limits: {},
+    dedup: 'event_target_rule',
+    tbdRefs: ['D25', 'P11'],
+  },
+  R29: {
+    source: { any_tags: ['steam_source'] },
+    target: { any_tags: ['damageable'] },
+    effects: [
+      { type: 'damage', calculator_id: 'steam_damage' },
+      { type: 'apply_status', state_id: 'scalded', calculator_id: 'steam_damage' },
+    ],
+    limits: {},
+    dedup: 'area_target_interval',
+    intervalMs: 500,
+    tbdRefs: ['D25', 'P12'],
+  },
+  /** 延期待做：第一层特殊怪生成与本局唯一掉落尚未实现，不伪造执行分支。 */
+  R25: {
+    source: { any_tags: ['once_per_run'] },
+    target: {},
+    effects: [{ type: 'tbd' }],
+    limits: {},
+    dedup: 'tbd',
+    tbdRefs: ['D10', 'D25', 'P10'],
+  },
+};
+
 const STATE_TBD_REFS: Record<string, string[]> = {
   frozen: ['P12'],
   aiming: ['P06'],
@@ -261,7 +556,9 @@ function buildRules(dump: DesignDump, ruleIdByDesign: Map<string, string>): Entr
     const certainty = RULE_CERTAINTY[designId];
     if (!certainty) throw new Error(`规则 ${designId} 未登记 certainty`);
     const designEvents = requireText(row, '事件', `规则 ${designId}`);
-    const tbdRefs = certainty === 'tbd' ? ['D10', 'P06'] : ['D10'];
+    const runtimeSpec = RULE_RUNTIME_SPECS[designId];
+    const executable = runtimeSpec?.effects.some((effect) => effect.type !== 'tbd') ?? false;
+    const tbdRefs = runtimeSpec?.tbdRefs ?? (certainty === 'tbd' ? ['D10', 'P06'] : ['D10']);
     entries.push({
       id,
       design_rule_id: designId,
@@ -273,16 +570,21 @@ function buildRules(dump: DesignDump, ruleIdByDesign: Map<string, string>): Entr
       design_result: text(row, '结算结果'),
       design_dedup: text(row, '边界与去重'),
       on: normalizeRuleEvents(designEvents),
-      source: {},
-      target: {},
-      effects: [{ type: 'tbd' }],
-      limits: {},
-      dedup: 'tbd',
+      source: runtimeSpec?.source ?? {},
+      target: runtimeSpec?.target ?? {},
+      effects: runtimeSpec?.effects ?? [{ type: 'tbd' }],
+      limits:
+        runtimeSpec?.intervalMs === undefined
+          ? (runtimeSpec?.limits ?? {})
+          : { ...runtimeSpec.limits, interval_ms: runtimeSpec.intervalMs },
+      dedup: runtimeSpec?.dedup ?? 'tbd',
       certainty,
       tbd_refs: tbdRefs,
       notes: notesOf(
         `确定性原文：${requireText(row, '确定性', `规则 ${designId}`)}`,
-        'effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则',
+        executable
+          ? '第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口'
+          : 'R25 延期待做：依赖第一层特殊怪生成与本局唯一掉落流程（P10）；effects/dedup/selectors/limits 仍为 D10 骨架',
       ),
     });
   }

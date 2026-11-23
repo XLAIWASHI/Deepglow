@@ -45,6 +45,12 @@ function matchesStates(selector: RuleSelector, entity: InteractionEntity): boole
   );
 }
 
+function matchesNotStates(selector: RuleSelector, entity: InteractionEntity): boolean {
+  if (!selector.not_states) return true;
+  const active = new Set(Object.values(entity.states));
+  return selector.not_states.every((stateId) => !active.has(stateId));
+}
+
 function matchesAttributes(selector: RuleSelector, entity: InteractionEntity): boolean {
   if (!selector.attributes) return true;
   return selector.attributes.every((condition) => {
@@ -77,6 +83,7 @@ export function matchesSelector(
     matchesTags(selector, entity) &&
     matchesCapabilities(selector, entity) &&
     matchesStates(selector, entity) &&
+    matchesNotStates(selector, entity) &&
     matchesAttributes(selector, entity)
   );
 }

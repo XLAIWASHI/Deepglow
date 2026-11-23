@@ -16,6 +16,11 @@ export interface IceCell extends TileCoord {
   expiresAtMs: number;
 }
 
+export interface OilCell extends TileCoord {
+  amount: number;
+  expiresAtMs: number;
+}
+
 export interface SurfaceChange extends TileCoord {
   state: 'frozen' | 'melted';
 }
@@ -41,6 +46,7 @@ export class SurfaceGrid {
   private readonly iceDurationMs: number;
   private readonly iceFrictionMultiplier: number;
   private readonly ice = new Map<string, IceCell>();
+  private readonly oil = new Map<string, OilCell>();
 
   constructor(grid: TerrainGrid, options: SurfaceGridOptions = {}) {
     this.grid = grid;
@@ -124,6 +130,32 @@ export class SurfaceGrid {
     return changes;
   }
 
+  /** R12：油量按格累积；只覆盖可走地面，不改变静态地形。 */
+  oilInRadius(
+    center: { x: number; y: number },
+    radiusPx: number,
+    dose: number,
+    nowMs: number,
+    durationMs: number,
+  ): OilCell[] {
+    if (dose <= 0) return [];
+    const changes: OilCell[] = [];
+    for (const tile of this.tilesInRadius(center, radiusPx)) {
+      if (!this.grid.isWalkable(tile.x, tile.y)) continue;
+      const key = tileKey(tile.x, tile.y);
+      const existing = this.oil.get(key);
+      const next: OilCell = {
+        x: tile.x,
+        y: tile.y,
+        amount: Math.min(100, (existing?.amount ?? 0) + dose),
+        expiresAtMs: nowMs + durationMs,
+      };
+      this.oil.set(key, next);
+      changes.push(next);
+    }
+    return changes;
+  }
+
   /** 过期冰层；玩家脚点所在的格先保留，离开后下个 tick 再恢复水面碰撞。 */
   expire(nowMs: number, protectedTile?: TileCoord): SurfaceChange[] {
     const changes: SurfaceChange[] = [];
@@ -133,11 +165,18 @@ export class SurfaceGrid {
       this.ice.delete(key);
       changes.push({ x: cell.x, y: cell.y, state: 'melted' });
     }
+    for (const [key, cell] of this.oil) {
+      if (cell.expiresAtMs <= nowMs) this.oil.delete(key);
+    }
     return changes;
   }
 
   iceAt(x: number, y: number): IceCell | null {
     return this.ice.get(tileKey(x, y)) ?? null;
+  }
+
+  oilAt(x: number, y: number): OilCell | null {
+    return this.oil.get(tileKey(x, y)) ?? null;
   }
 
   isWalkable(x: number, y: number): boolean {
@@ -146,6 +185,7 @@ export class SurfaceGrid {
 
   frictionAt(x: number, y: number): number {
     if (this.ice.has(tileKey(x, y))) return this.iceFrictionMultiplier;
+    if (this.oil.has(tileKey(x, y))) return INTERACTION_PLACEHOLDERS.oilFrictionMultiplier;
     return this.grid.frictionAt(x, y);
   }
 
@@ -153,7 +193,15 @@ export class SurfaceGrid {
     return [...this.ice.values()].map((cell) => ({ ...cell }));
   }
 
+  get oilTiles(): readonly OilCell[] {
+    return [...this.oil.values()].map((cell) => ({ ...cell }));
+  }
+
   get size(): number {
     return this.ice.size;
+  }
+
+  get oilSize(): number {
+    return this.oil.size;
   }
 }
