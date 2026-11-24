@@ -44,6 +44,8 @@ const COLORS = {
   encounter: '#ff8ad4',
   resource: '#8ad4ff',
   spine: '#f2a65e',
+  branch: '#5ecf7f',
+  branchTip: '#ff5e5e',
 } as const;
 
 const svgTile = Number.isFinite(scale) && scale > 0 ? scale : 6;
@@ -124,6 +126,19 @@ for (const seed of seeds) {
     );
   }
 
+  // Step D 的支路骨架：绿色细线，末端红点标记 tip 位置。
+  for (const branch of result.branches) {
+    const path = branch.spine.points
+      .map((point, index) => `${index === 0 ? 'M' : 'L'}${((point.xTiles + 0.5) * svgTile).toFixed(1)} ${((point.yTiles + 0.5) * svgTile).toFixed(1)}`)
+      .join(' ');
+    parts.push(
+      `<path d="${path}" fill="none" stroke="${COLORS.branch}" stroke-width="1.5" stroke-linejoin="round" opacity="0.7"/>`,
+    );
+    parts.push(
+      `<circle cx="${(branch.tip.xTiles + 0.5) * svgTile}" cy="${(branch.tip.yTiles + 0.5) * svgTile}" r="${svgTile * 0.8}" fill="${COLORS.branchTip}"/>`,
+    );
+  }
+
   const dot = (xTiles: number, yTiles: number, color: string, radius: number) =>
     parts.push(
       `<circle cx="${(xTiles + 0.5) * svgTile}" cy="${(yTiles + 0.5) * svgTile}" r="${radius}" fill="${color}"/>`,
@@ -160,7 +175,8 @@ for (const seed of seeds) {
       ` wall ${result.counts.wallTiles} walkable ${(result.walkableRatio * 100).toFixed(1)}%` +
       ` reachable ${result.reachableTiles}/${result.counts.walkableTiles}` +
       ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)` +
-      ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}`,
+      ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}\n` +
+      `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}`,
   );
 }
 

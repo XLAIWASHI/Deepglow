@@ -1,4 +1,4 @@
-import { manhattanDistance, type LayerOneMapConfig } from './mapConfig';
+import { layerOneLoopEdgeBudget, manhattanDistance, type LayerOneMapConfig } from './mapConfig';
 import type { PlacedNode } from './nodePlacer';
 import type { SeededRng } from './seededRandom';
 
@@ -76,7 +76,7 @@ export function buildRouteGraph(nodes: readonly PlacedNode[], config: LayerOneMa
   return { edges, failures };
 }
 
-/** 环路边：按固定 (i, j) 顺序枚举足够近的节点对，逐对掷概率，数量夹到配置上限。 */
+/** 环路边：按固定 (i, j) 顺序枚举足够近的节点对，逐对掷概率，数量夹到面积推导的上限。 */
 function addLoopEdges(
   nodes: readonly PlacedNode[],
   config: LayerOneMapConfig,
@@ -84,9 +84,10 @@ function addLoopEdges(
   edges: RouteEdge[],
 ): void {
   const used = new Set(edges.map((edge) => pairKey(edge.fromId, edge.toId)));
+  const maxLoops = layerOneLoopEdgeBudget(config);
   let loops = 0;
-  for (let i = 0; i < nodes.length && loops < config.routes.maxLoopEdges; i += 1) {
-    for (let j = i + 1; j < nodes.length && loops < config.routes.maxLoopEdges; j += 1) {
+  for (let i = 0; i < nodes.length && loops < maxLoops; i += 1) {
+    for (let j = i + 1; j < nodes.length && loops < maxLoops; j += 1) {
       const a = nodes[i];
       const b = nodes[j];
       if (!a || !b) continue;

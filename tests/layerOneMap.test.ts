@@ -9,6 +9,7 @@ import {
   LayerOneMapConfigError,
   layerOneDensityCount,
   layerOneEnemyTarget,
+  layerOneLoopEdgeBudget,
   layerOneNodeCellGrid,
   layerOneWorldPixels,
   validateLayerOneMapConfig,
@@ -277,7 +278,7 @@ describe('通路拓扑：随机生成树保证关键目标必然连通', () => {
     expect(graph.failures).toEqual([]);
     const trunk = graph.edges.filter((edge) => edge.kind === 'trunk');
     expect(trunk).toHaveLength(nodes.length - 1);
-    expect(graph.edges.filter((edge) => edge.kind === 'loop').length).toBeLessThanOrEqual(CONFIG.routes.maxLoopEdges);
+    expect(graph.edges.filter((edge) => edge.kind === 'loop').length).toBeLessThanOrEqual(layerOneLoopEdgeBudget(CONFIG));
     const supply = nodes.find((node) => node.role === 'supply')!;
     const boss = nodes.find((node) => node.role === 'boss')!;
     expect(hasRoutePath(nodes, graph.edges, supply.id, boss.id)).toBe(true);
@@ -392,14 +393,24 @@ describe('第一层地图生成：多 seed 验收', () => {
 
   it('敌人、装饰与资源点位数量按面积推导，且分布在多个节点而不扎堆出生点', () => {
     const result = generateLayerOneMap(CONFIG, 4242);
-    expect(result.encounters).toHaveLength(layerOneEnemyTarget(CONFIG));
+    const tipEncounterCount = result.tipContents.filter((c) => c.kind === 'encounter').length;
+    const ambientEncounters = result.encounters.filter((enc) => !enc.encounter_id.startsWith('enc_branch_'));
+    expect(ambientEncounters).toHaveLength(layerOneEnemyTarget(CONFIG));
+    expect(result.encounters).toHaveLength(layerOneEnemyTarget(CONFIG) + tipEncounterCount);
+    const tipResourceCount = result.tipContents.filter((c) => c.kind === 'resource').length;
     expect(result.resourcePoints).toHaveLength(
-      layerOneDensityCount(CONFIG, CONFIG.content.resourcePointsPerThousandTiles),
+      layerOneDensityCount(CONFIG, CONFIG.content.resourcePointsPerThousandTiles) + tipResourceCount,
     );
-    const decor = result.level.object_placements.filter((placement) => placement.instance_id.startsWith('decor_'));
+    const tipDecorCount = result.tipContents.filter((c) => c.kind === 'decor').length;
+    const decor = result.level.object_placements.filter(
+      (placement) => placement.instance_id.startsWith('decor_') && !placement.instance_id.startsWith('decor_branch_'),
+    );
     expect(decor).toHaveLength(layerOneDensityCount(CONFIG, CONFIG.content.decorPerThousandTiles));
+    expect(result.level.object_placements.filter((p) => p.instance_id.startsWith('decor_branch_'))).toHaveLength(
+      tipDecorCount,
+    );
     expect(result.level.object_placements.some((p) => p.instance_id === 'supply_chest')).toBe(true);
-    for (const encounter of result.level.encounters) {
+    for (const encounter of ambientEncounters) {
       expect(CONFIG.enemies.enemyIds).toContain(encounter.enemy_ids[0]);
       expect(encounter.repeatable).toBe(false);
     }

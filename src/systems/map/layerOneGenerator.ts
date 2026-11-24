@@ -29,6 +29,7 @@ import {
 } from './caveCarver';
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
+import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 import { placeNodes, type PlacedNode } from './nodePlacer';
@@ -63,6 +64,7 @@ const SUPPLY_REWARD_ID = 'supply_exchange_generic';
 const ENEMY_PICK_SALT = 7919;
 const DECOR_PICK_SALT = 104729;
 const RESOURCE_PICK_SALT = 31337;
+const TIP_CONTENT_PICK_SALT = 1299709;
 
 /** 生成结果里的节点：布局 + 半径 + 实际内壁面积，供内容分布、点位与诊断消费。 */
 export interface LayerOneNodeResult {
@@ -89,6 +91,12 @@ export interface LayerOneMapResult {
   readonly routes: readonly RouteEdge[];
   /** 干线通道骨架（环路不记录）：Step C 用来自证「通道自身弯曲」，不受洞穴轮廓干扰。 */
   readonly trunkSpines: readonly CarvedRoutePath[];
+  /** 支路（Step D）：窄裂隙 + 末端小腔 + 强制内容点。 */
+  readonly branches: readonly CarvedBranch[];
+  /** 每条支路的末端点（与 `branches` 一一对应）。 */
+  readonly branchTips: readonly TilePoint[];
+  /** 每条支路末端强制绑定的内容点（与 `branches` 一一对应）。 */
+  readonly tipContents: readonly BranchTipContent[];
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
@@ -100,11 +108,22 @@ export interface LayerOneMapResult {
   readonly counts: ReturnType<TileCellGrid['counts']>;
 }
 
+export type BranchTipContentKind = 'resource' | 'encounter' | 'decor';
+
+export interface BranchTipContent {
+  readonly tipIndex: number;
+  readonly point: TilePoint;
+  readonly kind: BranchTipContentKind;
+}
+
 interface Candidate {
   readonly grid: TileCellGrid;
   readonly nodes: LayerOneNodeResult[];
   readonly routes: RouteEdge[];
   readonly trunkSpines: CarvedRoutePath[];
+  readonly branches: CarvedBranch[];
+  readonly branchTips: TilePoint[];
+  readonly tipContents: BranchTipContent[];
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
@@ -210,6 +229,7 @@ function buildCandidate(
   }
 
   const trunkSpines: CarvedRoutePath[] = [];
+  const routeSpines: CarvedRoutePath[] = [];
   const graph = buildRouteGraph(placement.nodes, config, rng);
   failures.push(...graph.failures);
   const nodeIdByRole = new Map(nodes.map((node) => [node.id, node] as const));
@@ -222,9 +242,26 @@ function buildCandidate(
       carveMainRoute(grid, from.center, to.center, config.paths.widthTiles[0], config.marginTiles);
     } else {
       const spine = carveNaturalRoute(grid, from.center, to.center, config.paths, config.marginTiles, rng);
+      routeSpines.push(spine);
       if (edge.kind === 'trunk') trunkSpines.push(spine);
     }
   }
+
+  // 支路（Step D）：从通道骨架与腔体地板向外长出窄裂隙，末端接小腔并强制绑定内容点。
+  // 回退布局不长支路——那张图要的是「与种子无关且一定出得来」，支路会引入随机性。
+  const branches: CarvedBranch[] = usedFallback
+    ? []
+    : carveBranches(
+        grid,
+        {
+          spines: routeSpines,
+          caveAreas: nodes.map((node) => node.interior),
+          zones: nodes.map<BranchClearanceZone>((node) => ({ center: node.center, radiusTiles: node.radiusTiles })),
+        },
+        config,
+        rng,
+      );
+  const branchTips = branches.map((branch) => branch.tip);
 
   const supply = nodeByRole(nodes, 'supply');
   const boss = nodeByRole(nodes, 'boss');
@@ -256,11 +293,23 @@ function buildCandidate(
   const report = validateConnectivity(grid, { label: '补给区出生点', ...spawn }, required);
   const mask = report.ok ? reachableMask(grid, spawn.xTiles, spawn.yTiles) : new Uint8Array(0);
 
+  // 支路末端必须从出生点可达：不可达的末端 = 走不进去的假死路，整张图回退重试。
+  if (mask.length > 0) {
+    for (const tip of branchTips) {
+      if (mask[tip.yTiles * grid.widthTiles + tip.xTiles] !== 1) {
+        failures.push(`支路末端 (${tip.xTiles}, ${tip.yTiles}) 从出生点不可达`);
+      }
+    }
+  }
+
   return {
     grid,
     nodes,
     routes: [...graph.edges],
     trunkSpines,
+    branches,
+    branchTips,
+    tipContents: [],
     caves,
     spawn,
     bossGate,
@@ -284,6 +333,9 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     ['hub', 'minor'],
   );
 
+  // 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）。
+  const tipContents = placeTipContents(config, candidate, mixSeeds(seed, TIP_CONTENT_PICK_SALT));
+
   const chest = pointToLevel(candidate.supplyChest);
   const objectPlacements: ObjectPlacement[] = [
     { instance_id: 'supply_chest', definition_id: 'supply_station', x_tiles: chest.x_tiles, y_tiles: chest.y_tiles },
@@ -295,7 +347,38 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
         y_tiles: cell.yTiles,
       }),
     ),
+    // 支路末端的装饰点：instance_id 前缀 `decor_branch_` 区分于常规 decor。
+    ...tipContents
+      .map((content, index): ObjectPlacement | null =>
+        content.kind === 'decor'
+          ? {
+              instance_id: `decor_branch_${index + 1}`,
+              definition_id: DECOR_OBJECT_IDS[index % DECOR_OBJECT_IDS.length] ?? 'crystal_cluster',
+              x_tiles: content.point.xTiles,
+              y_tiles: content.point.yTiles,
+            }
+          : null,
+      )
+      .filter((placement): placement is ObjectPlacement => placement !== null),
   ];
+
+  const tipEncounters = tipContents
+    .map((content, index): EncounterDefinition | null =>
+      content.kind === 'encounter'
+        ? {
+            encounter_id: `enc_branch_${index + 1}`,
+            enemy_ids: [config.enemies.enemyIds[index % config.enemies.enemyIds.length] ?? 'glow_beetle'],
+            x_tiles: content.point.xTiles,
+            y_tiles: content.point.yTiles,
+            repeatable: false,
+          }
+        : null,
+    )
+    .filter((encounter): encounter is EncounterDefinition => encounter !== null);
+
+  const tipResources = tipContents
+    .filter((content) => content.kind === 'resource')
+    .map((content) => content.point);
 
   const counts = candidate.grid.counts();
   const level: LevelDefinition = {
@@ -316,7 +399,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     exit: pointToLevel(candidate.bossGate),
     goal: pointToLevel(nodeByRole(candidate.nodes, 'boss').center),
     object_placements: objectPlacements,
-    encounters,
+    encounters: [...encounters, ...tipEncounters],
     supply_points: [
       { id: 'supply_station_main', x_tiles: chest.x_tiles, y_tiles: chest.y_tiles, reward_id: SUPPLY_REWARD_ID },
     ],
@@ -342,8 +425,11 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     nodes: candidate.nodes,
     routes: candidate.routes,
     trunkSpines: candidate.trunkSpines,
-    encounters,
-    resourcePoints,
+    branches: candidate.branches,
+    branchTips: candidate.branchTips,
+    tipContents,
+    encounters: [...encounters, ...tipEncounters],
+    resourcePoints: [...resourcePoints, ...tipResources],
     caves: candidate.caves,
     failures: candidate.failures,
     reachableTiles: candidate.reachableTiles,
@@ -483,6 +569,69 @@ function pickCells(
     if (cell) picked.push(cell);
   }
   return picked;
+}
+
+/**
+ * 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）。
+ * 在末端小腔内搜索可行走格，按轮换顺序分配三种内容类型，确保每条支路都有探索价值。
+ */
+function placeTipContents(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  rngSeed: number,
+): BranchTipContent[] {
+  const rng = new SeededRng(rngSeed);
+  const contents: BranchTipContent[] = [];
+  const kinds: BranchTipContentKind[] = ['resource', 'encounter', 'decor'];
+  for (let index = 0; index < candidate.branchTips.length; index += 1) {
+    const tip = candidate.branchTips[index];
+    if (!tip) continue;
+    const kind = kinds[index % kinds.length] ?? 'resource';
+    const point = pickTipContentPoint(candidate, tip, config.branches.tipContentRadiusTiles);
+    if (point) {
+      contents.push({ tipIndex: index, point, kind });
+    }
+  }
+  // 打乱顺序避免资源/遭遇/装饰总是按固定模式出现（比如第一条支路总是资源）。
+  for (let i = contents.length - 1; i > 0; i -= 1) {
+    const j = rng.intBelow(i + 1);
+    const temp = contents[i];
+    const swap = contents[j];
+    if (temp && swap) {
+      contents[i] = swap;
+      contents[j] = temp;
+    }
+  }
+  return contents;
+}
+
+/**
+ * 在末端小腔内找一个可行走格作为内容点：优先末端点本身，否则在搜索半径内螺旋搜索。
+ * 找不到就返回 null（这条支路没有内容点，但不会导致生成失败）。
+ */
+function pickTipContentPoint(candidate: Candidate, tip: TilePoint, radius: number): TilePoint | null {
+  if (
+    candidate.grid.isWalkable(tip.xTiles, tip.yTiles) &&
+    candidate.mask[tip.yTiles * candidate.grid.widthTiles + tip.xTiles] === 1
+  ) {
+    return tip;
+  }
+  for (let r = 1; r <= radius; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = tip.xTiles + dx;
+        const y = tip.yTiles + dy;
+        if (
+          candidate.grid.isWalkable(x, y) &&
+          candidate.mask[y * candidate.grid.widthTiles + x] === 1
+        ) {
+          return { xTiles: x, yTiles: y };
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /**

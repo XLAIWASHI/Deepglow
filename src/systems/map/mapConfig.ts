@@ -75,8 +75,11 @@ export interface RouteGraphConfig {
   readonly loopEdgeChance: number;
   /** 环路边的最大中心距离（格），超过就不算「绕近路」。 */
   readonly loopMaxDistanceTiles: number;
-  /** 每张图最多补几条环路边，避免整图变成一张网而失去洞穴的方向感。 */
-  readonly maxLoopEdges: number;
+  /**
+   * 每 1000 格面积允许的环路边数量上限（V1.0 §3.4「适量环路」）。
+   * 必须是面积推导而不是固定条数：写死数字的话，大图环路密度骤降，小图又变成一张网。
+   */
+  readonly loopsPerThousandTiles: number;
 }
 
 /**
@@ -102,6 +105,47 @@ export interface PathWalkerConfig {
   readonly leewayTiles: number;
   /** 单条路径的步数预算 = 曼哈顿距离 × 该系数，超出后强制直穿收尾。 */
   readonly stepFactorLimit: number;
+}
+
+/**
+ * 支路（Step D）：从通道骨架与腔体地板向外长出的窄裂隙，末端接一间小腔并强制绑定内容点。
+ * 口径来自 V1.0 §3.3/§3.5：支路要有探索价值、死路必须有内容。通道形状复用 Step C 的
+ * `carveNaturalRoute`（换成窄档宽度与更短的直段上限），末端小腔复用 Step A 的 `carveGrownCaves`。
+ */
+export interface BranchTipCaveBudget {
+  readonly medium: readonly [number, number];
+  readonly small: readonly [number, number];
+  readonly rift: readonly [number, number];
+}
+
+export interface BranchConfig {
+  /** 每 1000 格面积对应的支路条数（数量按面积推导，不写死条数）。 */
+  readonly perThousandTiles: number;
+  /** 通道骨架每走多少格取一个支路起点。 */
+  readonly routeAnchorEveryTiles: number;
+  /** 节点腔体地板每扫过多少格取一个支路起点。 */
+  readonly caveAnchorEveryTiles: number;
+  /** 支路从起点到末端的直线长度区间（格）。 */
+  readonly lengthTiles: readonly [number, number];
+  /** 支路宽度区间：窄档，走不出裂隙的支路不算支路。 */
+  readonly widthTiles: readonly [number, number];
+  readonly minStraightTiles: number;
+  readonly maxStraightTiles: number;
+  readonly turnChance: number;
+  readonly meanderChance: number;
+  readonly widthChangeChance: number;
+  readonly finalApproachTiles: number;
+  readonly leewayTiles: number;
+  readonly stepFactorLimit: number;
+  /** 末端小腔包围盒边长区间（奇数格，中心就是末端点）。 */
+  readonly tipBoxTiles: readonly [number, number];
+  readonly tipCave: BranchTipCaveBudget;
+  /** 末端点离任何节点中心至少要超出其腔体半径这么多格，否则支路会变成「又连回大腔」的假死路。 */
+  readonly minTipFromNodeTiles: number;
+  /** 两条支路末端之间的最小切比雪夫间距，避免整片岩壁被同一处掏空。 */
+  readonly minTipSpacingTiles: number;
+  /** 末端内容点相对末端点的最大搜索半径（格）。 */
+  readonly tipContentRadiusTiles: number;
 }
 
 export interface LakeConfig {
@@ -196,6 +240,8 @@ export interface LayerOneMapConfig {
   readonly content: ContentDensity;
   /** 装饰性浅滩格数：可走，连通性中性，只用于地形变化。 */
   readonly shallowPuddleTiles: number;
+  /** 支路（窄裂隙 + 末端小腔 + 强制内容点）：V1.0 §3.3/§3.5。 */
+  readonly branches: BranchConfig;
   readonly lakes: LakeConfig;
   readonly enemies: EnemyDistribution;
   readonly maxAttempts: number;
@@ -309,7 +355,8 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     trunkJitterTiles: 26,
     loopEdgeChance: 0.3,
     loopMaxDistanceTiles: 80,
-    maxLoopEdges: 8,
+    // 256×144 → round(36.864 × 0.22) ≈ 8，与 Step B 实测的环路数（6–8）对齐；换尺寸时自动伸缩。
+    loopsPerThousandTiles: 0.22,
   },
   content: {
     // 36864 格 → 约 55 个遭遇点 + Boss 场 3 个，对上大纲「足够支撑数十个敌人点位」的量级。
@@ -317,6 +364,32 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     decorPerThousandTiles: 1.1,
     resourcePointsPerThousandTiles: 0.7,
     bossFieldEnemies: 3,
+  },
+  branches: {
+    // 256×144 → round(36.864 × 0.7) ≈ 26 条支路；数量按面积推导，换尺寸时自动伸缩。
+    perThousandTiles: 0.7,
+    routeAnchorEveryTiles: 8,
+    caveAnchorEveryTiles: 40,
+    lengthTiles: [10, 20],
+    // 窄档宽度：裂隙的支路就该窄，宽了就不像「岔出去的小路」。
+    widthTiles: [1, 2],
+    minStraightTiles: 1,
+    maxStraightTiles: 4,
+    turnChance: 0.35,
+    meanderChance: 0.25,
+    widthChangeChance: 0.3,
+    finalApproachTiles: 4,
+    leewayTiles: 4,
+    stepFactorLimit: 3,
+    // 末端小腔：奇数边长保证中心 = 末端点；9–15 格盒子塞一间小腔 + 内容点，不塞成空洞。
+    tipBoxTiles: [9, 15],
+    tipCave: { medium: [0, 1], small: [1, 2], rift: [0, 2] },
+    // 末端点离节点腔体至少 4 格，否则支路会咬进大腔变成「又连回主路」的假死路。
+    minTipFromNodeTiles: 4,
+    // 末端之间至少 12 格，避免整片岩壁被同一处掏空；实测 26 条支路在 256×144 上能散得开。
+    minTipSpacingTiles: 12,
+    // 末端内容点搜索半径：4 格内找不到可行走格就放弃这条支路。
+    tipContentRadiusTiles: 4,
   },
   shallowPuddleTiles: 60,
   lakes: {
@@ -363,6 +436,7 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
 
   validateNodeLayout(config, usableWidth, usableHeight, minNodeTiles);
   validateRouteGraph(config.routes);
+  validateBranches(config.branches);
   validateContentDensity(config.content);
   if (config.shallowPuddleTiles < 0) throw new LayerOneMapConfigError('浅滩格数不能为负');
   validateLakes(config.lakes);
@@ -490,7 +564,48 @@ function validateRouteGraph(routes: RouteGraphConfig): void {
     throw new LayerOneMapConfigError(`loopEdgeChance 必须在 0..1：${routes.loopEdgeChance}`);
   }
   if (routes.loopMaxDistanceTiles < 1) throw new LayerOneMapConfigError('loopMaxDistanceTiles 至少 1');
-  if (routes.maxLoopEdges < 0) throw new LayerOneMapConfigError('maxLoopEdges 不能为负');
+  if (routes.loopsPerThousandTiles < 0) throw new LayerOneMapConfigError('loopsPerThousandTiles 不能为负');
+}
+
+function validateBranches(branches: BranchConfig): void {
+  if (branches.perThousandTiles < 0) throw new LayerOneMapConfigError('branches.perThousandTiles 不能为负');
+  if (branches.routeAnchorEveryTiles < 1) throw new LayerOneMapConfigError('routeAnchorEveryTiles 至少 1');
+  if (branches.caveAnchorEveryTiles < 1) throw new LayerOneMapConfigError('caveAnchorEveryTiles 至少 1');
+  if (branches.lengthTiles[0] < 2) throw new LayerOneMapConfigError(`支路最小长度至少 2 格：${branches.lengthTiles[0]}`);
+  if (branches.lengthTiles[1] < branches.lengthTiles[0]) {
+    throw new LayerOneMapConfigError(`支路长度区间颠倒：${branches.lengthTiles[0]}～${branches.lengthTiles[1]}`);
+  }
+  if (branches.widthTiles[0] < 1) throw new LayerOneMapConfigError(`支路最小宽度至少 1 格：${branches.widthTiles[0]}`);
+  if (branches.widthTiles[1] < branches.widthTiles[0]) {
+    throw new LayerOneMapConfigError(`支路宽度区间颠倒：${branches.widthTiles[0]}～${branches.widthTiles[1]}`);
+  }
+  if (branches.minStraightTiles < 1) throw new LayerOneMapConfigError(`支路 minStraightTiles 至少 1：${branches.minStraightTiles}`);
+  if (branches.maxStraightTiles <= branches.minStraightTiles) {
+    throw new LayerOneMapConfigError(
+      `支路 maxStraightTiles 必须大于 minStraightTiles：${branches.minStraightTiles}～${branches.maxStraightTiles}`,
+    );
+  }
+  for (const key of ['turnChance', 'meanderChance', 'widthChangeChance'] as const) {
+    const value = branches[key];
+    if (value < 0 || value > 1) throw new LayerOneMapConfigError(`branches.${key} 是概率，必须在 [0,1]：${value}`);
+  }
+  if (branches.finalApproachTiles < 1) throw new LayerOneMapConfigError(`支路 finalApproachTiles 至少 1：${branches.finalApproachTiles}`);
+  if (branches.leewayTiles < 0) throw new LayerOneMapConfigError(`支路 leewayTiles 不能为负：${branches.leewayTiles}`);
+  if (branches.stepFactorLimit < 1) throw new LayerOneMapConfigError(`支路 stepFactorLimit 至少 1：${branches.stepFactorLimit}`);
+  if (branches.tipBoxTiles[0] < 3) throw new LayerOneMapConfigError(`末端小腔最小边长至少 3 格：${branches.tipBoxTiles[0]}`);
+  if (branches.tipBoxTiles[1] < branches.tipBoxTiles[0]) {
+    throw new LayerOneMapConfigError(`末端小腔边长区间颠倒：${branches.tipBoxTiles[0]}～${branches.tipBoxTiles[1]}`);
+  }
+  if (branches.minTipFromNodeTiles < 0) throw new LayerOneMapConfigError('minTipFromNodeTiles 不能为负');
+  if (branches.minTipSpacingTiles < 1) throw new LayerOneMapConfigError('minTipSpacingTiles 至少 1');
+  if (branches.tipContentRadiusTiles < 1) throw new LayerOneMapConfigError(`tipContentRadiusTiles 至少 1：${branches.tipContentRadiusTiles}`);
+  for (const [name, [min, max]] of [
+    ['medium', branches.tipCave.medium],
+    ['small', branches.tipCave.small],
+    ['rift', branches.tipCave.rift],
+  ] as const) {
+    requireCountRange([min, max], `branches.tipCave.${name}`);
+  }
 }
 
 function validateContentDensity(content: ContentDensity): void {
@@ -670,6 +785,14 @@ export function layerOneDensityCount(config: LayerOneMapConfig, perThousandTiles
 
 export function layerOneEnemyTarget(config: LayerOneMapConfig): number {
   return layerOneDensityCount(config, config.content.enemiesPerThousandTiles) + config.content.bossFieldEnemies;
+}
+
+export function layerOneBranchTarget(config: LayerOneMapConfig): number {
+  return layerOneDensityCount(config, config.branches.perThousandTiles);
+}
+
+export function layerOneLoopEdgeBudget(config: LayerOneMapConfig): number {
+  return layerOneDensityCount(config, config.routes.loopsPerThousandTiles);
 }
 
 export function layerOneNodeRoleSpec(config: LayerOneMapConfig, role: NodeRole): NodeRoleSpec {

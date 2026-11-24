@@ -836,6 +836,9 @@ export class GameScene extends Phaser.Scene {
       attempts: layerOne.attempts,
       usedFallback: layerOne.usedFallback,
       counts: layerOne.counts,
+      branches: layerOne.branches ? layerOne.branches.length : 0,
+      branchTips: layerOne.branchTips ? layerOne.branchTips.length : 0,
+      tipContents: layerOne.tipContents ? layerOne.tipContents.length : 0,
     });
   }
 
