@@ -6,22 +6,54 @@ import {
   visibleChunkIndices,
   visibleWorldRect,
 } from '../src/systems/map/terrainChunks';
+import { FIRST_LAYER_MAP_CONFIG } from '../src/systems/map/mapConfig';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TILE_SIZE, WORLD_CAMERA_ZOOM } from '../src/game/scaling';
 
-/** 地形分块与视口裁剪的纯逻辑验收：160×90 只渲染视口内的块，块与块不重叠、不留缝。 */
+/**
+ * 地形分块与视口裁剪的纯逻辑验收：按配置宽高（当前 176×100）只渲染视口内的块，
+ * 块与块不重叠、不留缝。尺寸一律取配置值，改地图大小不需要改本测试。
+ */
+
+const CHUNK_TILES = 16;
+const WIDTH = FIRST_LAYER_MAP_CONFIG.widthTiles;
+const HEIGHT = FIRST_LAYER_MAP_CONFIG.heightTiles;
+const COLUMNS = Math.ceil(WIDTH / CHUNK_TILES);
+const ROWS = Math.ceil(HEIGHT / CHUNK_TILES);
+const LAST_INDEX = COLUMNS * ROWS - 1;
+const remainder = (total: number) => (total % CHUNK_TILES === 0 ? CHUNK_TILES : total % CHUNK_TILES);
+const EDGE_WIDTH_TILES = remainder(WIDTH);
+const EDGE_HEIGHT_TILES = remainder(HEIGHT);
 
 describe('planTerrainChunks', () => {
   it('行主序编号，边缘块按地图尺寸截断', () => {
-    const chunks = planTerrainChunks(160, 90, 16);
-    expect(chunks).toHaveLength(10 * 6);
-    expect(chunks[0]).toEqual({ index: 0, xTiles: 0, yTiles: 0, widthTiles: 16, heightTiles: 16 });
-    expect(chunks[9]).toEqual({ index: 9, xTiles: 144, yTiles: 0, widthTiles: 16, heightTiles: 16 });
-    expect(chunks[50]).toEqual({ index: 50, xTiles: 0, yTiles: 80, widthTiles: 16, heightTiles: 10 });
-    expect(chunks[59]!.heightTiles).toBe(10);
+    const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
+    expect(chunks).toHaveLength(COLUMNS * ROWS);
+    expect(chunks[0]).toEqual({ index: 0, xTiles: 0, yTiles: 0, widthTiles: CHUNK_TILES, heightTiles: CHUNK_TILES });
+    expect(chunks[COLUMNS - 1]).toEqual({
+      index: COLUMNS - 1,
+      xTiles: (COLUMNS - 1) * CHUNK_TILES,
+      yTiles: 0,
+      widthTiles: EDGE_WIDTH_TILES,
+      heightTiles: CHUNK_TILES,
+    });
+    expect(chunks[(ROWS - 1) * COLUMNS]).toEqual({
+      index: (ROWS - 1) * COLUMNS,
+      xTiles: 0,
+      yTiles: (ROWS - 1) * CHUNK_TILES,
+      widthTiles: CHUNK_TILES,
+      heightTiles: EDGE_HEIGHT_TILES,
+    });
+    expect(chunks[LAST_INDEX]).toEqual({
+      index: LAST_INDEX,
+      xTiles: (COLUMNS - 1) * CHUNK_TILES,
+      yTiles: (ROWS - 1) * CHUNK_TILES,
+      widthTiles: EDGE_WIDTH_TILES,
+      heightTiles: EDGE_HEIGHT_TILES,
+    });
   });
 
   it('分块铺满整张地图且不重叠', () => {
-    const chunks = planTerrainChunks(160, 90, 16);
+    const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
     const seen = new Set<string>();
     let area = 0;
     for (const chunk of chunks) {
@@ -34,41 +66,41 @@ describe('planTerrainChunks', () => {
         }
       }
     }
-    expect(area).toBe(160 * 90);
-    expect(seen.size).toBe(160 * 90);
+    expect(area).toBe(WIDTH * HEIGHT);
+    expect(seen.size).toBe(WIDTH * HEIGHT);
   });
 
   it('尺寸跟随地图配置变化，非法尺寸返回空', () => {
-    expect(planTerrainChunks(120, 70, 16)).toHaveLength(8 * 5);
+    expect(planTerrainChunks(120, 70, CHUNK_TILES)).toHaveLength(8 * 5);
     expect(planTerrainChunks(200, 110, 20)).toHaveLength(10 * 6);
-    expect(planTerrainChunks(0, 10, 16)).toEqual([]);
+    expect(planTerrainChunks(0, 10, CHUNK_TILES)).toEqual([]);
     expect(planTerrainChunks(10, 10, 0)).toEqual([]);
   });
 
   it('chunkPixelBounds 把格矩形换算为逻辑像素矩形', () => {
-    const chunks = planTerrainChunks(160, 90, 16);
-    const chunk = chunks[11]!;
+    const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
+    const chunk = chunks[COLUMNS]!;
     expect(chunkPixelBounds(chunk, TILE_SIZE)).toEqual({
       xPx: chunk.xTiles * TILE_SIZE,
       yPx: chunk.yTiles * TILE_SIZE,
-      widthPx: 16 * TILE_SIZE,
-      heightPx: 16 * TILE_SIZE,
+      widthPx: CHUNK_TILES * TILE_SIZE,
+      heightPx: CHUNK_TILES * TILE_SIZE,
     });
   });
 
   it('chunkIndexOf 命中所属块，越界返回 -1', () => {
-    const chunks = planTerrainChunks(160, 90, 16);
+    const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
     expect(chunkIndexOf(chunks, 0, 0)).toBe(0);
-    expect(chunkIndexOf(chunks, 16, 0)).toBe(1);
-    expect(chunkIndexOf(chunks, 15, 15)).toBe(0);
-    expect(chunkIndexOf(chunks, 159, 89)).toBe(59);
-    expect(chunkIndexOf(chunks, 160, 0)).toBe(-1);
+    expect(chunkIndexOf(chunks, CHUNK_TILES, 0)).toBe(1);
+    expect(chunkIndexOf(chunks, CHUNK_TILES - 1, CHUNK_TILES - 1)).toBe(0);
+    expect(chunkIndexOf(chunks, WIDTH - 1, HEIGHT - 1)).toBe(LAST_INDEX);
+    expect(chunkIndexOf(chunks, WIDTH, 0)).toBe(-1);
     expect(chunkIndexOf(chunks, -1, 0)).toBe(-1);
   });
 });
 
 describe('视口可见块', () => {
-  const chunks = planTerrainChunks(160, 90, 16);
+  const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
 
   it('2 倍缩放下视口覆盖 512×288 逻辑像素', () => {
     const view = visibleWorldRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT, WORLD_CAMERA_ZOOM);
@@ -116,12 +148,12 @@ describe('视口可见块', () => {
 
   it('地图右下角也能取到可见块', () => {
     const view = visibleWorldRect(
-      160 * TILE_SIZE - LOGICAL_WIDTH / WORLD_CAMERA_ZOOM,
-      90 * TILE_SIZE - LOGICAL_HEIGHT / WORLD_CAMERA_ZOOM,
+      WIDTH * TILE_SIZE - LOGICAL_WIDTH / WORLD_CAMERA_ZOOM,
+      HEIGHT * TILE_SIZE - LOGICAL_HEIGHT / WORLD_CAMERA_ZOOM,
       LOGICAL_WIDTH,
       LOGICAL_HEIGHT,
       WORLD_CAMERA_ZOOM,
     );
-    expect(visibleChunkIndices(chunks, TILE_SIZE, view, 0)).toContain(59);
+    expect(visibleChunkIndices(chunks, TILE_SIZE, view, 0)).toContain(LAST_INDEX);
   });
 });

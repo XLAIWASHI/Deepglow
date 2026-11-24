@@ -8,7 +8,7 @@ import { generateLayerOneMap, type LayerOneMapResult } from '../systems/map/laye
 /**
  * 当前可运行的地图来源。
  * - cave_test：64×36 沙盒回归图，尺寸与布局只由 `src/data/levels/cave.json` 决定，不受正式地图配置影响。
- * - layer_one：160×90 正式第一层，由地图配置 + 本局种子生成。
+ * - layer_one：176×100 正式第一层，由地图配置 + 本局种子生成。
  * 正式入口（标题菜单）在模块 3 接入；在此之前用 DEV / `?debug=1` 下的 `?map=layer1` 选图。
  */
 export type MapSourceId = 'cave_test' | 'layer_one';

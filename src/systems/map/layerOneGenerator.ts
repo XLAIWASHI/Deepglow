@@ -19,18 +19,31 @@ import {
   carveFixedChamber,
   carveMainRoute,
   carveOrganicCave,
+  countOpenTiles,
+  forceOpenCross,
   interiorOf,
+  joinBlobsToCenter,
+  keepComponentAt,
   placeLake,
   sprinkleShallowWater,
+  wallOffInterior,
 } from './caveCarver';
+import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 
 /**
- * 第一层地图生成编排：固定主路线（区域模板 + 小路）+ 区域内随机挖空。
+ * 第一层地图生成编排：固定主路线拓扑（区域模板 + 小路）+ 区域内随机挖空。
  * 每次尝试都做区域开阔度门槛与 4 邻域连通性检查，全部失败回退到与本局种子无关的固定布局。
  * 尺寸、区域、通路、湖泊、敌人、装饰与资源数量全部来自配置，函数体内不出现地图尺寸字面量。
  */
+
+/**
+ * 探索区挖空策略：
+ * - cellular：CA 平滑（模块 2 的口径），只用于确定性的回退布局，保证「一定有一张能玩的图」。
+ * - growth：腔体竞争生长（2b），产出大小不一、轮廓不规则的洞穴，是正式生成路径。
+ */
+export type ExploreCarveStrategy = 'cellular' | 'growth';
 
 export const LAYER_ONE_TERRAIN_PALETTE = {
   wall: '#',
@@ -70,6 +83,8 @@ export interface LayerOneMapResult {
   readonly terminals: readonly TilePoint[];
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
+  /** 探索区里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
+  readonly caves: readonly PlacedCave[];
   readonly failures: readonly string[];
   readonly reachableTiles: number;
   readonly counts: ReturnType<TileCellGrid['counts']>;
@@ -78,6 +93,7 @@ export interface LayerOneMapResult {
 interface Candidate {
   readonly grid: TileCellGrid;
   readonly regions: LayerOneRegionResult[];
+  readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
   readonly supplyChest: TilePoint;
@@ -98,33 +114,80 @@ export function generateLayerOneMap(
   const maxAttempts = options?.maxAttempts ?? config.maxAttempts;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const candidate = buildCandidate(config, mixSeeds(seed, attempt + 1), false);
+    const candidate = buildCandidate(config, mixSeeds(seed, attempt + 1), false, 'growth');
     if (candidate.failures.length === 0) return finalize(config, seed, candidate, attempt + 1);
   }
 
-  const fallback = buildCandidate(config, LAYER_ONE_FALLBACK_SEED, true);
+  // 回退布局走 CA + 直廊：口径与模块 2 相同，是已经验证过能玩的那一张图。
+  const fallback = buildCandidate(config, LAYER_ONE_FALLBACK_SEED, true, 'cellular');
   if (fallback.failures.length > 0) {
     throw new Error(`第一层固定回退布局未通过校验：${fallback.failures.join('；')}`);
   }
   return finalize(config, seed, fallback, maxAttempts);
 }
 
-function buildCandidate(config: LayerOneMapConfig, attemptSeed: number, usedFallback: boolean): Candidate {
+/**
+ * 探索区挖空：growth 走腔体竞争生长（轮廓不规则、大小不一），cellular 走 CA 平滑。
+ * 两条路径共用同一套收尾（补中心十字 → 碎洞并入中心 → 只留中心连通块 → 回写区域边墙），
+ * 因此区域中心一定是地板，主路线端点与终端点位不会因为形状不同而落空。
+ */
+function carveExploreRegion(
+  grid: TileCellGrid,
+  rect: TileRect,
+  config: LayerOneMapConfig,
+  rng: SeededRng,
+  strategy: ExploreCarveStrategy,
+): { openTiles: number; interiorTiles: number; caves: PlacedCave[] } {
+  if (strategy === 'cellular') {
+    const carved = carveOrganicCave(grid, rect, config, rng);
+    return { ...carved, caves: [] };
+  }
+
+  const inset = config.regionInsetTiles;
+  const interior = interiorOf(rect, inset);
+  wallOffInterior(grid, rect, inset);
+  const caves = carveGrownCaves(grid, interior, regionCaveBudgetFor(rect, config), config, rng);
+  for (const cave of caves) {
+    forceOpenCross(grid, cave.center);
+    for (const side of cave.wallSides) eraseWallBand(grid, rect, side, inset);
+  }
+
+  const center = rectCenter(interior);
+  forceOpenCross(grid, center);
+  joinBlobsToCenter(grid, interior, config.minBlobTiles);
+  keepComponentAt(grid, interior, center);
+  wallOffInterior(grid, rect, inset);
+  return {
+    openTiles: countOpenTiles(grid, interior),
+    interiorTiles: interior.widthTiles * interior.heightTiles,
+    caves,
+  };
+}
+
+function buildCandidate(
+  config: LayerOneMapConfig,
+  attemptSeed: number,
+  usedFallback: boolean,
+  strategy: ExploreCarveStrategy,
+): Candidate {
   const grid = new TileCellGrid(config.widthTiles, config.heightTiles, CELL_WALL);
   const rng = new SeededRng(attemptSeed);
   const inset = config.regionInsetTiles;
 
   const regions: LayerOneRegionResult[] = [];
+  const caves: PlacedCave[] = [];
   const failures: string[] = [];
   for (const template of config.regions) {
     const rect = layerOneRectFor(template, config);
     if (template.kind === 'explore' && !usedFallback) {
-      const carved = carveOrganicCave(grid, rect, config, rng);
+      const carved = carveExploreRegion(grid, rect, config, rng, strategy);
+      caves.push(...carved.caves);
       const ratio = carved.interiorTiles > 0 ? carved.openTiles / carved.interiorTiles : 0;
       if (ratio < config.minRegionOpenRatio) {
         failures.push(`${template.id} 可行走比例 ${ratio.toFixed(2)} 低于门槛 ${config.minRegionOpenRatio}`);
       }
     } else {
+      // 回退布局的探索区也敞开成矩形：形状不如生长自然，但结构与补给区同样已被验证过能走。
       carveFixedChamber(grid, rect, inset);
     }
     const center = rectCenter(rect);
@@ -150,7 +213,7 @@ function buildCandidate(config: LayerOneMapConfig, attemptSeed: number, usedFall
     const from = regions.find((region) => region.id === link.from);
     const to = regions.find((region) => region.id === link.to);
     if (!from || !to) continue;
-    carveMainRoute(grid, from.center, to.center, config.corridorWidthTiles);
+    carveMainRoute(grid, from.center, to.center, config.corridorWidthTiles, config.marginTiles);
   }
 
   if (!usedFallback) sprinkleShallowWater(grid, rng, config.shallowPuddleTiles);
@@ -178,6 +241,7 @@ function buildCandidate(config: LayerOneMapConfig, attemptSeed: number, usedFall
   return {
     grid,
     regions,
+    caves,
     spawn,
     bossGate,
     supplyChest,
@@ -238,10 +302,10 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     random_points: [],
     initial_map_state: { terrain_overrides: [], timers: [] },
     certainty: 'tbd',
-    tbd_refs: ['D11', 'D28'],
+    tbd_refs: ['D11', 'D28', 'D29'],
     notes: candidate.usedFallback
-      ? `种子 ${seed} 的随机生成未通过校验，回退到固定布局（D28）`
-      : `固定主路线 + 区域内随机挖空；种子 ${seed}，第 ${attempts} 次尝试通过（D28）`,
+      ? `种子 ${seed} 的随机生成未通过校验，回退到固定敞开布局（D28）`
+      : `腔体竞争生长 + 主路线拓扑固定；种子 ${seed}，第 ${attempts} 次尝试通过（D28/D29）`,
   };
 
   return {
@@ -255,6 +319,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     supplyChest: candidate.supplyChest,
     healPoint: candidate.healPoint,
     regions: candidate.regions,
+    caves: candidate.caves,
     terminals: candidate.terminals,
     encounters,
     resourcePoints,

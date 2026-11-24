@@ -130,7 +130,7 @@ export function interiorOf(rect: TileRect, insetTiles: number): TileRect {
   };
 }
 
-function wallOffInterior(grid: TileCellGrid, rect: TileRect, insetTiles: number): void {
+export function wallOffInterior(grid: TileCellGrid, rect: TileRect, insetTiles: number): void {
   for (let y = rect.yTiles; y < rect.yTiles + rect.heightTiles; y += 1) {
     for (let x = rect.xTiles; x < rect.xTiles + rect.widthTiles; x += 1) {
       const inInterior =
@@ -200,20 +200,30 @@ export function carveOrganicCave(
   keepComponentAt(grid, interior, center);
   wallOffInterior(grid, rect, inset);
 
+  const openTiles = countOpenTiles(grid, interior);
+  return { openTiles, interiorTiles: interior.widthTiles * interior.heightTiles };
+}
+
+/** 区域内壁里已经是地板的格数，用于区域开阔度门槛。 */
+export function countOpenTiles(grid: TileCellGrid, rect: TileRect): number {
   let openTiles = 0;
-  for (let y = interior.yTiles; y < interior.yTiles + interior.heightTiles; y += 1) {
-    for (let x = interior.xTiles; x < interior.xTiles + interior.widthTiles; x += 1) {
+  for (let y = rect.yTiles; y < rect.yTiles + rect.heightTiles; y += 1) {
+    for (let x = rect.xTiles; x < rect.xTiles + rect.widthTiles; x += 1) {
       if (grid.cellAt(x, y) === CELL_FLOOR) openTiles += 1;
     }
   }
-  return { openTiles, interiorTiles: interior.widthTiles * interior.heightTiles };
+  return openTiles;
 }
 
 /**
  * 小于 minBlobTiles 的地板块回填为墙；其余块挑一个格子挖一条 L 形隧道并入中心块，
  * 保证区域内所有地板最终 4 连通，不会出现「看着有洞但走不进去」的死洞。
  */
-function joinBlobsToCenter(grid: TileCellGrid, bounds: TileRect, minBlobTiles: number): void {
+export function joinBlobsToCenter(
+  grid: TileCellGrid,
+  bounds: TileRect,
+  minBlobTiles: number,
+): void {
   const size = bounds.widthTiles * bounds.heightTiles;
   const labels = new Int32Array(size).fill(-1);
   const sizes: number[] = [];
@@ -317,7 +327,7 @@ function centerOfBounds(bounds: TileRect): TilePoint {
   };
 }
 
-function forceOpenCross(grid: TileCellGrid, center: TilePoint): void {
+export function forceOpenCross(grid: TileCellGrid, center: TilePoint): void {
   grid.setCell(center.xTiles, center.yTiles, CELL_FLOOR);
   for (const [dx, dy] of NEIGHBOURS_4) {
     grid.setCell(center.xTiles + dx, center.yTiles + dy, CELL_FLOOR);
@@ -325,7 +335,7 @@ function forceOpenCross(grid: TileCellGrid, center: TilePoint): void {
 }
 
 /** 只保留 start 所在的 4 连通地板块，其余地板回填为墙，消除孤立小岛。 */
-function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: TilePoint): void {
+export function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: TilePoint): void {
   const keep = new Uint8Array(bounds.widthTiles * bounds.heightTiles);
   const queue: number[] = [start.yTiles * grid.widthTiles + start.xTiles];
   keep[(start.yTiles - bounds.yTiles) * bounds.widthTiles + (start.xTiles - bounds.xTiles)] = 1;
@@ -362,36 +372,50 @@ function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: TilePoint)
 /**
  * 主路线小路：先横后竖的 L 形折线，按 corridorWidthTiles 加厚，因此走廊自身 4 连通，
  * 且一定把两端区域中心接起来。走廊在湖泊之后开挖，所以深水永远不会切断主路线。
+ * `marginTiles` 是地图四周必须保留的实心边：走廊端点贴着边界时也不会把边界挖穿。
  */
-export function carveMainRoute(grid: TileCellGrid, from: TilePoint, to: TilePoint, widthTiles: number): void {
+export function carveMainRoute(
+  grid: TileCellGrid,
+  from: TilePoint,
+  to: TilePoint,
+  widthTiles: number,
+  marginTiles = 1,
+): void {
   const width = Math.max(1, widthTiles);
-  carveCorridorSegment(grid, from, { xTiles: to.xTiles, yTiles: from.yTiles }, width);
-  carveCorridorSegment(grid, { xTiles: to.xTiles, yTiles: from.yTiles }, to, width);
+  const margin = Math.max(1, marginTiles);
+  carveCorridorSegment(grid, from, { xTiles: to.xTiles, yTiles: from.yTiles }, width, margin);
+  carveCorridorSegment(grid, { xTiles: to.xTiles, yTiles: from.yTiles }, to, width, margin);
 }
 
-function carveCorridorSegment(grid: TileCellGrid, from: TilePoint, to: TilePoint, widthTiles: number): void {
+function carveCorridorSegment(
+  grid: TileCellGrid,
+  from: TilePoint,
+  to: TilePoint,
+  widthTiles: number,
+  marginTiles: number,
+): void {
   const stepX = Math.sign(to.xTiles - from.xTiles);
   const stepY = Math.sign(to.yTiles - from.yTiles);
   let x = from.xTiles;
   let y = from.yTiles;
   for (;;) {
-    carveBlock(grid, x, y, widthTiles);
+    carveBlock(grid, x, y, widthTiles, marginTiles);
     if (x === to.xTiles && y === to.yTiles) return;
     if (x !== to.xTiles) x += stepX;
     else if (y !== to.yTiles) y += stepY;
   }
 }
 
-function carveBlock(grid: TileCellGrid, xTiles: number, yTiles: number, widthTiles: number): void {
+function carveBlock(grid: TileCellGrid, xTiles: number, yTiles: number, widthTiles: number, marginTiles: number): void {
   for (let dy = 0; dy < widthTiles; dy += 1) {
     for (let dx = 0; dx < widthTiles; dx += 1) {
       const x = xTiles + dx;
       const y = yTiles + dy;
       if (
-        x <= 0 ||
-        y <= 0 ||
-        x >= grid.widthTiles - 1 ||
-        y >= grid.heightTiles - 1
+        x < marginTiles ||
+        y < marginTiles ||
+        x >= grid.widthTiles - marginTiles ||
+        y >= grid.heightTiles - marginTiles
       ) {
         continue;
       }
@@ -401,8 +425,8 @@ function carveBlock(grid: TileCellGrid, xTiles: number, yTiles: number, widthTil
 }
 
 /**
- * 探索区深水湖：湖体 + 一圈岸线必须全部是地板，才允许填成深水；岸线本身保持可走，
- * 因此湖只会在区域内部造出「需要冻结或绕行」的屏障，不会切断区域内部通路。
+ * 探索区深水湖：湖体 + 一圈岸线必须全部是地板，才允许填成深水。
+ * 主路线小路在湖之后开挖，小路会把挡路的深水填成地板，因此深水永远不会切断主路线。
  */
 export function placeLake(
   grid: TileCellGrid,

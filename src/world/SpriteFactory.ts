@@ -80,7 +80,7 @@ export class SpriteFactory {
 
   /**
    * 每格一张 16×16 地形图；墙额外派生顶面、朝南侧面与阴影。
-   * 地形按分块建，运行期只把视口内的块设为 visible，160×90 不必每帧提交 14400 个对象。
+   * 地形按分块建，运行期只把视口内的块设为 visible，176×100 不必每帧提交 17600 个对象。
    * 静态碰撞只给「贴着可行走区域的非行走格」：完全被墙包围的内部墙格不可能被玩家或投射物碰到。
    */
   createTerrainLayer(grid: TerrainGrid): TerrainLayer {

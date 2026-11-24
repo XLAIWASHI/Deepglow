@@ -8,6 +8,7 @@ import {
   FIRST_LAYER_MAP_CONFIG,
   LayerOneMapConfigError,
   layerOneEnemyTotal,
+  layerOneRectFor,
   layerOneWorldPixels,
   validateLayerOneMapConfig,
   type LayerOneMapConfig,
@@ -21,8 +22,8 @@ import { TerrainGrid } from '../src/systems/map/TerrainGrid';
 import { TILE_SIZE } from '../src/game/scaling';
 
 /**
- * 模块 2 验收：正式第一层「配置驱动 + 固定主路线 + 区域内随机挖空」的生成契约。
- * 断言一律从配置取值，不写死 160/90；地图尺寸只出现在配置常量里。
+ * 模块 2/2b 验收：正式第一层「配置驱动 + 固定主路线 + 区域内随机挖空」的生成契约。
+ * 断言一律从配置取值，不写死 176/100；地图尺寸只出现在配置常量里。
  */
 
 const TERRAIN_ENTRIES = (terrainData as unknown as TerrainFile).entries;
@@ -73,6 +74,34 @@ describe('第一层地图配置', () => {
     expect(() => validateLayerOneMapConfig(withConfig({ caveFloorRatio: 0.95 }))).toThrow(
       LayerOneMapConfigError,
     );
+  });
+
+  it('区域模板在配置宽高下留有腔体膨胀所需的最小间隙', () => {
+    const config = FIRST_LAYER_MAP_CONFIG;
+    expect(config.minRegionGapTiles).toBeGreaterThan(0);
+    for (const region of config.regions) {
+      const rect = layerOneRectFor(region, config);
+      expect(rect.widthTiles).toBeGreaterThanOrEqual(config.corridorWidthTiles * 2 + 1);
+      expect(rect.heightTiles).toBeGreaterThanOrEqual(config.corridorWidthTiles * 2 + 1);
+    }
+  });
+
+  it('区域分离轴间隙低于 minRegionGapTiles 时被拒绝，收紧到 0 后通过', () => {
+    const template = (id: string) => FIRST_LAYER_MAP_CONFIG.regions.find((region) => region.id === id)!;
+    const crowded: LayerOneMapConfig = {
+      ...FIRST_LAYER_MAP_CONFIG,
+      regions: [
+        { ...template('supply'), x: 0.1, y: 0.1, width: 0.3, height: 0.3 },
+        { ...template('boss_field'), x: 0.1, y: 0.42, width: 0.3, height: 0.3 },
+        { ...template('explore_west'), x: 0.6, y: 0.1, width: 0.3, height: 0.3, hasTerminal: true },
+      ],
+      routes: [
+        { from: 'supply', to: 'boss_field' },
+        { from: 'boss_field', to: 'explore_west' },
+      ],
+    };
+    expect(() => validateLayerOneMapConfig(crowded)).toThrow(LayerOneMapConfigError);
+    expect(() => validateLayerOneMapConfig({ ...crowded, minRegionGapTiles: 0 })).not.toThrow();
   });
 
   it('敌人数总量由配置的区域数与分布数量推出', () => {
@@ -184,17 +213,22 @@ describe('第一层地图生成：多 seed 验收', () => {
     }
   });
 
-  it('边界一整圈恒为墙', () => {
+  it('四周 marginTiles 环恒为墙，通路端点贴边也不会把边界挖穿', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
     const result = generateLayerOneMap(config, 60_606);
+    expect(result.failures).toEqual([]);
     const grid = runtimeGrid(result);
     for (let x = 0; x < config.widthTiles; x += 1) {
-      expect(grid.terrainIdAt(x, 0)).toBe('wall');
-      expect(grid.terrainIdAt(x, config.heightTiles - 1)).toBe('wall');
+      for (let ring = 0; ring < config.marginTiles; ring += 1) {
+        expect(grid.terrainIdAt(x, ring)).toBe('wall');
+        expect(grid.terrainIdAt(x, config.heightTiles - 1 - ring)).toBe('wall');
+      }
     }
     for (let y = 0; y < config.heightTiles; y += 1) {
-      expect(grid.terrainIdAt(0, y)).toBe('wall');
-      expect(grid.terrainIdAt(config.widthTiles - 1, y)).toBe('wall');
+      for (let ring = 0; ring < config.marginTiles; ring += 1) {
+        expect(grid.terrainIdAt(ring, y)).toBe('wall');
+        expect(grid.terrainIdAt(config.widthTiles - 1 - ring, y)).toBe('wall');
+      }
     }
   });
 });
@@ -288,12 +322,12 @@ describe('第一层地图生成：尺寸跟随配置', () => {
     expect(report.failures).toEqual([]);
   });
 
-  it('改回默认配置后地图尺寸回到 160×90', () => {
+  it('改回默认配置后地图尺寸回到配置声明的 176×100', () => {
+    expect(FIRST_LAYER_MAP_CONFIG.widthTiles).toBe(176);
+    expect(FIRST_LAYER_MAP_CONFIG.heightTiles).toBe(100);
     const result = generateLayerOneMap(FIRST_LAYER_MAP_CONFIG, 31_337);
-    expect(result.level.width_tiles).toBe(160);
-    expect(result.level.height_tiles).toBe(90);
-    expect(FIRST_LAYER_MAP_CONFIG.widthTiles).toBe(160);
-    expect(FIRST_LAYER_MAP_CONFIG.heightTiles).toBe(90);
+    expect(result.level.width_tiles).toBe(FIRST_LAYER_MAP_CONFIG.widthTiles);
+    expect(result.level.height_tiles).toBe(FIRST_LAYER_MAP_CONFIG.heightTiles);
   });
 });
 

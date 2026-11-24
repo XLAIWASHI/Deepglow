@@ -37,6 +37,50 @@ export interface EnemyDistribution {
   readonly inBossField: number;
 }
 
+/** 团块状腔体（大/中/小）的生长参数。 */
+export interface BlobGrowthSpec {
+  /** 单个探索区里该类腔体的数量区间。 */
+  readonly count: readonly [number, number];
+  /** 单个腔体的目标地板格数区间（只作上限，不作下限）。 */
+  readonly targetTiles: readonly [number, number];
+  /** 生长过程中额外开出的支洞数量区间。 */
+  readonly branches: readonly [number, number];
+  /** 每开出这么多格尝试一次支洞。 */
+  readonly branchEveryCarvedTiles: number;
+  /** 边缘格被接受的概率：低于 1 才留下凹凸轮廓。 */
+  readonly growChance: number;
+}
+
+/** 裂隙（长宽比很大的窄缝）的生长参数。 */
+export interface RiftGrowthSpec {
+  readonly count: readonly [number, number];
+  /** 折线段数区间，每段走 1～3 格。 */
+  readonly segments: readonly [number, number];
+  /** 每段结束后换到垂直方向的概率。 */
+  readonly turnChance: number;
+  /** 每格向侧向加宽一格的概率。 */
+  readonly widenChance: number;
+}
+
+/** 洞穴主体（生长层）参数，消费方是 growthCarver.ts。 */
+export interface CaveGrowthConfig {
+  /** 单区计划挖开的地板比例（相对区域内壁面积），用于把数量区间换算成实际配额。 */
+  readonly floorTargetRatio: number;
+  /** 腔体种子之间的最小切比雪夫间距。 */
+  readonly seedMinDistanceTiles: number;
+  /** 找种子时的拒绝采样次数，超出后取当前最远的候选点。 */
+  readonly seedAttempts: number;
+  /**
+   * 生长收尾时填掉「四周一律是地板、且不超过该格数」的孤立岩点：growChance 的落选会在腔体内
+   * 留下单格噪点，读起来不像岩壁。只填 1 格是刻意的——2 格以上的岩体可能正是腔体之间的分隔壁。
+   */
+  readonly pocketFillMaxTiles: number;
+  readonly large: BlobGrowthSpec;
+  readonly medium: BlobGrowthSpec;
+  readonly small: BlobGrowthSpec;
+  readonly rift: RiftGrowthSpec;
+}
+
 export interface LayerOneMapConfig {
   readonly id: string;
   readonly widthTiles: number;
@@ -47,12 +91,20 @@ export interface LayerOneMapConfig {
   readonly corridorWidthTiles: number;
   /** 区域挖空时保留的一圈墙体，避免洞穴直接吃掉区域边界。 */
   readonly regionInsetTiles: number;
+  /**
+   * 两区域在「能把它们分开的那根轴」上必须保留的最小间隙（格）。
+   * 腔体允许从区域内壁向外膨胀，因此只判「不重叠」不够：间隙太小时的溢出会挤穿邻区、
+   * 把两个腔体糊成一片，所以按膨胀半径显式校验。
+   */
+  readonly minRegionGapTiles: number;
   readonly caveFloorRatio: number;
   readonly caveSmoothSteps: number;
   /** 平滑后小于该格数的地板碎块直接回填为墙，避免死洞。 */
   readonly minBlobTiles: number;
   /** 区域可行走面积低于该比例时判定本次生成质量不合格。 */
   readonly minRegionOpenRatio: number;
+  /** 洞穴主体（生长层）参数。 */
+  readonly caveGrowth: CaveGrowthConfig;
   readonly decorPerExploreRegion: number;
   /** 探索区资源点位数量（模块 4 的补给/制作消费），本版只保证点位存在且可达。 */
   readonly resourcePointsPerExploreRegion: number;
@@ -86,21 +138,55 @@ export class LayerOneMapConfigError extends Error {
 }
 
 /**
- * 第一层正式地图（160×90）。区域模板与主路线是设计口径里的「固定主路线」，
- * 探索区内部形状交给种子随机；归一化坐标保证换宽高后结构不变。
+ * 第一层正式地图（176×100，世界 2816×1600 px）。区域模板与主路线**拓扑**是设计口径里的
+ * 「固定主路线」，探索区内部形状与小路走向交给种子随机；归一化坐标保证换宽高后结构不变。
  */
 export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   id: 'cave_layer_one',
-  widthTiles: 160,
-  heightTiles: 90,
+  widthTiles: 176,
+  heightTiles: 100,
   tileSize: TILE_SIZE,
   marginTiles: 4,
   corridorWidthTiles: 2,
   regionInsetTiles: 2,
+  minRegionGapTiles: 3,
   caveFloorRatio: 0.47,
   caveSmoothSteps: 4,
   minBlobTiles: 4,
   minRegionOpenRatio: 0.3,
+  caveGrowth: {
+    floorTargetRatio: 0.45,
+    seedMinDistanceTiles: 6,
+    seedAttempts: 16,
+    pocketFillMaxTiles: 1,
+    large: {
+      count: [1, 2],
+      targetTiles: [110, 190],
+      branches: [2, 4],
+      branchEveryCarvedTiles: 14,
+      growChance: 0.86,
+    },
+    medium: {
+      count: [2, 4],
+      targetTiles: [40, 85],
+      branches: [1, 2],
+      branchEveryCarvedTiles: 9,
+      growChance: 0.84,
+    },
+    small: {
+      count: [3, 7],
+      targetTiles: [12, 30],
+      branches: [0, 1],
+      branchEveryCarvedTiles: 6,
+      growChance: 0.8,
+    },
+    rift: {
+      count: [2, 5],
+      segments: [10, 18],
+      turnChance: 0.42,
+      widenChance: 0.2,
+    },
+  },
   decorPerExploreRegion: 6,
   resourcePointsPerExploreRegion: 2,
   shallowPuddleTiles: 26,
@@ -117,11 +203,11 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     inBossField: 3,
   },
   regions: [
-    { id: 'supply', kind: 'supply', x: 0.34, y: 0.74, width: 0.28, height: 0.18, hasTerminal: false },
-    { id: 'explore_west', kind: 'explore', x: 0.07, y: 0.34, width: 0.22, height: 0.24, hasTerminal: true },
-    { id: 'explore_east', kind: 'explore', x: 0.71, y: 0.33, width: 0.22, height: 0.24, hasTerminal: true },
-    { id: 'explore_north', kind: 'explore', x: 0.36, y: 0.07, width: 0.28, height: 0.2, hasTerminal: true },
-    { id: 'boss_field', kind: 'boss', x: 0.38, y: 0.4, width: 0.24, height: 0.22, hasTerminal: false },
+    { id: 'supply', kind: 'supply', x: 0.34, y: 0.78, width: 0.28, height: 0.13, hasTerminal: false },
+    { id: 'explore_west', kind: 'explore', x: 0.05, y: 0.3, width: 0.22, height: 0.3, hasTerminal: true },
+    { id: 'explore_east', kind: 'explore', x: 0.73, y: 0.3, width: 0.22, height: 0.38, hasTerminal: true },
+    { id: 'explore_north', kind: 'explore', x: 0.34, y: 0.06, width: 0.3, height: 0.19, hasTerminal: true },
+    { id: 'boss_field', kind: 'boss', x: 0.37, y: 0.44, width: 0.24, height: 0.22, hasTerminal: false },
   ],
   routes: [
     { from: 'supply', to: 'explore_west' },
@@ -141,6 +227,7 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   if (config.marginTiles < 1) throw new LayerOneMapConfigError('marginTiles 至少 1');
   if (config.corridorWidthTiles < 1) throw new LayerOneMapConfigError('corridorWidthTiles 至少 1');
   if (config.regionInsetTiles < 1) throw new LayerOneMapConfigError('regionInsetTiles 至少 1');
+  if (config.minRegionGapTiles < 0) throw new LayerOneMapConfigError('minRegionGapTiles 不能为负');
   if (config.caveFloorRatio <= 0.2 || config.caveFloorRatio >= 0.85) {
     throw new LayerOneMapConfigError(`caveFloorRatio 必须在 0.2～0.85 之间：${config.caveFloorRatio}`);
   }
@@ -195,8 +282,15 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
     for (let j = i + 1; j < rects.length; j += 1) {
       const a = rects[i];
       const b = rects[j];
-      if (a && b && rectsOverlap(a.rect, b.rect)) {
+      if (!a || !b) continue;
+      if (rectsOverlap(a.rect, b.rect)) {
         throw new LayerOneMapConfigError(`区域互相重叠：${a.id} 与 ${b.id}`);
+      }
+      const gap = separationAxisGapTiles(a.rect, b.rect);
+      if (gap < config.minRegionGapTiles) {
+        throw new LayerOneMapConfigError(
+          `区域分离轴间隙不足 ${config.minRegionGapTiles} 格：${a.id} 与 ${b.id} 只有 ${gap}`,
+        );
       }
     }
   }
@@ -225,6 +319,51 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   if (config.minRegionOpenRatio <= 0 || config.minRegionOpenRatio > 1) {
     throw new LayerOneMapConfigError(`minRegionOpenRatio 必须在 (0,1]：${config.minRegionOpenRatio}`);
   }
+  validateCaveGrowth(config.caveGrowth);
+}
+
+function validateCaveGrowth(growth: CaveGrowthConfig): void {
+  if (growth.floorTargetRatio <= 0 || growth.floorTargetRatio > 1) {
+    throw new LayerOneMapConfigError(`caveGrowth.floorTargetRatio 必须在 (0,1]：${growth.floorTargetRatio}`);
+  }
+  if (growth.seedMinDistanceTiles < 0) throw new LayerOneMapConfigError('caveGrowth.seedMinDistanceTiles 不能为负');
+  if (growth.seedAttempts < 1) throw new LayerOneMapConfigError('caveGrowth.seedAttempts 至少 1');
+  if (!Number.isInteger(growth.pocketFillMaxTiles) || growth.pocketFillMaxTiles < 0) {
+    throw new LayerOneMapConfigError(`caveGrowth.pocketFillMaxTiles 必须是非负整数：${growth.pocketFillMaxTiles}`);
+  }
+  for (const [name, spec] of [
+    ['large', growth.large],
+    ['medium', growth.medium],
+    ['small', growth.small],
+  ] as const) {
+    requireCountRange(spec.count, `caveGrowth.${name}.count`);
+    requireSizeRange(spec.targetTiles, `caveGrowth.${name}.targetTiles`);
+    requireCountRange(spec.branches, `caveGrowth.${name}.branches`);
+    if (spec.branchEveryCarvedTiles < 1) {
+      throw new LayerOneMapConfigError(`caveGrowth.${name}.branchEveryCarvedTiles 至少 1`);
+    }
+    if (spec.growChance <= 0 || spec.growChance > 1) {
+      throw new LayerOneMapConfigError(`caveGrowth.${name}.growChance 必须在 (0,1]：${spec.growChance}`);
+    }
+  }
+  requireCountRange(growth.rift.count, 'caveGrowth.rift.count');
+  requireSizeRange(growth.rift.segments, 'caveGrowth.rift.segments');
+  if (growth.rift.turnChance < 0 || growth.rift.turnChance > 1) {
+    throw new LayerOneMapConfigError(`caveGrowth.rift.turnChance 必须在 0..1：${growth.rift.turnChance}`);
+  }
+  if (growth.rift.widenChance < 0 || growth.rift.widenChance > 1) {
+    throw new LayerOneMapConfigError(`caveGrowth.rift.widenChance 必须在 0..1：${growth.rift.widenChance}`);
+  }
+}
+
+function requireCountRange([min, max]: readonly [number, number], label: string): void {
+  if (!Number.isInteger(min) || !Number.isInteger(max)) throw new LayerOneMapConfigError(`${label} 必须是整数`);
+  if (min < 0 || max < min) throw new LayerOneMapConfigError(`${label} 非法：[${min}, ${max}]`);
+}
+
+function requireSizeRange([min, max]: readonly [number, number], label: string): void {
+  if (!Number.isInteger(min) || !Number.isInteger(max)) throw new LayerOneMapConfigError(`${label} 必须是整数`);
+  if (min < 1 || max < min) throw new LayerOneMapConfigError(`${label} 非法：[${min}, ${max}]`);
 }
 
 /** 归一化模板 → 实际格数矩形（左上含、右下不含）。 */
@@ -244,6 +383,20 @@ export function rectsOverlap(a: TileRect, b: TileRect): boolean {
     a.yTiles < b.yTiles + b.heightTiles &&
     b.yTiles < a.yTiles + a.heightTiles
   );
+}
+
+/**
+ * 两个不相交矩形在分离轴上的最小间隙（格）：只有一根轴能分开时取该轴；
+ * 斜对角（两轴都能分开）时取较大者，因为膨胀后的腔体要同时挤穿两个方向才会糊在一起。
+ * 矩形相交时返回 0，交给「区域互相重叠」那条校验报错。
+ */
+function separationAxisGapTiles(a: TileRect, b: TileRect): number {
+  const horizontal = Math.max(a.xTiles, b.xTiles) - Math.min(a.xTiles + a.widthTiles, b.xTiles + b.widthTiles);
+  const vertical = Math.max(a.yTiles, b.yTiles) - Math.min(a.yTiles + a.heightTiles, b.yTiles + b.heightTiles);
+  if (horizontal > 0 && vertical > 0) return Math.max(horizontal, vertical);
+  if (horizontal > 0) return horizontal;
+  if (vertical > 0) return vertical;
+  return 0;
 }
 
 export function rectCenter(rect: TileRect): TilePoint {
