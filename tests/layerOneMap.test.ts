@@ -576,3 +576,116 @@ describe('cave_test 沙盒回归图不受正式地图配置影响', () => {
     expect(countReachable(reachableMask(grid, cave.spawn.x_tiles, cave.spawn.y_tiles))).toBeGreaterThan(50);
   });
 });
+
+describe('第一层地图生成：Step C 自然通道接入', () => {
+  const results = new Map<number, LayerOneMapResult>(
+    SEEDS.map((seed) => [seed, generateLayerOneMap(CONFIG, seed)]),
+  );
+
+  function centerOf(result: LayerOneMapResult, id: string): { xTiles: number; yTiles: number } | null {
+    return result.nodes.find((node) => node.id === id)?.center ?? null;
+  }
+
+  it('每条干线都留下骨架，环路不留（骨架只服务主路线度量）', () => {
+    for (const result of results.values()) {
+      const trunkEdges = result.routes.filter((edge) => edge.kind === 'trunk').length;
+      expect(result.trunkSpines.length).toBe(trunkEdges);
+      expect(result.trunkSpines.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('骨架接在两个节点中心之间，且逐格 4 连通', () => {
+    for (const result of results.values()) {
+      const trunk = result.routes.filter((edge) => edge.kind === 'trunk');
+      expect(trunk.length).toBe(result.trunkSpines.length);
+      result.trunkSpines.forEach((spine, index) => {
+        const edge = trunk[index];
+        const from = edge && centerOf(result, edge.fromId);
+        const to = edge && centerOf(result, edge.toId);
+        expect(spine.points.length).toBeGreaterThan(1);
+        expect(spine.points[0]).toEqual(from);
+        expect(spine.points.at(-1)).toEqual(to);
+        for (let step = 1; step < spine.points.length; step += 1) {
+          const prev = spine.points[step - 1];
+          const cur = spine.points[step];
+          if (!prev || !cur) continue;
+          expect(Math.abs(cur.xTiles - prev.xTiles) + Math.abs(cur.yTiles - prev.yTiles)).toBe(1);
+        }
+      });
+    }
+  });
+
+  it('通道宽度落在配置区间且出现多个宽度档（不等宽）', () => {
+    const [minWidth, maxWidth] = CONFIG.paths.widthTiles;
+    const seen = new Set<number>();
+    for (const result of results.values()) {
+      for (const spine of result.trunkSpines) {
+        for (const width of spine.widths) {
+          expect(width).toBeGreaterThanOrEqual(minWidth);
+          expect(width).toBeLessThanOrEqual(maxWidth);
+          seen.add(width);
+        }
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('通道总长明显大于两端直线距离之和：主路线不是直角折线', () => {
+    for (const result of results.values()) {
+      let pathTiles = 0;
+      let manhattan = 0;
+      const trunk = result.routes.filter((edge) => edge.kind === 'trunk');
+      result.trunkSpines.forEach((spine, index) => {
+        const edge = trunk[index];
+        const from = edge && centerOf(result, edge.fromId);
+        const to = edge && centerOf(result, edge.toId);
+        if (!from || !to) return;
+        pathTiles += spine.points.length;
+        manhattan += Math.abs(to.xTiles - from.xTiles) + Math.abs(to.yTiles - from.yTiles);
+      });
+      expect(pathTiles / manhattan).toBeGreaterThan(1.3);
+    }
+  });
+
+  it('通道不进实心边：骨架格距地图边缘至少 marginTiles', () => {
+    for (const result of results.values()) {
+      for (const spine of result.trunkSpines) {
+        for (const point of spine.points) {
+          expect(point.xTiles).toBeGreaterThanOrEqual(CONFIG.marginTiles);
+          expect(point.yTiles).toBeGreaterThanOrEqual(CONFIG.marginTiles);
+          expect(point.xTiles).toBeLessThan(CONFIG.widthTiles - CONFIG.marginTiles);
+          expect(point.yTiles).toBeLessThan(CONFIG.heightTiles - CONFIG.marginTiles);
+        }
+      }
+    }
+  });
+
+  it('跨 seed 的通道格集合互不相同（换种子换的是路径，不只是轮廓）', () => {
+    const cellSets = [...results.entries()].map(([seed, result]) => {
+      const cells = new Set<number>();
+      for (const spine of result.trunkSpines) {
+        for (const point of spine.points) cells.add(point.yTiles * CONFIG.widthTiles + point.xTiles);
+      }
+      return { seed, cells };
+    });
+    for (let i = 0; i < cellSets.length; i += 1) {
+      for (let j = i + 1; j < cellSets.length; j += 1) {
+        const a = cellSets[i];
+        const b = cellSets[j];
+        if (!a || !b) continue;
+        let overlap = 0;
+        for (const cell of a.cells) if (b.cells.has(cell)) overlap += 1;
+        const union = a.cells.size + b.cells.size - overlap;
+        expect(overlap / union).toBeLessThan(0.9);
+      }
+    }
+  });
+
+  it('回退布局仍走等宽直廊：不记录自然通道骨架', () => {
+    const fallback = generateLayerOneMap(CONFIG, 1, { maxAttempts: 0 });
+    expect(fallback.usedFallback).toBe(true);
+    expect(fallback.trunkSpines.length).toBe(0);
+    expect(fallback.failures).toEqual([]);
+    expect(fallback.reachableTiles).toBe(fallback.counts.walkableTiles);
+  });
+});

@@ -79,6 +79,31 @@ export interface RouteGraphConfig {
   readonly maxLoopEdges: number;
 }
 
+/**
+ * 通道形状（Step C）：逐格决定直行还是转向，宽度在区间内随机游走，
+ * 因此通道既不等宽也不是直角折线。消费方是 pathWalker.ts。
+ */
+export interface PathWalkerConfig {
+  /** 通道宽度区间（含端点，格）；逐格 ±1 变化，所以同一条路上宽窄连续过渡。 */
+  readonly widthTiles: readonly [number, number];
+  /** 一次转向之后至少要直走的格数，防止每格一拐变成锯齿。 */
+  readonly minStraightTiles: number;
+  /** 连续直行超过该格数就强制转向——这是「不存在长直廊」的硬上限。 */
+  readonly maxStraightTiles: number;
+  /** 达到 minStraightTiles 之后每格发生转向的概率。 */
+  readonly turnChance: number;
+  /** 转向时走「侧向绕路」而不是「继续朝目标推进」的概率，控制整体弯曲幅度。 */
+  readonly meanderChance: number;
+  /** 每格发生宽度 ±1 变化的概率。 */
+  readonly widthChangeChance: number;
+  /** 距目标小于等于该格数时直奔目标收尾，避免在节点中心门口打转。 */
+  readonly finalApproachTiles: number;
+  /** 通道允许越出两端点包围盒的格数，决定绕路的最大幅度。 */
+  readonly leewayTiles: number;
+  /** 单条路径的步数预算 = 曼哈顿距离 × 该系数，超出后强制直穿收尾。 */
+  readonly stepFactorLimit: number;
+}
+
 export interface LakeConfig {
   readonly minWidthTiles: number;
   readonly maxWidthTiles: number;
@@ -153,7 +178,8 @@ export interface LayerOneMapConfig {
   readonly tileSize: number;
   /** 地图四周一律实心；同时用于世界边界与越界语义。 */
   readonly marginTiles: number;
-  readonly corridorWidthTiles: number;
+  /** 通道形状（宽度区间 / 转向节奏 / 绕路幅度），Step C 的弯曲变宽通道。 */
+  readonly paths: PathWalkerConfig;
   /** 节点包围盒内壁留的一圈墙体，避免洞穴直接吃掉节点边界（回退布局的敞开腔体也用它）。 */
   readonly regionInsetTiles: number;
   /** 回退布局（CA）的单格开墙概率与平滑轮数；正式路径走 caveGrowth。 */
@@ -206,7 +232,20 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   heightTiles: 144,
   tileSize: TILE_SIZE,
   marginTiles: 4,
-  corridorWidthTiles: 2,
+  paths: {
+    // 宽度 2～4 连续变化、直段 2～6 格：小于 2 会切角，大于 4 在大图上像马路。
+    widthTiles: [2, 4],
+    minStraightTiles: 2,
+    maxStraightTiles: 6,
+    turnChance: 0.24,
+    // 侧向绕路比例 × 外扩格数共同决定绕路倍率（10 seed 实测平均 ×2.22）：再大通道就变成到处 sprawl 的迷宫。
+    meanderChance: 0.15,
+    widthChangeChance: 0.16,
+    finalApproachTiles: 6,
+    leewayTiles: 10,
+    // 预算必须明显大于绕路倍率，否则走不完就落进 finishWalk 的长直尾段（等于把直廊换了个地方）。
+    stepFactorLimit: 4,
+  },
   regionInsetTiles: 2,
   caveFloorRatio: 0.47,
   caveSmoothSteps: 4,
@@ -301,7 +340,7 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   requirePositiveInt(config.heightTiles, 'heightTiles');
   requirePositiveInt(config.tileSize, 'tileSize');
   if (config.marginTiles < 1) throw new LayerOneMapConfigError('marginTiles 至少 1');
-  if (config.corridorWidthTiles < 1) throw new LayerOneMapConfigError('corridorWidthTiles 至少 1');
+  validatePathWalker(config.paths);
   if (config.regionInsetTiles < 1) throw new LayerOneMapConfigError('regionInsetTiles 至少 1');
   if (config.caveFloorRatio <= 0.2 || config.caveFloorRatio >= 0.85) {
     throw new LayerOneMapConfigError(`caveFloorRatio 必须在 0.2～0.85 之间：${config.caveFloorRatio}`);
@@ -423,6 +462,26 @@ function validateNodeLayout(
       if (!seenRoles.has(role)) throw new LayerOneMapConfigError(`特殊腔引用未配置的节点角色：${special.id} → ${role}`);
     }
   }
+}
+
+/** 通道形状自校验：区间方向、概率范围与「至少能转一次」的直段下限。 */
+function validatePathWalker(paths: PathWalkerConfig): void {
+  const [minWidth, maxWidth] = paths.widthTiles;
+  if (minWidth < 1) throw new LayerOneMapConfigError(`通道最小宽度至少 1 格：${minWidth}`);
+  if (maxWidth < minWidth) throw new LayerOneMapConfigError(`通道宽度区间颠倒：${minWidth}～${maxWidth}`);
+  if (paths.minStraightTiles < 1) throw new LayerOneMapConfigError(`minStraightTiles 至少 1：${paths.minStraightTiles}`);
+  if (paths.maxStraightTiles <= paths.minStraightTiles) {
+    throw new LayerOneMapConfigError(
+      `maxStraightTiles 必须大于 minStraightTiles，否则永远不会转向：${paths.minStraightTiles}～${paths.maxStraightTiles}`,
+    );
+  }
+  for (const key of ['turnChance', 'meanderChance', 'widthChangeChance'] as const) {
+    const value = paths[key];
+    if (value < 0 || value > 1) throw new LayerOneMapConfigError(`${key} 是概率，必须在 [0,1]：${value}`);
+  }
+  if (paths.finalApproachTiles < 1) throw new LayerOneMapConfigError(`finalApproachTiles 至少 1：${paths.finalApproachTiles}`);
+  if (paths.leewayTiles < 0) throw new LayerOneMapConfigError(`leewayTiles 不能为负：${paths.leewayTiles}`);
+  if (paths.stepFactorLimit < 1) throw new LayerOneMapConfigError(`stepFactorLimit 至少 1，否则绕路预算小于直线距离：${paths.stepFactorLimit}`);
 }
 
 function validateRouteGraph(routes: RouteGraphConfig): void {

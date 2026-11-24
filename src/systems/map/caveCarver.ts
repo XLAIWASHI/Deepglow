@@ -370,9 +370,11 @@ export function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: Til
 }
 
 /**
- * 主路线小路：先横后竖的 L 形折线，按 corridorWidthTiles 加厚，因此走廊自身 4 连通，
- * 且一定把两端区域中心接起来。走廊在湖泊之后开挖，所以深水永远不会切断主路线。
- * `marginTiles` 是地图四周必须保留的实心边：走廊端点贴着边界时也不会把边界挖穿。
+ * 等宽直角折线小路：先横后竖，按 widthTiles 加厚，因此走廊自身 4 连通，且一定把两端中心接起来。
+ * 走廊在湖泊之后开挖，所以深水永远不会切断主路线；`marginTiles` 是四周必须保留的实心边，
+ * 端点贴着边界时也不会把边界挖穿。
+ * Step C 之后正式路径改用 `pathWalker.carveNaturalRoute`（弯曲 + 变宽），本函数只服务
+ * 「与种子无关、必须出得来」的确定性回退布局。
  */
 export function carveMainRoute(
   grid: TileCellGrid,

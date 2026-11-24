@@ -43,6 +43,7 @@ const COLORS = {
   object: '#e8dcc0',
   encounter: '#ff8ad4',
   resource: '#8ad4ff',
+  spine: '#f2a65e',
 } as const;
 
 const svgTile = Number.isFinite(scale) && scale > 0 ? scale : 6;
@@ -110,6 +111,16 @@ for (const seed of seeds) {
     const dash = edge.kind === 'loop' ? ' stroke-dasharray="10 8"' : '';
     parts.push(
       `<line x1="${(from.center.xTiles + 0.5) * svgTile}" y1="${(from.center.yTiles + 0.5) * svgTile}" x2="${(to.center.xTiles + 0.5) * svgTile}" y2="${(to.center.yTiles + 0.5) * svgTile}" stroke="${COLORS.route}" stroke-width="1"${dash} opacity="0.55"/>`,
+    );
+  }
+
+  // Step C 的真实通道骨架：逐格折线，一眼能看出通道是弯曲变宽的，而不是节点之间的直线连线。
+  for (const spine of result.trunkSpines) {
+    const path = spine.points
+      .map((point, index) => `${index === 0 ? 'M' : 'L'}${((point.xTiles + 0.5) * svgTile).toFixed(1)} ${((point.yTiles + 0.5) * svgTile).toFixed(1)}`)
+      .join(' ');
+    parts.push(
+      `<path d="${path}" fill="none" stroke="${COLORS.spine}" stroke-width="2" stroke-linejoin="round" opacity="0.9"/>`,
     );
   }
 

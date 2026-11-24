@@ -28,6 +28,7 @@ import {
   sprinkleShallowWater,
 } from './caveCarver';
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
+import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 import { placeNodes, type PlacedNode } from './nodePlacer';
@@ -86,6 +87,8 @@ export interface LayerOneMapResult {
   readonly healPoint: TilePoint;
   readonly nodes: readonly LayerOneNodeResult[];
   readonly routes: readonly RouteEdge[];
+  /** 干线通道骨架（环路不记录）：Step C 用来自证「通道自身弯曲」，不受洞穴轮廓干扰。 */
+  readonly trunkSpines: readonly CarvedRoutePath[];
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
@@ -101,6 +104,7 @@ interface Candidate {
   readonly grid: TileCellGrid;
   readonly nodes: LayerOneNodeResult[];
   readonly routes: RouteEdge[];
+  readonly trunkSpines: CarvedRoutePath[];
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
@@ -205,6 +209,7 @@ function buildCandidate(
     }
   }
 
+  const trunkSpines: CarvedRoutePath[] = [];
   const graph = buildRouteGraph(placement.nodes, config, rng);
   failures.push(...graph.failures);
   const nodeIdByRole = new Map(nodes.map((node) => [node.id, node] as const));
@@ -212,7 +217,13 @@ function buildCandidate(
     const from = nodeIdByRole.get(edge.fromId);
     const to = nodeIdByRole.get(edge.toId);
     if (!from || !to) continue;
-    carveMainRoute(grid, from.center, to.center, config.corridorWidthTiles, config.marginTiles);
+    // 正式路径走弯曲变宽的步行器；回退布局保持等宽直廊，那张图要的是「与种子无关且一定出得来」。
+    if (usedFallback) {
+      carveMainRoute(grid, from.center, to.center, config.paths.widthTiles[0], config.marginTiles);
+    } else {
+      const spine = carveNaturalRoute(grid, from.center, to.center, config.paths, config.marginTiles, rng);
+      if (edge.kind === 'trunk') trunkSpines.push(spine);
+    }
   }
 
   const supply = nodeByRole(nodes, 'supply');
@@ -249,6 +260,7 @@ function buildCandidate(
     grid,
     nodes,
     routes: [...graph.edges],
+    trunkSpines,
     caves,
     spawn,
     bossGate,
@@ -329,6 +341,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     healPoint: candidate.healPoint,
     nodes: candidate.nodes,
     routes: candidate.routes,
+    trunkSpines: candidate.trunkSpines,
     encounters,
     resourcePoints,
     caves: candidate.caves,
