@@ -1,26 +1,82 @@
 import { TILE_SIZE } from '../../game/scaling';
 
 /**
- * 第一层地图的统一配置入口：宽高、边距、通路宽度、区域模板与分布数量都只在这里定义。
- * 生成器、连通性校验、相机边界与场景接线一律从本配置取值，不允许散落字面量尺寸。
+ * 第一层地图的统一配置入口：尺寸、节点（腔体宿主）角色与数量、通路拓扑、内容密度、水系与洞穴生长
+ * 参数都只在这里定义。生成器、连通性校验、相机边界与场景接线一律从本配置取值，
+ * 因此**算法里不允许出现地图尺寸或数量的字面量**，改口径只改这份配置。
+ *
+ * V1.0 口径（`docs/地图生成设定.md`）：固定的是「出生点 → 补给腔 → … → Boss 腔」这条逻辑关系与可达性，
+ * 而不是地图上的固定坐标与笔直道路形状；节点位置、数量与连接走向由本局种子推导。
  */
 
-export type RegionKind = 'supply' | 'explore' | 'boss';
+/** 节点角色：补给腔（出生点所在）、主探索腔、Boss 腔、小型洞室。 */
+export type NodeRole = 'supply' | 'hub' | 'boss' | 'minor';
 
-/** 区域矩形按 0..1 归一化给出，实际格数由配置宽高换算，因此改宽高不需要改模板。 */
-export interface RegionTemplate {
-  readonly id: string;
-  readonly kind: RegionKind;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly hasTerminal: boolean;
+/**
+ * 单个角色的生成参数。
+ * `radiusTiles` 是「节点中心到其腔体包围盒边」的距离区间，包围盒因此是 `2r+1` 见方；
+ * 腔体配额由包围盒面积推导（见 `growthCarver.regionCaveBudgetFor`），所以改半径就等于改这个节点的大小。
+ */
+export interface NodeRoleSpec {
+  readonly role: NodeRole;
+  /** 该角色节点数量区间；`supply` 与 `boss` 必须是 `[1, 1]`，`minor` 的下限可以为 0。 */
+  readonly count: readonly [number, number];
+  readonly radiusTiles: readonly [number, number];
+  /**
+   * 仅 `minor` 使用：每个未被占用的候选格子开成小洞室的概率。
+   * 小洞室数量因此随地图面积伸缩（格子多→候选多），换尺寸不需要重配数量；`count` 只作上下限。
+   */
+  readonly fillChance?: number;
 }
 
-export interface MainRouteLink {
-  readonly from: string;
-  readonly to: string;
+/**
+ * 特殊腔体类型（接口预留）：按 `weight` 在候选节点中抽取并挂到节点上，只影响尺寸与标记，
+ * 不引入任何玩法分支。本轮 `specialMax = 0`，精英怪房间等正式内容再启用。
+ */
+export interface SpecialCaveType {
+  readonly id: string;
+  readonly weight: number;
+  /** 相对宿主节点半径的倍率：大于 1 让特殊腔比同级普通腔更大。 */
+  readonly radiusScale: number;
+  /** 只允许挂到这些角色上。 */
+  readonly roles: readonly NodeRole[];
+}
+
+export interface NodeLayoutConfig {
+  readonly roles: readonly NodeRoleSpec[];
+  /**
+   * 任意两个节点中心之间的最小间距（格，切比雪夫）。候选格子按它铺，因此保证不重叠到吞掉邻腔，
+   * 同时它决定单位面积能放下多少个节点——这就是「节点数量随地图面积伸缩」的入口。
+   */
+  readonly minNodeDistanceTiles: number;
+  /**
+   * 中心在候选格子里的抖动比例（0..0.4）。格子边长 = minNodeDistanceTiles × (1 + 2×比例)，
+   * 所以任意抖动组合仍保证中心间距不小于 minNodeDistanceTiles；0 会让节点排成整齐网格，读起来像人工房。
+   */
+  readonly cellJitterRatio: number;
+  /** 节点中心到地图实心边距之外再留的一圈余量，避免包围盒贴到图边缘。 */
+  readonly edgePaddingTiles: number;
+  /** 补给腔中心到 Boss 腔中心的最小距离（格），防止开局几步就撞 Boss。 */
+  readonly minSpawnToBossTiles: number;
+  /** 选 Boss 格子时，离最远距离多少个格以内都算「同样远」，从中再随机挑一个。 */
+  readonly bossDistanceSlackTiles: number;
+  /** 每张图最多挂几个特殊腔（0 = 不启用）。 */
+  readonly specialMax: number;
+  readonly specialCaves: readonly SpecialCaveType[];
+}
+
+export interface RouteGraphConfig {
+  /**
+   * 主干树（随机化 Prim）在评估「最近的已连接节点」时加的抖动（格，曼哈顿距离）。
+   * 0 退化成最近邻树（每张图长得一样），越大越倾向连向远处的腔体，拓扑随种子变化。
+   */
+  readonly trunkJitterTiles: number;
+  /** 生成树之外，每对满足距离条件的节点补一条环路边的概率。 */
+  readonly loopEdgeChance: number;
+  /** 环路边的最大中心距离（格），超过就不算「绕近路」。 */
+  readonly loopMaxDistanceTiles: number;
+  /** 每张图最多补几条环路边，避免整图变成一张网而失去洞穴的方向感。 */
+  readonly maxLoopEdges: number;
 }
 
 export interface LakeConfig {
@@ -28,18 +84,27 @@ export interface LakeConfig {
   readonly maxWidthTiles: number;
   readonly minHeightTiles: number;
   readonly maxHeightTiles: number;
-  readonly chancePerExploreRegion: number;
+  /** 每个 hub/boss 节点开出深水湖的概率。 */
+  readonly chancePerNode: number;
+}
+
+/** 内容密度按地图面积推导，因此换尺寸不需要换一批常量。 */
+export interface ContentDensity {
+  /** 每 1000 格地图面积对应的敌人遭遇点数量（探索节点）。 */
+  readonly enemiesPerThousandTiles: number;
+  readonly decorPerThousandTiles: number;
+  readonly resourcePointsPerThousandTiles: number;
+  /** Boss 腔固定遭遇点数量，不随面积伸缩。 */
+  readonly bossFieldEnemies: number;
 }
 
 export interface EnemyDistribution {
   readonly enemyIds: readonly string[];
-  readonly perExploreRegion: number;
-  readonly inBossField: number;
 }
 
 /** 团块状腔体（大/中/小）的生长参数。 */
 export interface BlobGrowthSpec {
-  /** 单个探索区里该类腔体的数量区间。 */
+  /** 单个节点里该类腔体的数量上限（配额还会再按面积收缩）。 */
   readonly count: readonly [number, number];
   /** 单个腔体的目标地板格数区间（只作上限，不作下限）。 */
   readonly targetTiles: readonly [number, number];
@@ -64,7 +129,7 @@ export interface RiftGrowthSpec {
 
 /** 洞穴主体（生长层）参数，消费方是 growthCarver.ts。 */
 export interface CaveGrowthConfig {
-  /** 单区计划挖开的地板比例（相对区域内壁面积），用于把数量区间换算成实际配额。 */
+  /** 单节点计划挖开的地板比例（相对节点内壁面积），用于把数量区间换算成实际配额。 */
   readonly floorTargetRatio: number;
   /** 腔体种子之间的最小切比雪夫间距。 */
   readonly seedMinDistanceTiles: number;
@@ -89,31 +154,24 @@ export interface LayerOneMapConfig {
   /** 地图四周一律实心；同时用于世界边界与越界语义。 */
   readonly marginTiles: number;
   readonly corridorWidthTiles: number;
-  /** 区域挖空时保留的一圈墙体，避免洞穴直接吃掉区域边界。 */
+  /** 节点包围盒内壁留的一圈墙体，避免洞穴直接吃掉节点边界（回退布局的敞开腔体也用它）。 */
   readonly regionInsetTiles: number;
-  /**
-   * 两区域在「能把它们分开的那根轴」上必须保留的最小间隙（格）。
-   * 腔体允许从区域内壁向外膨胀，因此只判「不重叠」不够：间隙太小时的溢出会挤穿邻区、
-   * 把两个腔体糊成一片，所以按膨胀半径显式校验。
-   */
-  readonly minRegionGapTiles: number;
+  /** 回退布局（CA）的单格开墙概率与平滑轮数；正式路径走 caveGrowth。 */
   readonly caveFloorRatio: number;
   readonly caveSmoothSteps: number;
   /** 平滑后小于该格数的地板碎块直接回填为墙，避免死洞。 */
   readonly minBlobTiles: number;
-  /** 区域可行走面积低于该比例时判定本次生成质量不合格。 */
-  readonly minRegionOpenRatio: number;
+  /** 节点可行走面积低于该比例时判定本次生成质量不合格。 */
+  readonly minNodeOpenRatio: number;
   /** 洞穴主体（生长层）参数。 */
   readonly caveGrowth: CaveGrowthConfig;
-  readonly decorPerExploreRegion: number;
-  /** 探索区资源点位数量（模块 4 的补给/制作消费），本版只保证点位存在且可达。 */
-  readonly resourcePointsPerExploreRegion: number;
+  readonly nodes: NodeLayoutConfig;
+  readonly routes: RouteGraphConfig;
+  readonly content: ContentDensity;
   /** 装饰性浅滩格数：可走，连通性中性，只用于地形变化。 */
   readonly shallowPuddleTiles: number;
   readonly lakes: LakeConfig;
   readonly enemies: EnemyDistribution;
-  readonly regions: readonly RegionTemplate[];
-  readonly routes: readonly MainRouteLink[];
   readonly maxAttempts: number;
   readonly defaultSeed: number;
 }
@@ -138,24 +196,25 @@ export class LayerOneMapConfigError extends Error {
 }
 
 /**
- * 第一层正式地图（176×100，世界 2816×1600 px）。区域模板与主路线**拓扑**是设计口径里的
- * 「固定主路线」，探索区内部形状与小路走向交给种子随机；归一化坐标保证换宽高后结构不变。
+ * 第一层正式地图（256×144，世界 4096×2304 px，用户 2026-11-24 定案尺寸）。
+ * 这里声明的是**角色与比例**，不是坐标：具体哪几间房、连成什么形状由种子决定，
+ * 唯一固定的是「补给腔与 Boss 腔必然存在且必然互通」。
  */
 export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   id: 'cave_layer_one',
-  widthTiles: 176,
-  heightTiles: 100,
+  widthTiles: 256,
+  heightTiles: 144,
   tileSize: TILE_SIZE,
   marginTiles: 4,
   corridorWidthTiles: 2,
   regionInsetTiles: 2,
-  minRegionGapTiles: 3,
   caveFloorRatio: 0.47,
   caveSmoothSteps: 4,
   minBlobTiles: 4,
-  minRegionOpenRatio: 0.3,
+  minNodeOpenRatio: 0.3,
   caveGrowth: {
-    floorTargetRatio: 0.45,
+    // 0.6 而不是 0.45：节点包围盒放大后，0.45 的预算会让大腔只剩中心一块，实测覆盖率低 4 个点。
+    floorTargetRatio: 0.6,
     seedMinDistanceTiles: 6,
     seedAttempts: 16,
     pocketFillMaxTiles: 1,
@@ -187,38 +246,55 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
       widenChance: 0.2,
     },
   },
-  decorPerExploreRegion: 6,
-  resourcePointsPerExploreRegion: 2,
-  shallowPuddleTiles: 26,
+  nodes: {
+    /**
+     * 半径按 10 个 seed 的实测选定：这套数值下可行走率约 19.7%，平均 1.30 次尝试通过、0 次回退。
+     * 再放大会撞到 `minNodeDistanceTiles > maxRadius` 的硬门槛，反而更易失败。
+     */
+    roles: [
+      { role: 'supply', count: [1, 1], radiusTiles: [11, 15] },
+      { role: 'hub', count: [4, 6], radiusTiles: [17, 24] },
+      { role: 'boss', count: [1, 1], radiusTiles: [17, 23] },
+      { role: 'minor', count: [4, 16], radiusTiles: [8, 11], fillChance: 0.6 },
+    ],
+    // 必须严格大于最大半径（hub 24），否则节点包围盒会互相咬进对方的腔体。
+    minNodeDistanceTiles: 26,
+    cellJitterRatio: 0.15,
+    edgePaddingTiles: 3,
+    minSpawnToBossTiles: 55,
+    bossDistanceSlackTiles: 12,
+    specialMax: 0,
+    specialCaves: [],
+  },
+  routes: {
+    trunkJitterTiles: 26,
+    loopEdgeChance: 0.3,
+    loopMaxDistanceTiles: 80,
+    maxLoopEdges: 8,
+  },
+  content: {
+    // 36864 格 → 约 55 个遭遇点 + Boss 场 3 个，对上大纲「足够支撑数十个敌人点位」的量级。
+    enemiesPerThousandTiles: 1.5,
+    decorPerThousandTiles: 1.1,
+    resourcePointsPerThousandTiles: 0.7,
+    bossFieldEnemies: 3,
+  },
+  shallowPuddleTiles: 60,
   lakes: {
     minWidthTiles: 4,
-    maxWidthTiles: 7,
+    maxWidthTiles: 9,
     minHeightTiles: 3,
-    maxHeightTiles: 5,
-    chancePerExploreRegion: 0.75,
+    maxHeightTiles: 6,
+    chancePerNode: 0.55,
   },
   enemies: {
     enemyIds: ['glow_beetle', 'green_slime', 'burrowing_worm'],
-    perExploreRegion: 5,
-    inBossField: 3,
   },
-  regions: [
-    { id: 'supply', kind: 'supply', x: 0.34, y: 0.78, width: 0.28, height: 0.13, hasTerminal: false },
-    { id: 'explore_west', kind: 'explore', x: 0.05, y: 0.3, width: 0.22, height: 0.3, hasTerminal: true },
-    { id: 'explore_east', kind: 'explore', x: 0.73, y: 0.3, width: 0.22, height: 0.38, hasTerminal: true },
-    { id: 'explore_north', kind: 'explore', x: 0.34, y: 0.06, width: 0.3, height: 0.19, hasTerminal: true },
-    { id: 'boss_field', kind: 'boss', x: 0.37, y: 0.44, width: 0.24, height: 0.22, hasTerminal: false },
-  ],
-  routes: [
-    { from: 'supply', to: 'explore_west' },
-    { from: 'supply', to: 'explore_east' },
-    { from: 'explore_west', to: 'explore_north' },
-    { from: 'explore_east', to: 'boss_field' },
-    { from: 'explore_north', to: 'boss_field' },
-  ],
   maxAttempts: 24,
   defaultSeed: 20261123,
 };
+
+const REQUIRED_ROLES: readonly NodeRole[] = ['supply', 'boss'];
 
 export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   requirePositiveInt(config.widthTiles, 'widthTiles');
@@ -227,99 +303,158 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   if (config.marginTiles < 1) throw new LayerOneMapConfigError('marginTiles 至少 1');
   if (config.corridorWidthTiles < 1) throw new LayerOneMapConfigError('corridorWidthTiles 至少 1');
   if (config.regionInsetTiles < 1) throw new LayerOneMapConfigError('regionInsetTiles 至少 1');
-  if (config.minRegionGapTiles < 0) throw new LayerOneMapConfigError('minRegionGapTiles 不能为负');
   if (config.caveFloorRatio <= 0.2 || config.caveFloorRatio >= 0.85) {
     throw new LayerOneMapConfigError(`caveFloorRatio 必须在 0.2～0.85 之间：${config.caveFloorRatio}`);
   }
   if (config.caveSmoothSteps < 1) throw new LayerOneMapConfigError('caveSmoothSteps 至少 1');
   if (config.minBlobTiles < 1) throw new LayerOneMapConfigError('minBlobTiles 至少 1');
   if (config.maxAttempts < 0) throw new LayerOneMapConfigError('maxAttempts 不能为负');
+  if (config.minNodeOpenRatio <= 0 || config.minNodeOpenRatio > 1) {
+    throw new LayerOneMapConfigError(`minNodeOpenRatio 必须在 (0,1]：${config.minNodeOpenRatio}`);
+  }
 
   const usableWidth = config.widthTiles - config.marginTiles * 2;
   const usableHeight = config.heightTiles - config.marginTiles * 2;
-  const minRegionTiles = config.regionInsetTiles * 2 + 5;
-  if (usableWidth < minRegionTiles * 2 || usableHeight < minRegionTiles * 2) {
+  const minNodeTiles = config.regionInsetTiles * 2 + 5;
+  if (usableWidth < minNodeTiles * 2 || usableHeight < minNodeTiles * 2) {
     throw new LayerOneMapConfigError(
-      `地图过小，无法容纳区域与通路：可用 ${usableWidth}×${usableHeight}，单侧至少 ${minRegionTiles * 2}`,
+      `地图过小，无法容纳节点与通路：可用 ${usableWidth}×${usableHeight}，单侧至少 ${minNodeTiles * 2}`,
     );
   }
 
-  const counts: Record<RegionKind, number> = { supply: 0, explore: 0, boss: 0 };
-  const seen = new Set<string>();
-  for (const region of config.regions) {
-    if (seen.has(region.id)) throw new LayerOneMapConfigError(`区域 id 重复：${region.id}`);
-    seen.add(region.id);
-    counts[region.kind] += 1;
-    if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0) {
-      throw new LayerOneMapConfigError(`区域归一化坐标非法：${region.id}`);
-    }
-    if (region.x + region.width > 1 || region.y + region.height > 1) {
-      throw new LayerOneMapConfigError(`区域归一化坐标越出 0..1：${region.id}`);
-    }
-    const rect = layerOneRectFor(region, config);
-    if (
-      rect.xTiles < config.marginTiles ||
-      rect.yTiles < config.marginTiles ||
-      rect.xTiles + rect.widthTiles > config.widthTiles - config.marginTiles ||
-      rect.yTiles + rect.heightTiles > config.heightTiles - config.marginTiles
-    ) {
-      throw new LayerOneMapConfigError(
-        `区域越出安全边界：${region.id} → (${rect.xTiles},${rect.yTiles}) ${rect.widthTiles}×${rect.heightTiles}`,
-      );
-    }
-    if (rect.widthTiles < minRegionTiles || rect.heightTiles < minRegionTiles) {
-      throw new LayerOneMapConfigError(
-        `区域过小，无法容纳洞穴与通路：${region.id} → ${rect.widthTiles}×${rect.heightTiles}，至少 ${minRegionTiles}`,
-      );
-    }
-  }
-  if (counts.supply !== 1) throw new LayerOneMapConfigError(`补给区必须恰好 1 个，当前 ${counts.supply}`);
-  if (counts.explore < 1) throw new LayerOneMapConfigError('至少需要 1 个探索区');
-  if (counts.boss !== 1) throw new LayerOneMapConfigError(`Boss 场必须恰好 1 个，当前 ${counts.boss}`);
-
-  const rects = config.regions.map((region) => ({ id: region.id, rect: layerOneRectFor(region, config) }));
-  for (let i = 0; i < rects.length; i += 1) {
-    for (let j = i + 1; j < rects.length; j += 1) {
-      const a = rects[i];
-      const b = rects[j];
-      if (!a || !b) continue;
-      if (rectsOverlap(a.rect, b.rect)) {
-        throw new LayerOneMapConfigError(`区域互相重叠：${a.id} 与 ${b.id}`);
-      }
-      const gap = separationAxisGapTiles(a.rect, b.rect);
-      if (gap < config.minRegionGapTiles) {
-        throw new LayerOneMapConfigError(
-          `区域分离轴间隙不足 ${config.minRegionGapTiles} 格：${a.id} 与 ${b.id} 只有 ${gap}`,
-        );
-      }
-    }
-  }
-
-  for (const link of config.routes) {
-    if (!seen.has(link.from) || !seen.has(link.to)) {
-      throw new LayerOneMapConfigError(`主路线引用未知区域：${link.from} → ${link.to}`);
-    }
-    if (link.from === link.to) throw new LayerOneMapConfigError(`主路线自环：${link.from}`);
-  }
+  validateNodeLayout(config, usableWidth, usableHeight, minNodeTiles);
+  validateRouteGraph(config.routes);
+  validateContentDensity(config.content);
+  if (config.shallowPuddleTiles < 0) throw new LayerOneMapConfigError('浅滩格数不能为负');
+  validateLakes(config.lakes);
   if (config.enemies.enemyIds.length === 0) throw new LayerOneMapConfigError('敌人分布缺少 enemyIds');
-  if (config.enemies.perExploreRegion < 0 || config.enemies.inBossField < 0) {
-    throw new LayerOneMapConfigError('敌人分布数量不能为负');
+  validateCaveGrowth(config.caveGrowth);
+}
+
+function validateNodeLayout(
+  config: LayerOneMapConfig,
+  usableWidth: number,
+  usableHeight: number,
+  minNodeTiles: number,
+): void {
+  const layout = config.nodes;
+  if (layout.roles.length === 0) throw new LayerOneMapConfigError('节点角色配置为空');
+  if (layout.minNodeDistanceTiles < 2) throw new LayerOneMapConfigError('minNodeDistanceTiles 至少 2');
+  if (layout.cellJitterRatio < 0 || layout.cellJitterRatio > 0.4) {
+    throw new LayerOneMapConfigError(`cellJitterRatio 必须在 0..0.4：${layout.cellJitterRatio}`);
   }
-  const lake = config.lakes;
+  if (layout.edgePaddingTiles < 0) throw new LayerOneMapConfigError('edgePaddingTiles 不能为负');
+  if (layout.minSpawnToBossTiles < 0) throw new LayerOneMapConfigError('minSpawnToBossTiles 不能为负');
+  if (layout.bossDistanceSlackTiles < 0) throw new LayerOneMapConfigError('bossDistanceSlackTiles 不能为负');
+  if (layout.specialMax < 0) throw new LayerOneMapConfigError('specialMax 不能为负');
+
+  const knownRoles = new Set<NodeRole>(['supply', 'hub', 'boss', 'minor']);
+  const seenRoles = new Set<NodeRole>();
+  let maxRadius = 0;
+  let minNodes = 0;
+  for (const spec of layout.roles) {
+    if (!knownRoles.has(spec.role)) throw new LayerOneMapConfigError(`未知节点角色：${spec.role}`);
+    if (seenRoles.has(spec.role)) throw new LayerOneMapConfigError(`节点角色重复：${spec.role}`);
+    seenRoles.add(spec.role);
+    requireCountRange(spec.count, `nodes.${spec.role}.count`);
+    if (!Number.isInteger(spec.radiusTiles[0]) || !Number.isInteger(spec.radiusTiles[1])) {
+      throw new LayerOneMapConfigError(`nodes.${spec.role}.radiusTiles 必须是整数`);
+    }
+    if (spec.radiusTiles[0] < 1 || spec.radiusTiles[1] < spec.radiusTiles[0]) {
+      throw new LayerOneMapConfigError(`nodes.${spec.role}.radiusTiles 非法：[${spec.radiusTiles.join(', ')}]`);
+    }
+    if (spec.radiusTiles[0] * 2 + 1 < minNodeTiles) {
+      throw new LayerOneMapConfigError(
+        `nodes.${spec.role} 最小包围盒 ${spec.radiusTiles[0] * 2 + 1} 格装不下洞穴，至少 ${minNodeTiles}`,
+      );
+    }
+    if (spec.fillChance !== undefined) {
+      if (spec.role !== 'minor') throw new LayerOneMapConfigError(`fillChance 只允许用在 minor 角色：${spec.role}`);
+      if (spec.fillChance <= 0 || spec.fillChance > 1) {
+        throw new LayerOneMapConfigError(`nodes.${spec.role}.fillChance 必须在 (0,1]：${spec.fillChance}`);
+      }
+    }
+    maxRadius = Math.max(maxRadius, spec.radiusTiles[1]);
+    minNodes += spec.count[0];
+  }
+  for (const role of REQUIRED_ROLES) {
+    const spec = layout.roles.find((entry) => entry.role === role);
+    if (!spec) throw new LayerOneMapConfigError(`配置缺少必备节点角色：${role}`);
+    if (spec.count[0] !== 1 || spec.count[1] !== 1) {
+      throw new LayerOneMapConfigError(`${role} 节点必须恰好 1 个，当前区间 [${spec.count.join(', ')}]`);
+    }
+  }
+  const hub = layout.roles.find((entry) => entry.role === 'hub');
+  if (!hub) throw new LayerOneMapConfigError('配置至少要有一个 hub 探索节点');
+  if (hub.count[1] < 1) throw new LayerOneMapConfigError('hub 节点数量区间上限至少 1');
+
+  // 中心间距只要大于最大包围盒半径，任何节点中心就不会落进别人的腔体里；包围盒本身允许局部重叠，
+  // 相邻节点因此会长成一片互通的岩窟，而不是「一间间独立房 + 笔直走廊」。
+  if (layout.minNodeDistanceTiles <= maxRadius) {
+    throw new LayerOneMapConfigError(
+      `minNodeDistanceTiles ${layout.minNodeDistanceTiles} 不大于最大包围盒半径 ${maxRadius}，节点中心会落进邻腔`,
+    );
+  }
+
+  const capacity = layerOneNodeCapacity(config);
+  if (capacity.columns < 2 || capacity.rows < 2) {
+    throw new LayerOneMapConfigError(
+      `地图放不下节点候选格子：${capacity.columns}×${capacity.rows}（格子边长 ${capacity.cellTiles}，可用 ${usableWidth}×${usableHeight}）`,
+    );
+  }
+  if (capacity.cells < minNodes) {
+    throw new LayerOneMapConfigError(
+      `候选格子只有 ${capacity.cells} 个，装不下最小节点数 ${minNodes}：调小 minNodeDistanceTiles 或加大地图`,
+    );
+  }
+  if (layout.minSpawnToBossTiles > usableWidth + usableHeight) {
+    throw new LayerOneMapConfigError(`minSpawnToBossTiles ${layout.minSpawnToBossTiles} 超出地图尺度`);
+  }
+
+  const specialIds = new Set<string>();
+  for (const special of layout.specialCaves) {
+    if (specialIds.has(special.id)) throw new LayerOneMapConfigError(`特殊腔类型 id 重复：${special.id}`);
+    specialIds.add(special.id);
+    if (special.weight <= 0) throw new LayerOneMapConfigError(`特殊腔 weight 必须为正：${special.id}`);
+    if (special.radiusScale <= 0) throw new LayerOneMapConfigError(`特殊腔 radiusScale 必须为正：${special.id}`);
+    if (special.roles.length === 0) throw new LayerOneMapConfigError(`特殊腔 roles 不能为空：${special.id}`);
+    for (const role of special.roles) {
+      if (!knownRoles.has(role)) throw new LayerOneMapConfigError(`特殊腔引用未知角色：${special.id} → ${role}`);
+      if (!seenRoles.has(role)) throw new LayerOneMapConfigError(`特殊腔引用未配置的节点角色：${special.id} → ${role}`);
+    }
+  }
+}
+
+function validateRouteGraph(routes: RouteGraphConfig): void {
+  if (routes.trunkJitterTiles < 0) throw new LayerOneMapConfigError('trunkJitterTiles 不能为负');
+  if (routes.loopEdgeChance < 0 || routes.loopEdgeChance > 1) {
+    throw new LayerOneMapConfigError(`loopEdgeChance 必须在 0..1：${routes.loopEdgeChance}`);
+  }
+  if (routes.loopMaxDistanceTiles < 1) throw new LayerOneMapConfigError('loopMaxDistanceTiles 至少 1');
+  if (routes.maxLoopEdges < 0) throw new LayerOneMapConfigError('maxLoopEdges 不能为负');
+}
+
+function validateContentDensity(content: ContentDensity): void {
+  for (const [label, value] of [
+    ['enemiesPerThousandTiles', content.enemiesPerThousandTiles],
+    ['decorPerThousandTiles', content.decorPerThousandTiles],
+    ['resourcePointsPerThousandTiles', content.resourcePointsPerThousandTiles],
+  ] as const) {
+    if (value < 0) throw new LayerOneMapConfigError(`${label} 不能为负`);
+  }
+  if (!Number.isInteger(content.bossFieldEnemies) || content.bossFieldEnemies < 0) {
+    throw new LayerOneMapConfigError(`bossFieldEnemies 必须是非负整数：${content.bossFieldEnemies}`);
+  }
+}
+
+function validateLakes(lake: LakeConfig): void {
   if (lake.minWidthTiles < 2 || lake.minHeightTiles < 2) throw new LayerOneMapConfigError('深水湖最小尺寸至少 2×2');
   if (lake.minWidthTiles > lake.maxWidthTiles || lake.minHeightTiles > lake.maxHeightTiles) {
     throw new LayerOneMapConfigError('深水湖最大尺寸不能小于最小尺寸');
   }
-  if (lake.chancePerExploreRegion < 0 || lake.chancePerExploreRegion > 1) {
-    throw new LayerOneMapConfigError('chancePerExploreRegion 必须在 0..1');
+  if (lake.chancePerNode < 0 || lake.chancePerNode > 1) {
+    throw new LayerOneMapConfigError('lakes.chancePerNode 必须在 0..1');
   }
-  if (config.decorPerExploreRegion < 0) throw new LayerOneMapConfigError('装饰数量不能为负');
-  if (config.resourcePointsPerExploreRegion < 0) throw new LayerOneMapConfigError('资源点位数量不能为负');
-  if (config.shallowPuddleTiles < 0) throw new LayerOneMapConfigError('浅滩格数不能为负');
-  if (config.minRegionOpenRatio <= 0 || config.minRegionOpenRatio > 1) {
-    throw new LayerOneMapConfigError(`minRegionOpenRatio 必须在 (0,1]：${config.minRegionOpenRatio}`);
-  }
-  validateCaveGrowth(config.caveGrowth);
 }
 
 function validateCaveGrowth(growth: CaveGrowthConfig): void {
@@ -366,16 +501,6 @@ function requireSizeRange([min, max]: readonly [number, number], label: string):
   if (min < 1 || max < min) throw new LayerOneMapConfigError(`${label} 非法：[${min}, ${max}]`);
 }
 
-/** 归一化模板 → 实际格数矩形（左上含、右下不含）。 */
-export function layerOneRectFor(region: RegionTemplate, config: LayerOneMapConfig): TileRect {
-  return {
-    xTiles: Math.round(region.x * config.widthTiles),
-    yTiles: Math.round(region.y * config.heightTiles),
-    widthTiles: Math.round(region.width * config.widthTiles),
-    heightTiles: Math.round(region.height * config.heightTiles),
-  };
-}
-
 export function rectsOverlap(a: TileRect, b: TileRect): boolean {
   return (
     a.xTiles < b.xTiles + b.widthTiles &&
@@ -383,20 +508,6 @@ export function rectsOverlap(a: TileRect, b: TileRect): boolean {
     a.yTiles < b.yTiles + b.heightTiles &&
     b.yTiles < a.yTiles + a.heightTiles
   );
-}
-
-/**
- * 两个不相交矩形在分离轴上的最小间隙（格）：只有一根轴能分开时取该轴；
- * 斜对角（两轴都能分开）时取较大者，因为膨胀后的腔体要同时挤穿两个方向才会糊在一起。
- * 矩形相交时返回 0，交给「区域互相重叠」那条校验报错。
- */
-function separationAxisGapTiles(a: TileRect, b: TileRect): number {
-  const horizontal = Math.max(a.xTiles, b.xTiles) - Math.min(a.xTiles + a.widthTiles, b.xTiles + b.widthTiles);
-  const vertical = Math.max(a.yTiles, b.yTiles) - Math.min(a.yTiles + a.heightTiles, b.yTiles + b.heightTiles);
-  if (horizontal > 0 && vertical > 0) return Math.max(horizontal, vertical);
-  if (horizontal > 0) return horizontal;
-  if (vertical > 0) return vertical;
-  return 0;
 }
 
 export function rectCenter(rect: TileRect): TilePoint {
@@ -415,6 +526,72 @@ export function rectContains(rect: TileRect, point: TilePoint): boolean {
   );
 }
 
+/** 中心 + 半径 → 包围盒（左上含、右下不含），直径为 `2r+1`。 */
+export function rectForCenterRadius(center: TilePoint, radiusTiles: number): TileRect {
+  return {
+    xTiles: center.xTiles - radiusTiles,
+    yTiles: center.yTiles - radiusTiles,
+    widthTiles: radiusTiles * 2 + 1,
+    heightTiles: radiusTiles * 2 + 1,
+  };
+}
+
+/** 切比雪夫距离：节点间距与腔体种子间距都用它，纯整数、不用三角函数。 */
+export function chebyshevDistance(a: TilePoint, b: TilePoint): number {
+  return Math.max(Math.abs(a.xTiles - b.xTiles), Math.abs(a.yTiles - b.yTiles));
+}
+
+/** 曼哈顿距离：通路拓扑用它评估「近不近」，比切比雪夫平局少，因此树形更容易随种子变化。 */
+export function manhattanDistance(a: TilePoint, b: TilePoint): number {
+  return Math.abs(a.xTiles - b.xTiles) + Math.abs(a.yTiles - b.yTiles);
+}
+
+/**
+ * 节点中心允许落下的区域（rect 语义：`xTiles/yTiles` 是最小合法中心，宽高是可选列/行数）。
+ * 四周先扣 `marginTiles`（实心边）再扣 `edgePaddingTiles`，因此包围盒不会贴到图边缘。
+ */
+export function layerOneCenterArea(config: LayerOneMapConfig): TileRect {
+  const low = config.marginTiles + config.nodes.edgePaddingTiles;
+  const columns = Math.max(0, config.widthTiles - low * 2);
+  const rows = Math.max(0, config.heightTiles - low * 2);
+  return { xTiles: low, yTiles: low, widthTiles: columns, heightTiles: rows };
+}
+
+export interface NodeCellGrid {
+  /** 候选格子边长（格）。 */
+  readonly cellTiles: number;
+  /** 中心在格内的最大抖动幅度（格）：格子边长 = minNodeDistanceTiles + jitterSpanTiles。 */
+  readonly jitterSpanTiles: number;
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: number;
+}
+
+/**
+ * 候选格子模型：格子边长 = 最小间距 + 抖动幅度，中心只在格内 `[0, 抖动幅度]` 里取，
+ * 于是相邻格的两点在这根轴上至少相距 `minNodeDistanceTiles`（切比雪夫）。
+ * 每格最多放一个节点，因此间距是结构性保证，不依赖拒绝采样是否幸运。
+ */
+export function layerOneNodeCellGrid(config: LayerOneMapConfig): NodeCellGrid {
+  const area = layerOneCenterArea(config);
+  const distance = config.nodes.minNodeDistanceTiles;
+  const jitterSpanTiles = Math.max(0, Math.round(distance * config.nodes.cellJitterRatio * 2));
+  const cellTiles = distance + jitterSpanTiles;
+  const columns = Math.floor((area.widthTiles - 1 - jitterSpanTiles) / cellTiles) + 1;
+  const rows = Math.floor((area.heightTiles - 1 - jitterSpanTiles) / cellTiles) + 1;
+  return {
+    cellTiles,
+    jitterSpanTiles,
+    columns: Math.max(0, columns),
+    rows: Math.max(0, rows),
+    cells: Math.max(0, columns) * Math.max(0, rows),
+  };
+}
+
+export function layerOneNodeCapacity(config: LayerOneMapConfig): NodeCellGrid {
+  return layerOneNodeCellGrid(config);
+}
+
 /** 世界像素尺寸：相机边界、物理边界与地图边界统一从这里取。 */
 export function layerOneWorldPixels(config: LayerOneMapConfig): { width: number; height: number } {
   return {
@@ -423,15 +600,23 @@ export function layerOneWorldPixels(config: LayerOneMapConfig): { width: number;
   };
 }
 
-export function layerOneEnemyTotal(config: LayerOneMapConfig): number {
-  const exploreRegions = config.regions.filter((region) => region.kind === 'explore').length;
-  return exploreRegions * config.enemies.perExploreRegion + config.enemies.inBossField;
+export function layerOneAreaTiles(config: LayerOneMapConfig): number {
+  return config.widthTiles * config.heightTiles;
 }
 
-export function layerOneRegionById(config: LayerOneMapConfig, kind: RegionKind): RegionTemplate {
-  const region = config.regions.find((entry) => entry.kind === kind);
-  if (!region) throw new LayerOneMapConfigError(`配置缺少 ${kind} 区域`);
-  return region;
+/** 按面积推导的目标数量：把「每千格 N 个」换算成绝对条数，至少 0。 */
+export function layerOneDensityCount(config: LayerOneMapConfig, perThousandTiles: number): number {
+  return Math.max(0, Math.round((layerOneAreaTiles(config) / 1000) * perThousandTiles));
+}
+
+export function layerOneEnemyTarget(config: LayerOneMapConfig): number {
+  return layerOneDensityCount(config, config.content.enemiesPerThousandTiles) + config.content.bossFieldEnemies;
+}
+
+export function layerOneNodeRoleSpec(config: LayerOneMapConfig, role: NodeRole): NodeRoleSpec {
+  const spec = config.nodes.roles.find((entry) => entry.role === role);
+  if (!spec) throw new LayerOneMapConfigError(`配置缺少 ${role} 节点角色`);
+  return spec;
 }
 
 function requirePositiveInt(value: number, label: string): void {

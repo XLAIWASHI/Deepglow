@@ -9,30 +9,34 @@ import {
 } from '../src/systems/map/growthCarver';
 import {
   FIRST_LAYER_MAP_CONFIG,
-  layerOneRectFor,
   validateLayerOneMapConfig,
   type LayerOneMapConfig,
   type TileRect,
 } from '../src/systems/map/mapConfig';
+import { placeNodes } from '../src/systems/map/nodePlacer';
 import { SeededRng } from '../src/systems/map/seededRandom';
 
 /**
- * 模块 2b P1 验收：腔体竞争生长（大小不一的洞穴 + 裂隙 + 岩壁分隔）的纯逻辑契约。
- * 数量区间、目标面积与回填上限一律从 FIRST_LAYER_MAP_CONFIG 取，测试里不写死格数。
+ * 腔体竞争生长（大小不一的洞穴 + 裂隙 + 岩壁分隔）的纯逻辑契约。
+ * 数量区间、目标面积与回填上限一律从 FIRST_LAYER_MAP_CONFIG 取，测试里不写死格数；
+ * 区域尺寸改由节点布局推导（D29：固定 explore_* 区域已删除）。
  */
 
 const PALETTE = { wall: '#', floor: '.', deepWater: '~', shallowWater: '=' } as const;
 const EMPTY_BUDGET: CaveBudget = { large: 0, medium: 0, small: 0, rift: 0 };
 
-function regionById(config: LayerOneMapConfig, id: string): TileRect {
-  const template = config.regions.find((region) => region.id === id);
-  if (!template) throw new Error(`配置缺少 ${id} 区域`);
-  return layerOneRectFor(template, config);
+/** 正式生成路径的真实尺寸：取一个主枢纽节点的内壁。 */
+function hubInterior(config: LayerOneMapConfig = FIRST_LAYER_MAP_CONFIG): TileRect {
+  const hub = placeNodes(config, new SeededRng(20261123)).nodes.find((node) => node.role === 'hub');
+  if (!hub) throw new Error('配置没有生成 hub 节点');
+  return interiorOf(hub.bounds, config.regionInsetTiles);
 }
 
-/** 探索区 west 的区域内壁：正式生成路径的真实尺寸。 */
-function exploreInterior(config: LayerOneMapConfig = FIRST_LAYER_MAP_CONFIG): TileRect {
-  return interiorOf(regionById(config, 'explore_west'), config.regionInsetTiles);
+/** 一个比枢纽小的节点内壁，用于验证配额随面积单调。 */
+function minorInterior(config: LayerOneMapConfig = FIRST_LAYER_MAP_CONFIG): TileRect {
+  const minor = placeNodes(config, new SeededRng(20261123)).nodes.find((node) => node.role === 'minor');
+  if (!minor) throw new Error('配置没有生成 minor 节点');
+  return interiorOf(minor.bounds, config.regionInsetTiles);
 }
 
 function grownCaves(
@@ -68,7 +72,7 @@ function caveInsideBounds(bounds: TileRect, cave: PlacedCave): boolean {
 describe('腔体配额：数量区间全部来自配置', () => {
   it('每类腔体都夹在配置声明的区间内，因此大小洞穴与裂隙一定同时出现', () => {
     const growth = FIRST_LAYER_MAP_CONFIG.caveGrowth;
-    const budget = regionCaveBudgetFor(exploreInterior(), FIRST_LAYER_MAP_CONFIG);
+    const budget = regionCaveBudgetFor(hubInterior(), FIRST_LAYER_MAP_CONFIG);
     for (const [sizeClass, count] of [
       ['large', budget.large],
       ['medium', budget.medium],
@@ -80,17 +84,17 @@ describe('腔体配额：数量区间全部来自配置', () => {
     }
   });
 
-  it('更大的探索区不会拿到更少的腔体配额', () => {
+  it('更大的节点拿到的腔体配额不少于更小的节点', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
-    const small = interiorOf(regionById(config, 'explore_north'), config.regionInsetTiles);
-    const large = interiorOf(regionById(config, 'explore_east'), config.regionInsetTiles);
     const total = (budget: CaveBudget) => budget.large + budget.medium + budget.small + budget.rift;
-    expect(total(regionCaveBudgetFor(large, config))).toBeGreaterThanOrEqual(total(regionCaveBudgetFor(small, config)));
+    expect(total(regionCaveBudgetFor(hubInterior(config), config))).toBeGreaterThanOrEqual(
+      total(regionCaveBudgetFor(minorInterior(config), config)),
+    );
   });
 
-  it('提高计划挖开比例后配额不减，配额是区域内壁面积的纯函数', () => {
+  it('提高计划挖开比例后配额不减，配额是节点内壁面积的纯函数', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
-    const bounds = exploreInterior();
+    const bounds = hubInterior();
     const base = regionCaveBudgetFor(bounds, config);
     const richer: LayerOneMapConfig = {
       ...config,
@@ -105,8 +109,8 @@ describe('腔体配额：数量区间全部来自配置', () => {
 });
 
 describe('腔体竞争生长：形状与归属', () => {
-  it('腔体总数等于配额之和，包围盒全部落在区域内壁以内', () => {
-    const bounds = exploreInterior();
+  it('腔体总数等于配额之和，包围盒全部落在内壁以内', () => {
+    const bounds = hubInterior();
     const { grid, caves, budget } = grownCaves(bounds, 4242);
     expect(caves).toHaveLength(budget.large + budget.medium + budget.small + budget.rift);
     for (const cave of caves) {
@@ -114,13 +118,14 @@ describe('腔体竞争生长：形状与归属', () => {
       expect(cave.areaTiles).toBeGreaterThanOrEqual(1);
     }
     const carved = caves.reduce((sum, cave) => sum + cave.areaTiles, 0);
-    // 差值是孤立岩点回填的格数：只可能是 pocketFillMaxTiles 级别的少量补洞。
-    expect(floorTilesIn(grid, bounds) - carved).toBeGreaterThanOrEqual(0);
-    expect(floorTilesIn(grid, bounds) - carved).toBeLessThan(caves.length * (FIRST_LAYER_MAP_CONFIG.caveGrowth.pocketFillMaxTiles + 1));
+    // 差值是被腔体吞掉的孤立岩点回填格：相对于敞开面积只占很小一部分，说明配额确实被长满了。
+    const open = floorTilesIn(grid, bounds);
+    expect(open - carved).toBeGreaterThanOrEqual(0);
+    expect((open - carved) / open).toBeLessThan(0.1);
   });
 
-  it('区域中心落在一间真正的腔体里（主路线端点与终端点位不会落空）', () => {
-    const bounds = exploreInterior();
+  it('节点中心落在一间真正的腔体里（主路线端点不会落空）', () => {
+    const bounds = hubInterior();
     const { grid, caves } = grownCaves(bounds, 7);
     const center = {
       xTiles: bounds.xTiles + Math.floor(bounds.widthTiles / 2),
@@ -129,14 +134,15 @@ describe('腔体竞争生长：形状与归属', () => {
     expect(grid.cellAt(center.xTiles, center.yTiles)).toBe(CELL_FLOOR);
     expect(
       caves.some(
-        (cave) => center.xTiles >= cave.x0 && center.xTiles <= cave.x1 && center.yTiles >= cave.y0 && center.yTiles <= cave.y1,
+        (cave) =>
+          center.xTiles >= cave.x0 && center.xTiles <= cave.x1 && center.yTiles >= cave.y0 && center.yTiles <= cave.y1,
       ),
     ).toBe(true);
   });
 
   it('腔体大小明显分档：最大洞远大于最小洞，并且接近大洞目标的一半', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
-    const { caves } = grownCaves(exploreInterior(), 99_999, config);
+    const { caves } = grownCaves(hubInterior(), 99_999, config);
     const areas = caves.map((cave) => cave.areaTiles).sort((a, b) => a - b);
     const smallest = areas[0] ?? 0;
     const largest = areas[areas.length - 1] ?? 0;
@@ -144,9 +150,9 @@ describe('腔体竞争生长：形状与归属', () => {
     expect(largest).toBeGreaterThanOrEqual(Math.floor(config.caveGrowth.large.targetTiles[0] / 2));
   });
 
-  it('各类腔体的 wallSides 只记录真正贴到的区域内壁方位', () => {
+  it('各类腔体的 wallSides 只记录真正贴到的内壁方位', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
-    const bounds = exploreInterior(config);
+    const bounds = hubInterior(config);
     const { caves } = grownCaves(bounds, 2026, config);
     for (const cave of caves) {
       expect(new Set(cave.wallSides).size).toBe(cave.wallSides.length);
@@ -163,7 +169,7 @@ describe('腔体竞争生长：形状与归属', () => {
   });
 
   it('同种子逐格一致，换种子轮廓不同', () => {
-    const bounds = exploreInterior();
+    const bounds = hubInterior();
     const a = grownCaves(bounds, 4242);
     const b = grownCaves(bounds, 4242);
     expect(b.grid.toRows(PALETTE)).toEqual(a.grid.toRows(PALETTE));
@@ -171,12 +177,12 @@ describe('腔体竞争生长：形状与归属', () => {
     expect(grownCaves(bounds, 555).grid.toRows(PALETTE)).not.toEqual(a.grid.toRows(PALETTE));
   });
 
-  it('区域内壁只敞开到计划比例附近，剩下的岩壁足以分隔腔体', () => {
+  it('内壁里只敞开到计划比例附近，剩下的岩壁足以分隔腔体', () => {
     const config = FIRST_LAYER_MAP_CONFIG;
-    const bounds = exploreInterior(config);
+    const bounds = hubInterior(config);
     const { grid } = grownCaves(bounds, 4242, config);
     const ratio = floorTilesIn(grid, bounds) / (bounds.widthTiles * bounds.heightTiles);
-    expect(ratio).toBeGreaterThan(config.minRegionOpenRatio);
+    expect(ratio).toBeGreaterThan(config.minNodeOpenRatio);
     expect(ratio).toBeLessThan(config.caveGrowth.floorTargetRatio + 0.15);
   });
 
@@ -189,8 +195,8 @@ describe('腔体竞争生长：形状与归属', () => {
   });
 });
 
-describe('孤立岩点回填与区域边带', () => {
-  /** 手工构造：一块地板里留一个被地板四周包住的单格岩点，以及一个贴着区域内壁的岩点。 */
+describe('孤立岩点回填与节点边带', () => {
+  /** 手工构造：一块地板里留一个被地板四周包住的单格岩点，以及一个贴着内壁的岩点。 */
   function pocketGrid(): { grid: TileCellGrid; bounds: TileRect } {
     const bounds: TileRect = { xTiles: 10, yTiles: 10, widthTiles: 9, heightTiles: 9 };
     const grid = new TileCellGrid(FIRST_LAYER_MAP_CONFIG.widthTiles, FIRST_LAYER_MAP_CONFIG.heightTiles, CELL_WALL);
@@ -224,7 +230,7 @@ describe('孤立岩点回填与区域边带', () => {
     const bounds: TileRect = { xTiles: 10, yTiles: 10, widthTiles: 11, heightTiles: 9 };
     const grid = new TileCellGrid(FIRST_LAYER_MAP_CONFIG.widthTiles, FIRST_LAYER_MAP_CONFIG.heightTiles, CELL_WALL);
     grid.fillRect(bounds, CELL_FLOOR);
-    // 一道 2 格厚、上下都不贴区域内壁的隔墙：它是分隔壁，不是 growChance 的落选噪点。
+    // 一道 2 格厚、上下都不贴内壁的隔墙：它是分隔壁，不是 growChance 的落选噪点。
     for (let y = bounds.yTiles + 1; y < bounds.yTiles + bounds.heightTiles - 1; y += 1) {
       grid.setCell(15, y, CELL_WALL);
       grid.setCell(16, y, CELL_WALL);

@@ -88,8 +88,8 @@ export function regionCaveBudgetFor(rect: TileRect, config: LayerOneMapConfig): 
  * 在 bounds（一般是区域内壁）内生长一批腔体，返回每个腔体的包围盒、格数与贴到的边带。
  * 裂隙先长（只占一条细线），然后各类团块**轮流**每回合各扩一格：顺序生长会让第一个大洞把区域吃光、
  * 小洞只抢到几格碎地，图上就只剩「一整片敞开 + 噪点」而不是「大小不一的洞穴 + 岩壁分隔」。
- * 第一个大腔体的种子落在 bounds 中心，让区域中心一定落在一间真正的洞穴里
- * （主路线端点、终端与补给点位都以区域中心为锚）。
+ * 第一个大腔体的种子落在 bounds 中心，让节点中心一定落在一间真正的洞穴里
+ * （主路线端点与补给点位都以节点中心为锚）。
  */
 export function carveGrownCaves(
   grid: TileCellGrid,

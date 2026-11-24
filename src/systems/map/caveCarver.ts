@@ -425,6 +425,27 @@ function carveBlock(grid: TileCellGrid, xTiles: number, yTiles: number, widthTil
 }
 
 /**
+ * 重新封死地图四周的实心边。节点包围盒按半径外扩，可以一路压到边界，
+ * 腔体生长与边带擦除因此会把 `marginTiles` 那一圈挖穿；不补回来最外圈会出现可行走格，
+ * 相机与墙面派生都会看到「洞穴贴在地图边缘外」的缺口。
+ */
+export function sealBorder(grid: TileCellGrid, marginTiles: number): void {
+  const margin = Math.max(0, Math.min(marginTiles, Math.floor(Math.min(grid.widthTiles, grid.heightTiles) / 2)));
+  for (let x = 0; x < grid.widthTiles; x += 1) {
+    for (let ring = 0; ring < margin; ring += 1) {
+      grid.setCell(x, ring, CELL_WALL);
+      grid.setCell(x, grid.heightTiles - 1 - ring, CELL_WALL);
+    }
+  }
+  for (let y = margin; y < grid.heightTiles - margin; y += 1) {
+    for (let ring = 0; ring < margin; ring += 1) {
+      grid.setCell(ring, y, CELL_WALL);
+      grid.setCell(grid.widthTiles - 1 - ring, y, CELL_WALL);
+    }
+  }
+}
+
+/**
  * 探索区深水湖：湖体 + 一圈岸线必须全部是地板，才允许填成深水。
  * 主路线小路在湖之后开挖，小路会把挡路的深水填成地板，因此深水永远不会切断主路线。
  */

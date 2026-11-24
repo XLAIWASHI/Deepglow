@@ -4,10 +4,10 @@ import type {
   ObjectPlacement,
   TilePoint as LevelTilePoint,
 } from '../../types/level';
-import type { RegionKind, TilePoint, TileRect } from './mapConfig';
+import type { NodeRole, SpecialCaveType, TilePoint, TileRect } from './mapConfig';
 import {
   FIRST_LAYER_MAP_CONFIG,
-  layerOneRectFor,
+  layerOneDensityCount,
   rectCenter,
   validateLayerOneMapConfig,
   type LayerOneMapConfig,
@@ -18,30 +18,32 @@ import {
   TileCellGrid,
   carveFixedChamber,
   carveMainRoute,
-  carveOrganicCave,
   countOpenTiles,
   forceOpenCross,
   interiorOf,
   joinBlobsToCenter,
   keepComponentAt,
   placeLake,
+  sealBorder,
   sprinkleShallowWater,
-  wallOffInterior,
 } from './caveCarver';
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
+import { placeNodes, type PlacedNode } from './nodePlacer';
+import { buildRouteGraph, type RouteEdge } from './routeGraph';
 
 /**
- * 第一层地图生成编排：固定主路线拓扑（区域模板 + 小路）+ 区域内随机挖空。
- * 每次尝试都做区域开阔度门槛与 4 邻域连通性检查，全部失败回退到与本局种子无关的固定布局。
- * 尺寸、区域、通路、湖泊、敌人、装饰与资源数量全部来自配置，函数体内不出现地图尺寸字面量。
+ * 第一层地图生成编排（V1.0 口径）：节点位置、数量与连接关系全部由本局种子推导，
+ * 唯一固定的是逻辑关系——每局必有补给腔（出生点）与 Boss 腔，且两者必然连通。
+ * 每次尝试都做「节点开阔度 + 4 邻域连通性 + 关键点位可达」校验，全部失败回退到与种子无关的固定布局。
+ * 尺寸、区域、通路、湖泊、敌人、装饰与资源数量都来自配置，函数体内不出现地图尺寸字面量。
  */
 
 /**
- * 探索区挖空策略：
- * - cellular：CA 平滑（模块 2 的口径），只用于确定性的回退布局，保证「一定有一张能玩的图」。
- * - growth：腔体竞争生长（2b），产出大小不一、轮廓不规则的洞穴，是正式生成路径。
+ * 腔体挖空策略：
+ * - cellular：矩形敞开腔（模块 2 的口径），只用于确定性的回退布局，保证「一定有一张能玩的图」。
+ * - growth：腔体竞争生长（Step A），产出大小不一、轮廓不规则的洞穴，是正式生成路径。
  */
 export type ExploreCarveStrategy = 'cellular' | 'growth';
 
@@ -61,12 +63,15 @@ const ENEMY_PICK_SALT = 7919;
 const DECOR_PICK_SALT = 104729;
 const RESOURCE_PICK_SALT = 31337;
 
-export interface LayerOneRegionResult {
+/** 生成结果里的节点：布局 + 半径 + 实际内壁面积，供内容分布、点位与诊断消费。 */
+export interface LayerOneNodeResult {
   readonly id: string;
-  readonly kind: RegionKind;
-  readonly rect: TileRect;
+  readonly role: NodeRole;
+  readonly bounds: TileRect;
+  readonly interior: TileRect;
   readonly center: TilePoint;
-  readonly terminal: TilePoint | null;
+  readonly radiusTiles: number;
+  readonly special: SpecialCaveType | null;
 }
 
 export interface LayerOneMapResult {
@@ -79,26 +84,28 @@ export interface LayerOneMapResult {
   readonly bossGate: TilePoint;
   readonly supplyChest: TilePoint;
   readonly healPoint: TilePoint;
-  readonly regions: readonly LayerOneRegionResult[];
-  readonly terminals: readonly TilePoint[];
+  readonly nodes: readonly LayerOneNodeResult[];
+  readonly routes: readonly RouteEdge[];
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
-  /** 探索区里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
+  /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
   readonly caves: readonly PlacedCave[];
   readonly failures: readonly string[];
   readonly reachableTiles: number;
+  /** 可行走格占全图比例，V1.0 用来看「岩壁/洞穴」的大致比例是否合理。 */
+  readonly walkableRatio: number;
   readonly counts: ReturnType<TileCellGrid['counts']>;
 }
 
 interface Candidate {
   readonly grid: TileCellGrid;
-  readonly regions: LayerOneRegionResult[];
+  readonly nodes: LayerOneNodeResult[];
+  readonly routes: RouteEdge[];
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
   readonly supplyChest: TilePoint;
   readonly healPoint: TilePoint;
-  readonly terminals: readonly TilePoint[];
   readonly failures: string[];
   readonly reachableTiles: number;
   readonly mask: Uint8Array;
@@ -118,7 +125,7 @@ export function generateLayerOneMap(
     if (candidate.failures.length === 0) return finalize(config, seed, candidate, attempt + 1);
   }
 
-  // 回退布局走 CA + 直廊：口径与模块 2 相同，是已经验证过能玩的那一张图。
+  // 回退布局走矩形敞开腔 + 生成树直廊：结构与补给点位同样已被验证过能走。
   const fallback = buildCandidate(config, LAYER_ONE_FALLBACK_SEED, true, 'cellular');
   if (fallback.failures.length > 0) {
     throw new Error(`第一层固定回退布局未通过校验：${fallback.failures.join('；')}`);
@@ -127,41 +134,35 @@ export function generateLayerOneMap(
 }
 
 /**
- * 探索区挖空：growth 走腔体竞争生长（轮廓不规则、大小不一），cellular 走 CA 平滑。
- * 两条路径共用同一套收尾（补中心十字 → 碎洞并入中心 → 只留中心连通块 → 回写区域边墙），
- * 因此区域中心一定是地板，主路线端点与终端点位不会因为形状不同而落空。
+ * 单个节点的腔体：growth 走腔体竞争生长（轮廓不规则、大小不一），cellular 走矩形敞开腔。
+ * 两条路径都在节点中心补一个十字地板，因此节点中心一定是地板：主路线端点与补给点位不会落空。
  */
-function carveExploreRegion(
+function carveNodeCaves(
   grid: TileCellGrid,
-  rect: TileRect,
+  node: PlacedNode,
   config: LayerOneMapConfig,
   rng: SeededRng,
   strategy: ExploreCarveStrategy,
-): { openTiles: number; interiorTiles: number; caves: PlacedCave[] } {
+): PlacedCave[] {
+  const inset = config.regionInsetTiles;
   if (strategy === 'cellular') {
-    const carved = carveOrganicCave(grid, rect, config, rng);
-    return { ...carved, caves: [] };
+    carveFixedChamber(grid, node.bounds, inset);
+    forceOpenCross(grid, node.center);
+    return [];
   }
 
-  const inset = config.regionInsetTiles;
-  const interior = interiorOf(rect, inset);
-  wallOffInterior(grid, rect, inset);
-  const caves = carveGrownCaves(grid, interior, regionCaveBudgetFor(rect, config), config, rng);
+  const interior = interiorOf(node.bounds, inset);
+  const caves = carveGrownCaves(grid, interior, regionCaveBudgetFor(node.bounds, config), config, rng);
   for (const cave of caves) {
     forceOpenCross(grid, cave.center);
-    for (const side of cave.wallSides) eraseWallBand(grid, rect, side, inset);
+    for (const side of cave.wallSides) eraseWallBand(grid, node.bounds, side, inset);
   }
-
-  const center = rectCenter(interior);
-  forceOpenCross(grid, center);
+  // 节点中心是主路线端点，因此腔体必须先并到中心这一块：只留中心连通块，其余碎洞回填。
+  // 少了这一步，全图连通性清理会把「长在节点里但没连上中心」的腔体整片抹掉，洞穴覆盖率因此腰斩。
+  forceOpenCross(grid, node.center);
   joinBlobsToCenter(grid, interior, config.minBlobTiles);
-  keepComponentAt(grid, interior, center);
-  wallOffInterior(grid, rect, inset);
-  return {
-    openTiles: countOpenTiles(grid, interior),
-    interiorTiles: interior.widthTiles * interior.heightTiles,
-    caves,
-  };
+  keepComponentAt(grid, interior, node.center);
+  return caves;
 }
 
 function buildCandidate(
@@ -173,80 +174,86 @@ function buildCandidate(
   const grid = new TileCellGrid(config.widthTiles, config.heightTiles, CELL_WALL);
   const rng = new SeededRng(attemptSeed);
   const inset = config.regionInsetTiles;
-
-  const regions: LayerOneRegionResult[] = [];
-  const caves: PlacedCave[] = [];
   const failures: string[] = [];
-  for (const template of config.regions) {
-    const rect = layerOneRectFor(template, config);
-    if (template.kind === 'explore' && !usedFallback) {
-      const carved = carveExploreRegion(grid, rect, config, rng, strategy);
-      caves.push(...carved.caves);
-      const ratio = carved.interiorTiles > 0 ? carved.openTiles / carved.interiorTiles : 0;
-      if (ratio < config.minRegionOpenRatio) {
-        failures.push(`${template.id} 可行走比例 ${ratio.toFixed(2)} 低于门槛 ${config.minRegionOpenRatio}`);
-      }
-    } else {
-      // 回退布局的探索区也敞开成矩形：形状不如生长自然，但结构与补给区同样已被验证过能走。
-      carveFixedChamber(grid, rect, inset);
-    }
-    const center = rectCenter(rect);
-    regions.push({
-      id: template.id,
-      kind: template.kind,
-      rect,
-      center,
-      terminal: template.hasTerminal ? center : null,
+
+  const placement = placeNodes(config, rng);
+  failures.push(...placement.failures);
+  const caves: PlacedCave[] = [];
+  const nodes: LayerOneNodeResult[] = [];
+  for (const node of placement.nodes) {
+    caves.push(...carveNodeCaves(grid, node, config, rng, strategy));
+    nodes.push({
+      id: node.id,
+      role: node.role,
+      bounds: node.bounds,
+      interior: interiorOf(node.bounds, inset),
+      center: node.center,
+      radiusTiles: node.radiusTiles,
+      special: node.special,
     });
   }
 
+  // 节点包围盒按半径外扩会压到地图边缘，生长与边带擦除因此可能挖穿实心边：先补回来再开湖泊与小路。
+  sealBorder(grid, config.marginTiles);
+
   // 湖泊在小路之前开挖：小路会把湖填出一条通道，因此深水永远不会切断主路线。
   if (!usedFallback) {
-    for (const region of regions) {
-      if (region.kind !== 'explore') continue;
-      if (!rng.chance(config.lakes.chancePerExploreRegion)) continue;
-      placeLake(grid, interiorOf(region.rect, inset), rng, config.lakes);
+    for (const node of nodes) {
+      if (node.role !== 'hub' && node.role !== 'boss') continue;
+      if (!rng.chance(config.lakes.chancePerNode)) continue;
+      placeLake(grid, node.interior, rng, config.lakes);
     }
   }
 
-  for (const link of config.routes) {
-    const from = regions.find((region) => region.id === link.from);
-    const to = regions.find((region) => region.id === link.to);
+  const graph = buildRouteGraph(placement.nodes, config, rng);
+  failures.push(...graph.failures);
+  const nodeIdByRole = new Map(nodes.map((node) => [node.id, node] as const));
+  for (const edge of graph.edges) {
+    const from = nodeIdByRole.get(edge.fromId);
+    const to = nodeIdByRole.get(edge.toId);
     if (!from || !to) continue;
     carveMainRoute(grid, from.center, to.center, config.corridorWidthTiles, config.marginTiles);
   }
 
+  const supply = nodeByRole(nodes, 'supply');
+  const boss = nodeByRole(nodes, 'boss');
+  const spawn = nearestFloorPoint(grid, supply.center, config.marginTiles);
+  // 只保留从出生点连得上的一块：生长残留的碎洞、被湖切断的分支都回填成墙，因此不存在走不到的洞穴。
+  keepComponentAt(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, spawn);
   if (!usedFallback) sprinkleShallowWater(grid, rng, config.shallowPuddleTiles);
 
-  const supply = requireRegion(regions, 'supply');
-  const boss = requireRegion(regions, 'boss');
-  const spawn = supply.center;
-  const supplyChest = offsetWithin(supply.rect, inset, spawn, 0, -3);
-  const healPoint = offsetWithin(supply.rect, inset, spawn, 0, 3);
-  const bossGate: TilePoint = {
-    xTiles: boss.center.xTiles,
-    yTiles: boss.rect.yTiles + boss.rect.heightTiles - inset - 1,
-  };
-  const terminals = regions.filter((region) => region.terminal !== null).map((region) => region.terminal as TilePoint);
+  for (const node of nodes) {
+    const open = countOpenTiles(grid, node.interior);
+    const ratio = node.interior.widthTiles * node.interior.heightTiles > 0
+      ? open / (node.interior.widthTiles * node.interior.heightTiles)
+      : 0;
+    if (ratio < config.minNodeOpenRatio) {
+      failures.push(`${node.id} 可行走比例 ${ratio.toFixed(2)} 低于门槛 ${config.minNodeOpenRatio}`);
+    }
+  }
+
+  const supplyChest = nearestFloorPoint(grid, offset(spawn, 0, -3), config.marginTiles);
+  const healPoint = nearestFloorPoint(grid, offset(spawn, 0, 3), config.marginTiles);
+  // Boss 场入口 = Boss 腔南侧边缘最近的可行走格；击败 Boss 后出口在这里生成（D29）。
+  const bossGate = nearestFloorPoint(grid, offset(boss.center, 0, boss.radiusTiles), config.marginTiles);
 
   const required = [
     { label: '补给箱', ...supplyChest },
     { label: '治疗点', ...healPoint },
     { label: 'Boss 场入口', ...bossGate },
-    ...terminals.map((point, index) => ({ label: `终端 ${index + 1}`, ...point })),
   ];
   const report = validateConnectivity(grid, { label: '补给区出生点', ...spawn }, required);
   const mask = report.ok ? reachableMask(grid, spawn.xTiles, spawn.yTiles) : new Uint8Array(0);
 
   return {
     grid,
-    regions,
+    nodes,
+    routes: [...graph.edges],
     caves,
     spawn,
     bossGate,
     supplyChest,
     healPoint,
-    terminals,
     failures: [...failures, ...report.failures],
     reachableTiles: report.reachableTiles,
     mask,
@@ -256,12 +263,13 @@ function buildCandidate(
 
 function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate, attempts: number): LayerOneMapResult {
   const encounters = pickEncounters(config, candidate, mixSeeds(seed, ENEMY_PICK_SALT));
-  const decorCells = pickContentCells(config, candidate, config.decorPerExploreRegion, mixSeeds(seed, DECOR_PICK_SALT));
+  const decorCells = pickContentCells(config, candidate, config.content.decorPerThousandTiles, mixSeeds(seed, DECOR_PICK_SALT), ['hub', 'minor']);
   const resourcePoints = pickContentCells(
     config,
     candidate,
-    config.resourcePointsPerExploreRegion,
+    config.content.resourcePointsPerThousandTiles,
     mixSeeds(seed, RESOURCE_PICK_SALT),
+    ['hub', 'minor'],
   );
 
   const chest = pointToLevel(candidate.supplyChest);
@@ -277,6 +285,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     ),
   ];
 
+  const counts = candidate.grid.counts();
   const level: LevelDefinition = {
     id: config.id,
     biome: 'cave',
@@ -293,7 +302,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     spawn: pointToLevel(candidate.spawn),
     entry: pointToLevel(candidate.spawn),
     exit: pointToLevel(candidate.bossGate),
-    goal: pointToLevel(requireRegion(candidate.regions, 'boss').center),
+    goal: pointToLevel(nodeByRole(candidate.nodes, 'boss').center),
     object_placements: objectPlacements,
     encounters,
     supply_points: [
@@ -304,8 +313,8 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     certainty: 'tbd',
     tbd_refs: ['D11', 'D28', 'D29'],
     notes: candidate.usedFallback
-      ? `种子 ${seed} 的随机生成未通过校验，回退到固定敞开布局（D28）`
-      : `腔体竞争生长 + 主路线拓扑固定；种子 ${seed}，第 ${attempts} 次尝试通过（D28/D29）`,
+      ? `种子 ${seed} 的随机生成未通过校验，回退到固定敞开布局（D28/D29）`
+      : `节点与拓扑由种子随机推导 + 腔体竞争生长；种子 ${seed}，第 ${attempts} 次尝试通过（D29）`,
   };
 
   return {
@@ -318,36 +327,43 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     bossGate: candidate.bossGate,
     supplyChest: candidate.supplyChest,
     healPoint: candidate.healPoint,
-    regions: candidate.regions,
-    caves: candidate.caves,
-    terminals: candidate.terminals,
+    nodes: candidate.nodes,
+    routes: candidate.routes,
     encounters,
     resourcePoints,
+    caves: candidate.caves,
     failures: candidate.failures,
     reachableTiles: candidate.reachableTiles,
-    counts: candidate.grid.counts(),
+    walkableRatio: counts.walkableTiles / (config.widthTiles * config.heightTiles),
+    counts,
   };
 }
 
-/** 敌人遭遇点：每个探索区 perExploreRegion 个、Boss 场 inBossField 个，按 enemyIds 轮转。 */
+/**
+ * 敌人遭遇点按节点面积分配：总条数由「每千格密度」推导，再按各节点内壁面积做最大余数法，
+ * Boss 腔额外拿到 `bossFieldEnemies` 条。因此敌人天然聚集在洞穴里、数量随地图尺寸伸缩。
+ */
 function pickEncounters(config: LayerOneMapConfig, candidate: Candidate, rngSeed: number): EncounterDefinition[] {
   const rng = new SeededRng(rngSeed);
+  const hostNodes = candidate.nodes.filter((node) => node.role !== 'supply');
+  const exploratory = layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
+  const quota = allocateByArea(hostNodes, exploratory);
+  const boss = nodeByRole(candidate.nodes, 'boss');
+  quota.set(boss.id, (quota.get(boss.id) ?? 0) + config.content.bossFieldEnemies);
+
   const encounters: EncounterDefinition[] = [];
-  for (const region of candidate.regions) {
-    const count =
-      region.kind === 'explore'
-        ? config.enemies.perExploreRegion
-        : region.kind === 'boss'
-          ? config.enemies.inBossField
-          : 0;
+  let rotation = 0;
+  for (const node of hostNodes) {
+    const count = quota.get(node.id) ?? 0;
     if (count <= 0) continue;
-    const picked = pickCells(config, candidate, region.rect, count, rng, region.kind === 'boss' ? 2 : 3);
+    const picked = pickCells(candidate, node.interior, count, rng, 3);
     for (let index = 0; index < picked.length; index += 1) {
       const cell = picked[index];
-      const enemyId = config.enemies.enemyIds[index % config.enemies.enemyIds.length];
+      const enemyId = config.enemies.enemyIds[rotation % config.enemies.enemyIds.length];
+      rotation += 1;
       if (!cell || !enemyId) continue;
       encounters.push({
-        encounter_id: `enc_${region.id}_${index + 1}`,
+        encounter_id: `enc_${node.id}_${index + 1}`,
         enemy_ids: [enemyId],
         x_tiles: cell.xTiles,
         y_tiles: cell.yTiles,
@@ -358,43 +374,81 @@ function pickEncounters(config: LayerOneMapConfig, candidate: Candidate, rngSeed
   return encounters;
 }
 
-/** 装饰与资源点只落在探索区，模块 4/5 之前不进交互逻辑，仅保证点位可达。 */
+/** 装饰与资源点只落在探索节点，模块 4/5 之前不进交互逻辑，仅保证点位可达。 */
 function pickContentCells(
   config: LayerOneMapConfig,
   candidate: Candidate,
-  perExploreRegion: number,
+  perThousandTiles: number,
   rngSeed: number,
+  roles: readonly NodeRole[],
 ): TilePoint[] {
   const rng = new SeededRng(rngSeed);
+  const hostNodes = candidate.nodes.filter((node) => roles.includes(node.role));
+  const total = layerOneDensityCount(config, perThousandTiles);
+  const quota = allocateByArea(hostNodes, total);
   const cells: TilePoint[] = [];
-  for (const region of candidate.regions) {
-    if (region.kind !== 'explore') continue;
-    cells.push(...pickCells(config, candidate, region.rect, perExploreRegion, rng, 2));
+  for (const node of hostNodes) {
+    const count = quota.get(node.id) ?? 0;
+    if (count <= 0) continue;
+    cells.push(...pickCells(candidate, node.interior, count, rng, 2));
   }
   return cells;
 }
 
+/** 最大余数法：先按面积比例取整，再把余下的名额给小数部分最大的节点，保证总数不多不少。 */
+function allocateByArea(nodes: readonly LayerOneNodeResult[], total: number): Map<string, number> {
+  const quota = new Map<string, number>();
+  if (nodes.length === 0 || total <= 0) {
+    for (const node of nodes) quota.set(node.id, 0);
+    return quota;
+  }
+  const areas = nodes.map((node) => node.interior.widthTiles * node.interior.heightTiles);
+  const areaSum = areas.reduce((sum, area) => sum + area, 0);
+  if (areaSum <= 0) {
+    for (const node of nodes) quota.set(node.id, 0);
+    return quota;
+  }
+  const fractions: { id: string; whole: number; fraction: number }[] = [];
+  let assigned = 0;
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    const area = areas[index] ?? 0;
+    if (!node) continue;
+    const exact = (area / areaSum) * total;
+    const whole = Math.floor(exact);
+    quota.set(node.id, whole);
+    assigned += whole;
+    fractions.push({ id: node.id, whole, fraction: exact - whole });
+  }
+  fractions.sort((a, b) => b.fraction - a.fraction || a.id.localeCompare(b.id));
+  let remaining = total - assigned;
+  for (const entry of fractions) {
+    if (remaining <= 0) break;
+    quota.set(entry.id, (quota.get(entry.id) ?? 0) + 1);
+    remaining -= 1;
+  }
+  return quota;
+}
+
 /**
- * 内容点位只从「区域内、离区域中心足够远、且从出生点可达的地板格」里取，
+ * 内容点位只从「节点内、离节点中心足够远、且从出生点可达的地板格」里取，
  * 因此敌人、装饰与资源天然不会被地形封死，也不会落进深水。
- * 随机不足额时按扫描顺序补齐，保证配置声明的数量一定被满足。
+ * 随机不足额时按扫描顺序补齐，保证配额一定被满足。
  */
 function pickCells(
-  config: LayerOneMapConfig,
   candidate: Candidate,
-  rect: TileRect,
+  interior: TileRect,
   count: number,
   rng: SeededRng,
   minDistanceFromCenter: number,
 ): TilePoint[] {
+  const center = rectCenter(interior);
   const pool: TilePoint[] = [];
-  const inset = config.regionInsetTiles;
-  const center = rectCenter(rect);
-  for (let y = rect.yTiles + inset; y < rect.yTiles + rect.heightTiles - inset; y += 1) {
-    for (let x = rect.xTiles + inset; x < rect.xTiles + rect.widthTiles - inset; x += 1) {
+  for (let y = interior.yTiles; y < interior.yTiles + interior.heightTiles; y += 1) {
+    for (let x = interior.xTiles; x < interior.xTiles + interior.widthTiles; x += 1) {
       if (candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
       if (Math.abs(x - center.xTiles) + Math.abs(y - center.yTiles) < minDistanceFromCenter) continue;
-      if (candidate.mask[y * config.widthTiles + x] !== 1) continue;
+      if (candidate.mask[y * candidate.grid.widthTiles + x] !== 1) continue;
       pool.push({ xTiles: x, yTiles: y });
     }
   }
@@ -418,21 +472,36 @@ function pickCells(
   return picked;
 }
 
-function requireRegion(regions: readonly LayerOneRegionResult[], kind: RegionKind): LayerOneRegionResult {
-  const region = regions.find((entry) => entry.kind === kind);
-  if (!region) throw new Error(`第一层配置缺少 ${kind} 区域`);
-  return region;
+/**
+ * 从 target 起找最近的可行走格：节点位置随机后，固定偏移可能落在岩壁或深水上，
+ * 因此关键点位（出生点/补给箱/治疗点/Boss 入口）一律按「就近吸附到地板」处理。
+ */
+function nearestFloorPoint(grid: TileCellGrid, target: TilePoint, marginTiles: number): TilePoint {
+  if (grid.isWalkable(target.xTiles, target.yTiles)) return target;
+  const radiusLimit = Math.max(grid.widthTiles, grid.heightTiles);
+  for (let radius = 1; radius < radiusLimit; radius += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const x = target.xTiles + dx;
+        const y = target.yTiles + dy;
+        if (x < marginTiles || y < marginTiles) continue;
+        if (x >= grid.widthTiles - marginTiles || y >= grid.heightTiles - marginTiles) continue;
+        if (grid.isWalkable(x, y)) return { xTiles: x, yTiles: y };
+      }
+    }
+  }
+  return target;
 }
 
-function offsetWithin(rect: TileRect, inset: number, from: TilePoint, dx: number, dy: number): TilePoint {
-  return {
-    xTiles: clamp(from.xTiles + dx, rect.xTiles + inset, rect.xTiles + rect.widthTiles - inset - 1),
-    yTiles: clamp(from.yTiles + dy, rect.yTiles + inset, rect.yTiles + rect.heightTiles - inset - 1),
-  };
+function nodeByRole(nodes: readonly LayerOneNodeResult[], role: NodeRole): LayerOneNodeResult {
+  const node = nodes.find((entry) => entry.role === role);
+  if (!node) throw new Error(`第一层节点布局缺少 ${role} 角色`);
+  return node;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+function offset(point: TilePoint, dx: number, dy: number): TilePoint {
+  return { xTiles: point.xTiles + dx, yTiles: point.yTiles + dy };
 }
 
 function pointToLevel(point: TilePoint): LevelTilePoint {

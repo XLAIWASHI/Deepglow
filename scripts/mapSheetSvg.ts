@@ -39,6 +39,7 @@ const COLORS = {
   supply: '#d8b74a',
   boss: '#c0453d',
   explore: '#7fd08a',
+  route: '#b9a4e6',
   object: '#e8dcc0',
   encounter: '#ff8ad4',
   resource: '#8ad4ff',
@@ -83,14 +84,32 @@ for (const seed of seeds) {
     flush(row.length);
   }
 
-  for (const region of result.regions) {
+  for (const node of result.nodes) {
     const color =
-      region.kind === 'supply' ? COLORS.supply : region.kind === 'boss' ? COLORS.boss : COLORS.explore;
+      node.role === 'supply'
+        ? COLORS.supply
+        : node.role === 'boss'
+          ? COLORS.boss
+          : node.role === 'hub'
+            ? COLORS.explore
+            : COLORS.route;
     parts.push(
-      `<rect x="${region.rect.xTiles * svgTile}" y="${region.rect.yTiles * svgTile}" width="${region.rect.widthTiles * svgTile}" height="${region.rect.heightTiles * svgTile}" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
+      `<rect x="${node.bounds.xTiles * svgTile}" y="${node.bounds.yTiles * svgTile}" width="${node.bounds.widthTiles * svgTile}" height="${node.bounds.heightTiles * svgTile}" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
     );
     parts.push(
-      `<text x="${(region.rect.xTiles + 1) * svgTile}" y="${(region.rect.yTiles + 3) * svgTile}" font-size="${svgTile * 2}" fill="${color}" font-family="monospace">${region.id}</text>`,
+      `<text x="${(node.bounds.xTiles + 1) * svgTile}" y="${(node.bounds.yTiles + 3) * svgTile}" font-size="${svgTile * 2}" fill="${color}" font-family="monospace">${node.id}</text>`,
+    );
+  }
+
+  // 通路拓扑：主干实线、环路虚线，肉眼一眼能看出「每局连法不同」而不是「同一张图挪了几格」。
+  const nodeById = new Map(result.nodes.map((node) => [node.id, node] as const));
+  for (const edge of result.routes) {
+    const from = nodeById.get(edge.fromId);
+    const to = nodeById.get(edge.toId);
+    if (!from || !to) continue;
+    const dash = edge.kind === 'loop' ? ' stroke-dasharray="10 8"' : '';
+    parts.push(
+      `<line x1="${(from.center.xTiles + 0.5) * svgTile}" y1="${(from.center.yTiles + 0.5) * svgTile}" x2="${(to.center.xTiles + 0.5) * svgTile}" y2="${(to.center.yTiles + 0.5) * svgTile}" stroke="${COLORS.route}" stroke-width="1"${dash} opacity="0.55"/>`,
     );
   }
 
@@ -103,7 +122,8 @@ for (const seed of seeds) {
   }
   dot(result.spawn.xTiles, result.spawn.yTiles, COLORS.supply, svgTile * 1.4);
   dot(result.bossGate.xTiles, result.bossGate.yTiles, COLORS.boss, svgTile * 1.4);
-  for (const terminal of result.terminals) dot(terminal.xTiles, terminal.yTiles, COLORS.explore, svgTile * 1.2);
+  dot(result.supplyChest.xTiles, result.supplyChest.yTiles, COLORS.supply, svgTile);
+  dot(result.healPoint.xTiles, result.healPoint.yTiles, COLORS.supply, svgTile);
   for (const point of result.resourcePoints) dot(point.xTiles, point.yTiles, COLORS.resource, svgTile);
   for (const encounter of result.encounters) dot(encounter.x_tiles, encounter.y_tiles, COLORS.encounter, svgTile);
   for (const placement of result.level.object_placements) {
@@ -117,13 +137,22 @@ for (const seed of seeds) {
   const classes = { large: 0, medium: 0, small: 0, rift: 0 } as Record<string, number>;
   for (const cave of result.caves) classes[cave.sizeClass] = (classes[cave.sizeClass] ?? 0) + 1;
   const areas = result.caves.map((cave) => cave.areaTiles).sort((a, b) => a - b);
+  const trunkEdges = result.routes.filter((edge) => edge.kind === 'trunk').length;
+  const loopEdges = result.routes.length - trunkEdges;
   console.log(
     `seed ${seed} → ${file}\n` +
       `  attempts ${result.attempts} fallback ${result.usedFallback} failures [${result.failures.join(', ')}]\n` +
+      `  nodes ${result.nodes.length} (hub ${countRole(result, 'hub')} minor ${countRole(result, 'minor')}) routes trunk ${trunkEdges} loop ${loopEdges}\n` +
       `  caves ${result.caves.length} (large ${classes.large} medium ${classes.medium} small ${classes.small} rift ${classes.rift})` +
       ` area min ${areas[0] ?? 0} median ${areas[Math.floor((areas.length - 1) / 2)] ?? 0} max ${areas[areas.length - 1] ?? 0}\n` +
       `  floor ${result.counts.floorTiles} deep ${result.counts.deepWaterTiles} shallow ${result.counts.shallowWaterTiles}` +
-      ` wall ${result.counts.wallTiles} reachable ${result.reachableTiles}/${result.counts.walkableTiles}` +
-      ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)`,
+      ` wall ${result.counts.wallTiles} walkable ${(result.walkableRatio * 100).toFixed(1)}%` +
+      ` reachable ${result.reachableTiles}/${result.counts.walkableTiles}` +
+      ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)` +
+      ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}`,
   );
+}
+
+function countRole(result: { readonly nodes: readonly { readonly role: string }[] }, role: string): number {
+  return result.nodes.filter((node) => node.role === role).length;
 }

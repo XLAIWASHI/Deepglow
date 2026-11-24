@@ -815,14 +815,14 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.registry.set('scene.layerOne', {
-      regions: layerOne.regions.map((region) => ({
-        id: region.id,
-        kind: region.kind,
-        rect: region.rect,
-        center: region.center,
-        hasTerminal: region.terminal !== null,
+      nodes: layerOne.nodes.map((node) => ({
+        id: node.id,
+        role: node.role,
+        bounds: node.bounds,
+        center: node.center,
+        special: node.special ? node.special.id : null,
       })),
-      terminals: layerOne.terminals,
+      routes: layerOne.routes,
       spawn: layerOne.spawn,
       supplyChest: layerOne.supplyChest,
       healPoint: layerOne.healPoint,
@@ -831,6 +831,7 @@ export class GameScene extends Phaser.Scene {
       resourcePoints: layerOne.resourcePoints.length,
       failures: layerOne.failures,
       reachableTiles: layerOne.reachableTiles,
+      walkableRatio: layerOne.walkableRatio,
       seed: layerOne.seed,
       attempts: layerOne.attempts,
       usedFallback: layerOne.usedFallback,
@@ -839,8 +840,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 模块 2 的阶段 1：终端 / Boss 场入口 / 补给箱 / 治疗点 / 出生点用程序化 Graphics + Text 标出，
+   * 地图生成的验收标记：出生点 / 补给箱 / 治疗点 / Boss 场入口用程序化 Graphics + Text 标出，
    * 供浏览器走位验证可达性；正式美术与消费逻辑属于后续模块，不新增 asset_id。
+   * 终端已随 D29 废弃，出口在击败 Boss 后才生成，因此这里只标 Boss 场入口。
    */
   private drawLayerOneMarkers(layerOne: ActiveMap['layerOne']): void {
     this.mapMarkerTexts = [];
@@ -851,14 +853,6 @@ export class GameScene extends Phaser.Scene {
       { label: '治疗点', xTiles: layerOne.healPoint.xTiles, yTiles: layerOne.healPoint.yTiles, color: 0x7be495 },
       { label: 'Boss 场入口', xTiles: layerOne.bossGate.xTiles, yTiles: layerOne.bossGate.yTiles, color: 0xff6b6b },
     ];
-    layerOne.terminals.forEach((terminal, index) => {
-      markers.push({
-        label: `终端 ${index + 1}`,
-        xTiles: terminal.xTiles,
-        yTiles: terminal.yTiles,
-        color: 0xc792ea,
-      });
-    });
 
     const graphics = this.add.graphics().setDepth(MAP_MARKER_DEPTH);
     for (const marker of markers) {
