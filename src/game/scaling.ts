@@ -6,6 +6,12 @@ export const TILE_SIZE = 16;
 /** 世界相机倍率：叠加在 1024×576 逻辑视口上，可见范围固定为 32×18 格。 */
 export const WORLD_CAMERA_ZOOM = 2;
 
+/**
+ * 角色显示缩放：玩家/敌人素材帧是 32×32，用户裁定按 2 格尺寸显示，因此取 1。
+ * 碰撞体必须乘同一系数（见 GameScene），否则实体比视觉小，会穿进墙里。
+ */
+export const CHARACTER_SCALE = 1;
+
 /** 取能完整放进视口的最大整数倍缩放；小于 1 时返回 1，避免画面缩到逻辑尺寸以下。 */
 export function integerZoomFor(viewportWidth: number, viewportHeight: number): number {
   const zoom = Math.min(

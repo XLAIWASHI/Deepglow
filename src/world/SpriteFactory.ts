@@ -18,12 +18,25 @@ export interface TerrainChunk {
   objects: Phaser.GameObjects.GameObject[];
 }
 
+/**
+ * 需要按帧轮播的地形格（交付的水表是 4 帧动画）。
+ * 这里不建 AnimationManager：整张图共用一个帧计数器，由 GameScene 每 200ms 推一帧，
+ * 只碰可见块，避免上万个水体对象各自跑动画。
+ */
+export interface AnimatedTerrainTile {
+  sprite: Phaser.GameObjects.Image;
+  frameCount: number;
+  /** 逐格错开的起始相位，避免整片水同进同退。 */
+  offset: number;
+}
+
 export interface TerrainLayer {
   count: number;
   blockers: Phaser.Physics.Arcade.StaticGroup;
   /** 非行走格（含水）的碰撞精灵；运行时结冰需要按格临时禁用/恢复 body。 */
   blockerByTile: ReadonlyMap<string, Phaser.Physics.Arcade.Sprite>;
   chunks: readonly TerrainChunk[];
+  animatedTiles: readonly AnimatedTerrainTile[];
 }
 
 /** 分块边长（格）：16 格 = 256 逻辑像素，正好是 2 倍缩放下视口的一半。 */
@@ -47,10 +60,23 @@ function tileKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
+/**
+ * 同一格永远取同一张变体：交付的地面/岩墙是 3 帧「中心变体」样张，
+ * 逐格随机会让地图每帧抖动，所以用格坐标哈希而不是运行期随机。
+ */
+function variantFrame(xTiles: number, yTiles: number, frameCount: number): number {
+  if (frameCount <= 1) return 0;
+  return (((xTiles * 73856093) ^ (yTiles * 19349663)) >>> 0) % frameCount;
+}
+
 /** 只把地形与玩家实例化成场景对象；其余资产仅保留内存纹理。 */
 export class SpriteFactory {
   private readonly anchors = new Map<string, Anchor>();
   private readonly frameSizes = new Map<string, FrameSize>();
+  /** 交付清单的帧数：>1 说明这张表是多变体样张（地面/岩墙）或动画帧（水）。 */
+  private readonly frameCounts = new Map<string, number>();
+  /** 登记了循环动画的素材按动画格处理，其余多帧表只取静态变体。 */
+  private readonly loopAssets = new Set<string>();
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -62,6 +88,10 @@ export class SpriteFactory {
           this.anchors.set(entry.id, entry.anchor);
           this.frameSizes.set(entry.id, entry.frame_size);
         }
+        if (entry.kind !== 'spritesheet') continue;
+        this.frameCounts.set(entry.id, Math.max(1, entry.sheet.frame_count));
+        const looping = entry.animations?.find((anim) => anim.repeat === -1 && anim.frames.length > 1);
+        if (looping) this.loopAssets.add(entry.id);
       }
     }
   }
@@ -86,6 +116,7 @@ export class SpriteFactory {
   createTerrainLayer(grid: TerrainGrid): TerrainLayer {
     const blockers = this.scene.physics.add.staticGroup();
     const blockerByTile = new Map<string, Phaser.Physics.Arcade.Sprite>();
+    const animatedTiles: AnimatedTerrainTile[] = [];
     const chunks = planTerrainChunks(grid.widthTiles, grid.heightTiles, DEFAULT_TERRAIN_CHUNK_TILES);
     const objects: Phaser.GameObjects.GameObject[][] = chunks.map(() => []);
     const shadows: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
@@ -109,6 +140,20 @@ export class SpriteFactory {
       return created;
     };
 
+    /**
+     * 返回这一格落笔用的帧号与相位：
+     * 水体是循环动画格（相位=逐格哈希，帧号先给相位值，之后由 GameScene 统一推），
+     * 地面/岩墙是多变体静态格（只取一次，永不轮播）。
+     */
+    const tileFrame = (assetId: string, x: number, y: number): { frame: number; frameCount: number; animated: boolean } => {
+      const frameCount = this.frameCounts.get(assetId) ?? 1;
+      if (frameCount <= 1) return { frame: 0, frameCount: 1, animated: false };
+      const phase = variantFrame(x, y, frameCount);
+      return this.loopAssets.has(assetId)
+        ? { frame: phase, frameCount, animated: true }
+        : { frame: phase, frameCount, animated: false };
+    };
+
     for (let y = 0; y < grid.heightTiles; y += 1) {
       for (let x = 0; x < grid.widthTiles; x += 1) {
         const assetId = grid.assetIdAt(x, y);
@@ -116,15 +161,24 @@ export class SpriteFactory {
         const centerX = x * TILE_SIZE + TILE_SIZE / 2;
         const centerY = y * TILE_SIZE + TILE_SIZE / 2;
         const isWall = grid.terrainIdAt(x, y) === 'wall';
+        const { frame, frameCount, animated } = tileFrame(assetId, x, y);
         if (grid.isWalkable(x, y)) {
-          pushToChunk(x, y, this.scene.add.image(centerX, centerY, assetId).setDepth(0));
+          const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(0);
+          if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame });
+          pushToChunk(x, y, tile);
         } else if (isWall && !bordersWalkable(grid, x, y)) {
-          pushToChunk(x, y, this.scene.add.image(centerX, centerY, assetId).setTint(0x7b8494).setDepth(WALL_TOP_DEPTH));
+          pushToChunk(
+            x,
+            y,
+            this.scene.add.image(centerX, centerY, assetId, frame).setTint(0x7b8494).setDepth(WALL_TOP_DEPTH),
+          );
         } else {
-          const blocker = blockers.create(centerX, centerY, assetId) as Phaser.Physics.Arcade.Sprite;
+          const blocker = blockers.create(centerX, centerY, assetId, frame) as Phaser.Physics.Arcade.Sprite;
           blocker.setDepth(isWall ? WALL_TOP_DEPTH : 0);
           if (isWall) blocker.setTint(0x7b8494);
           blockerByTile.set(tileKey(x, y), blocker);
+          // 深水/浅水不轮播（帧号取哈希后固定），但仍是碰撞格，所以不能走 animated 分支。
+          if (animated && !isWall) animatedTiles.push({ sprite: blocker, frameCount, offset: frame });
           // 裁剪只影响渲染；Arcade 的 body 与可见性无关，隐藏块不会让玩家穿墙。
           pushToChunk(x, y, blocker);
         }
@@ -144,6 +198,8 @@ export class SpriteFactory {
       const southTopY = side.southTiles * TILE_SIZE;
       const assetId = grid.assetIdAt(side.xTiles, side.yTiles);
       if (!assetId) continue;
+      // 侧面必须和同一格墙顶取同一变体，否则顶面与墙面花纹对不上。
+      const { frame } = tileFrame(assetId, side.xTiles, side.yTiles);
 
       const shadow = shadowOfChunk(side.xTiles, side.southTiles);
       if (shadow) {
@@ -155,7 +211,7 @@ export class SpriteFactory {
         side.xTiles,
         side.southTiles,
         this.scene.add
-          .image(centerX, southTopY, assetId)
+          .image(centerX, southTopY, assetId, frame)
           .setOrigin(0.5, 0)
           .setTint(0x30343b)
           .setDepth(WALL_SIDE_DEPTH),
@@ -167,6 +223,7 @@ export class SpriteFactory {
       blockers,
       blockerByTile,
       chunks: chunks.map((rect, index) => ({ rect, objects: objects[index] ?? [] })),
+      animatedTiles,
     };
   }
 

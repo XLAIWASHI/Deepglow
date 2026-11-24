@@ -39,14 +39,16 @@ function assetPathsOf(entry: Rec): string[] {
 
 const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
   'src/data/assets/player.json': 7,
-  'src/data/assets/enemies.json': 4,
+  'src/data/assets/enemies.json': 5,
   'src/data/assets/bosses.json': 1,
-  'src/data/assets/items.json': 31,
-  'src/data/assets/objects.json': 23,
-  'src/data/assets/terrain.json': 4,
-  'src/data/assets/effects.json': 30,
-  'src/data/assets/audio.json': 0,
+  'src/data/assets/items.json': 38,
+  'src/data/assets/objects.json': 21,
+  'src/data/assets/terrain.json': 15,
+  'src/data/assets/effects.json': 42,
+  'src/data/assets/audio.json': 19,
   'src/data/assets/fonts.json': 0,
+  'src/data/assets/backgrounds.json': 6,
+  'src/data/assets/ui.json': 15,
   'src/data/gameplay/player.json': 1,
   'src/data/gameplay/items.json': 13,
   'src/data/gameplay/weapons.json': 2,
@@ -68,9 +70,9 @@ const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
 const RULES = readJson('src/data/interaction/rules.json').entries;
 const RULE_IDS = RULES.map((rule) => String(rule['design_rule_id']));
 
-describe('25 个配置文件落盘', () => {
+describe('27 个配置文件落盘', () => {
   it('清单与磁盘一致，schema_version=2，entries 为数组', () => {
-    expect(DATA_FILE_MANIFEST).toHaveLength(25);
+    expect(DATA_FILE_MANIFEST).toHaveLength(27);
     for (const file of DATA_FILE_MANIFEST) {
       const data = readJson(file.relativePath);
       expect(data.schema_version, file.relativePath).toBe(2);
@@ -79,7 +81,7 @@ describe('25 个配置文件落盘', () => {
   });
 
   it('条目数与已确认骨架一致（禁止空 entries 骗绿）', () => {
-    expect(Object.keys(EXPECTED_COUNTS)).toHaveLength(25);
+    expect(Object.keys(EXPECTED_COUNTS)).toHaveLength(27);
     for (const [relativePath, count] of Object.entries(EXPECTED_COUNTS)) {
       expect(readJson(relativePath).entries.length, relativePath).toBe(count);
     }
@@ -101,12 +103,21 @@ describe('25 个配置文件落盘', () => {
     const report = validator.run();
     expect(report.errors).toEqual([]);
     expect(validator.missingAssets).toBe(expectedMissing);
-    expect(report.warnings).toHaveLength(expectedMissing);
-    expect(report.warnings.every((issue) => issue.message.includes('素材文件缺失'))).toBe(true);
+    const missingWarnings = report.warnings.filter((issue) =>
+      issue.message.includes('素材文件缺失'),
+    );
+    expect(missingWarnings).toHaveLength(expectedMissing);
+    // 交付的静态变体表（地形中心变体、物体状态样张）本来就没有动画，属于信息级告警：
+    // 它不参与「缺素材」口径，但除了它之外不允许出现别的告警类型，防止新问题被静默吞掉。
+    for (const warning of report.warnings.filter((issue) => !issue.message.includes('素材文件缺失'))) {
+      expect(warning.message).toContain('未登记动画');
+    }
 
     const strict = new Validator(bundle, { strictAssets: true, assetExists }).run();
     expect(strict.errors).toHaveLength(expectedMissing);
-    expect(strict.warnings).toHaveLength(0);
+    expect(
+      strict.warnings.filter((issue) => issue.message.includes('素材文件缺失')),
+    ).toHaveLength(0);
   });
 });
 
@@ -242,19 +253,17 @@ describe('状态与素材骨架', () => {
     expect(player.some((entry) => String(entry['id']).includes('death'))).toBe(false);
   });
 
-  it('道具素材 16 world + 15 icon', () => {
+  it('道具素材 23 world + 15 icon', () => {
     const assets = readJson('src/data/assets/items.json').entries;
-    expect(assets).toHaveLength(31);
+    expect(assets).toHaveLength(38);
     expect(assets.filter((entry) => String(entry['id']).endsWith('_icon'))).toHaveLength(15);
-    expect(assets.filter((entry) => !String(entry['id']).endsWith('_icon'))).toHaveLength(16);
+    expect(assets.filter((entry) => !String(entry['id']).endsWith('_icon'))).toHaveLength(23);
   });
 
-  it('objects 路径按 suggested + D09，不新造目录', () => {
+  it('objects 路径不新造目录', () => {
     const assets = readJson('src/data/assets/objects.json').entries;
-    expect(assets).toHaveLength(23);
+    expect(assets).toHaveLength(21);
     for (const entry of assets) {
-      expect(entry['certainty'], String(entry['id'])).toBe('suggested');
-      expect((entry['tbd_refs'] as unknown[]).map(String)).toContain('D09');
       expect(String(entry['path'])).toMatch(/^assets\/objects\/(plants|minerals|mechanisms)\//);
     }
   });

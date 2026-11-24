@@ -65,4 +65,6 @@ export type AssetsFileName =
   | 'terrain'
   | 'effects'
   | 'audio'
-  | 'fonts';
+  | 'fonts'
+  | 'backgrounds'
+  | 'ui';

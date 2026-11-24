@@ -25,7 +25,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "phaser": "3.90.0"
+    "phaser": "3.90.0",
+    "simplex-noise": "^4.0.3"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

@@ -8,7 +8,7 @@ import { isDebugEnabled } from '../game/debug';
 import { MAP_MARKER_DEPTH } from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
-import { cameraBoundsFor, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
+import { cameraBoundsFor, CHARACTER_SCALE, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
 import {
   AttackCooldown,
   HitOnce,
@@ -56,6 +56,7 @@ import type {
   EnemyDefinition,
   EnemyFile,
   ItemDefinition,
+  ObjectDefinition,
   ObjectFile,
   PlayerDefinition,
   PlayerFile,
@@ -63,7 +64,8 @@ import type {
   WeaponDefinition,
 } from '../types/gameplay';
 import type { RuleEvent } from '../types/interaction';
-import { SpriteFactory, type TerrainLayer } from '../world/SpriteFactory';
+import type { LevelDefinition } from '../types/level';
+import { SpriteFactory, type AnimatedTerrainTile, type TerrainLayer } from '../world/SpriteFactory';
 
 export const GAME_SCENE_KEY = 'GameScene';
 
@@ -73,9 +75,43 @@ const OBJECT_FILE = objectsData as unknown as ObjectFile;
 const TERRAIN_FILE = terrainData as unknown as TerrainFile;
 
 const TRAINING_TARGET_TEXTURE = 'enemy_green_slime';
-const BULLET_TEXTURE = 'effect_projectile_bullet';
+/** 弹丸/钩头是交付的单帧图，枪口闪光与斩击弧是多帧特效表（动画键由 AssetLoader 注册）。 */
+const BULLET_TEXTURE = 'projectile_bullet';
+const HOOK_TEXTURE = 'projectile_hook';
 const MUZZLE_FLASH_TEXTURE = 'effect_muzzle_flash';
 const SLASH_ARC_TEXTURE = 'effect_slash_arc';
+const EXPLOSION_TEXTURE = 'effect_explosion';
+const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
+const PICKUP_EFFECT_TEXTURE = 'effect_pickup';
+const FIRE_BURST_TEXTURE = 'effect_fire_burst';
+const ICE_BURST_TEXTURE = 'effect_ice_burst';
+const OIL_SPLASH_TEXTURE = 'effect_oil_splash';
+const WATER_SPLASH_TEXTURE = 'effect_water_splash';
+const WIND_GUST_TEXTURE = 'effect_wind_gust';
+const GLASS_SHATTER_TEXTURE = 'effect_glass_shatter';
+
+/**
+ * 爆发特效只按 tag 匹配交付特效表，不按 itemId 分支；
+ * 清单里没有对应动画时返回 null，由调用方回退成程序圆环。
+ */
+function burstTextureFor(tags: readonly string[]): string | null {
+  const candidates = tags.includes('repulsion_source')
+    ? [REPULSION_RING_TEXTURE]
+    : tags.includes('detonatable') || tags.includes('explosive')
+      ? [EXPLOSION_TEXTURE]
+      : tags.includes('heat_source')
+        ? [FIRE_BURST_TEXTURE]
+        : tags.includes('cold_source')
+          ? [ICE_BURST_TEXTURE]
+          : tags.includes('oil_source')
+            ? [OIL_SPLASH_TEXTURE]
+            : tags.includes('water_source')
+              ? [WATER_SPLASH_TEXTURE]
+              : tags.includes('wind_source')
+                ? [WIND_GUST_TEXTURE]
+                : [];
+  return candidates.find((texture) => EFFECT_ANIMATIONS.has(texture)) ?? null;
+}
 const TRAINING_TARGET_TILE = { x: 6, y: 3 };
 const TRAINING_TARGET_X = (TRAINING_TARGET_TILE.x + 0.5) * TILE_SIZE;
 const TRAINING_TARGET_Y = (TRAINING_TARGET_TILE.y + 0.5) * TILE_SIZE;
@@ -86,9 +122,33 @@ const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 const ENEMY_DEPTH = 9;
+/** 玩家素材帧 32×32、origin 在脚底，枪口/挥砍大约在胸口高度。 */
+const AIM_EFFECT_OFFSET_Y = -20;
+
+/**
+ * 特效动画键：交付清单里每张特效表只登记一条动画，这里按素材 id 取第一条，
+ * 不把 `muzzle_flash` 这类动画名硬编码进场景。单帧图（弹丸、钩头）不在表内。
+ */
+const EFFECT_ANIMATIONS = new Map<string, string>();
+const ASSET_FRAME_SIZES = new Map<string, { width: number; height: number }>();
+for (const file of ASSET_FILES) {
+  for (const entry of file.entries) {
+    if (entry.kind !== 'spritesheet' && entry.kind !== 'image') continue;
+    ASSET_FRAME_SIZES.set(entry.id, {
+      width: entry.frame_size.width,
+      height: entry.frame_size.height,
+    });
+    if (entry.kind !== 'spritesheet') continue;
+    // 交付的静态变体表可以完全没有 animations，此时特效回退到单帧淡出。
+    const first = entry.animations?.[0];
+    if (first) EFFECT_ANIMATIONS.set(entry.id, animationKeyFor(entry.id, first.id));
+  }
+}
 
 /** 墙侧面与阴影要越过分块边界显示，因此视口向四周多留一段余量再判定可见块。 */
 const TERRAIN_CULL_MARGIN_PX = 256;
+/** 水体帧驱动：交付水表 4 帧 @5fps，全图共用一个计数器，只推可见块内的精灵。 */
+const TERRAIN_ANIMATION_STEP_MS = 200;
 
 /** D23/D25 沙盒对象只在 cave_test 内放置，不写入 levels/cave.json。 */
 const SANDBOX_OBJECT_PLACEMENTS: readonly ObjectPlacement[] = [
@@ -108,6 +168,18 @@ const AREA_BURST_FADE_MS = 420;
 const ICE_OVERLAY_DEPTH = 2;
 const OIL_OVERLAY_DEPTH = 3;
 const PLACE_DISTANCE_PX = 28;
+/** 捡回落地道具的距离：比交互半径宽一点，32×32 的角色不用精确踩在道具上。 */
+const PICKUP_RADIUS_PX = 30;
+/** 磁铁按扔出去处理：落地停住后才开始周期吸附（工程占位，等 P 系列定案）。 */
+const MAGNET_THROW_SPEED = 220;
+const MAGNET_THROW_RANGE_PX = 140;
+/** 落在不可到达处的道具约 6 秒后回到玩家附近（docs/qoder准备去做.md 已确认口径）。 */
+const ITEM_STRANDED_MS = 6000;
+const ITEM_RETURN_OFFSET_X = 18;
+const ITEM_RETURN_OFFSET_Y = 6;
+/** 抓钩绳索/钩头的表现时长：纯视觉，不影响拉拽判定。 */
+const TETHER_ROPE_MS = 260;
+const TETHER_HOOK_SIZE_PX = 16;
 const LAUNCHER_INTERACT_PX = 52;
 const BOMB_FUSE_MS = 90;
 const BOMB_BLAST_RADIUS = 48;
@@ -149,10 +221,14 @@ interface ItemRuntime {
   gravity: number;
   groundY: number;
   placed: boolean;
+  /** 扔出去的设备：滚动停止后才转为 placed（磁铁落地才开始吸）。 */
+  settleToPlace: boolean;
   armed: boolean;
   triggered: boolean;
   captured: boolean;
   restSinceMs: number | null;
+  /** 停在墙里/深水里的道具开始计时的时刻（超时后搬回玩家脚边）。 */
+  strandedSinceMs: number | null;
   nextAttractMs: number;
   angle: number;
   loadedItemId: string | null;
@@ -239,10 +315,13 @@ export class GameScene extends Phaser.Scene {
   private chunkRects: readonly ChunkRect[] = [];
   private chunkObjects: readonly (readonly Phaser.GameObjects.GameObject[])[] = [];
   private chunkVisible: boolean[] = [];
+  /** 水体动画格与全图共享帧号（不建 AnimationManager，避免上万精灵各自跑动画）。 */
+  private animatedTerrain: readonly AnimatedTerrainTile[] = [];
+  private terrainFrameStep = 0;
   private mapMarkerTexts: Phaser.GameObjects.Text[] = [];
   private surfaceGrid?: SurfaceGrid;
   private interactionWorld?: InteractionWorld;
-  private sandboxSprites = new Map<string, Phaser.GameObjects.Image>();
+  private sandboxSprites = new Map<string, Phaser.GameObjects.Image[]>();
   private surfaceGraphics?: Phaser.GameObjects.Graphics;
   private oilGraphics?: Phaser.GameObjects.Graphics;
   private itemGroup?: Phaser.Physics.Arcade.Group;
@@ -321,6 +400,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const playerSprite = factory.createPlayer(player, spawnX, spawnY);
+    playerSprite.setScale(CHARACTER_SCALE);
     this.playerSprite = playerSprite;
     const body = playerSprite.body as Phaser.Physics.Arcade.Body | null;
     if (!body) throw new Error('玩家精灵缺少物理 body');
@@ -329,8 +409,9 @@ export class GameScene extends Phaser.Scene {
       factory.frameSizeOf(player.asset_id),
       player.collision,
     );
-    body.setSize(bodyGeometry.width, bodyGeometry.height, false);
-    body.setOffset(bodyGeometry.left, bodyGeometry.top);
+    // 碰撞体也要同步缩放，否则会与视觉不匹配
+    body.setSize(bodyGeometry.width * CHARACTER_SCALE, bodyGeometry.height * CHARACTER_SCALE, false);
+    body.setOffset(bodyGeometry.left * CHARACTER_SCALE, bodyGeometry.top * CHARACTER_SCALE);
     body.setCollideWorldBounds(true);
 
     this.playerController = new PlayerController(playerSprite, new InputMap(this), player);
@@ -339,7 +420,7 @@ export class GameScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
     this.input.mouse?.disableContextMenu();
     this.createCombat(blockers, factory);
-    this.createInteractions(grid, factory);
+    this.createInteractions(grid, factory, level, blockers);
     this.grantDebugSupply();
 
     const bounds = cameraBoundsFor(grid.widthTiles, grid.heightTiles);
@@ -424,11 +505,19 @@ export class GameScene extends Phaser.Scene {
     onChange: () => void,
   ): void {
     const trainingDefinition = requireEnemy('green_slime');
-    const trainingBody = arcadeBodyGeometry(
+
+    const trainingBodyRaw = arcadeBodyGeometry(
       factory.anchorOf(trainingDefinition.asset_id),
       factory.frameSizeOf(trainingDefinition.asset_id),
       trainingDefinition.collision,
     );
+    // 训练靶碰撞体同步缩放
+    const trainingBody = {
+      left: trainingBodyRaw.left * CHARACTER_SCALE,
+      top: trainingBodyRaw.top * CHARACTER_SCALE,
+      width: trainingBodyRaw.width * CHARACTER_SCALE,
+      height: trainingBodyRaw.height * CHARACTER_SCALE,
+    };
 
     this.trainingTarget = new CombatTarget(this, {
       id: 'training_target_1',
@@ -443,14 +532,22 @@ export class GameScene extends Phaser.Scene {
       immovable: true,
       onChange,
     });
+    this.trainingTarget.sprite.setScale(CHARACTER_SCALE);
 
     this.enemies = ENEMY_PLACEHOLDERS.map((config) => {
       const definition = requireEnemy(config.id);
-      const body = arcadeBodyGeometry(
+      const bodyRaw = arcadeBodyGeometry(
         factory.anchorOf(definition.asset_id),
         factory.frameSizeOf(definition.asset_id),
         definition.collision,
       );
+      // 敌人碰撞体同步缩放
+      const body = {
+        left: bodyRaw.left * CHARACTER_SCALE,
+        top: bodyRaw.top * CHARACTER_SCALE,
+        width: bodyRaw.width * CHARACTER_SCALE,
+        height: bodyRaw.height * CHARACTER_SCALE,
+      };
       const target = new CombatTarget(this, {
         id: config.id,
         texture: definition.asset_id,
@@ -464,6 +561,7 @@ export class GameScene extends Phaser.Scene {
         depth: ENEMY_DEPTH,
         onChange,
       });
+      target.sprite.setScale(CHARACTER_SCALE);
       const runtime: EnemyRuntime = { config, definition, target };
       this.physics.add.collider(target.sprite, blockers);
       this.physics.add.overlap(
@@ -477,15 +575,22 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private createInteractions(grid: TerrainGrid, factory: SpriteFactory): void {
+  private createInteractions(
+    grid: TerrainGrid,
+    factory: SpriteFactory,
+    level: LevelDefinition,
+    blockers: Phaser.Physics.Arcade.StaticGroup,
+  ): void {
     const surface = new SurfaceGrid(grid);
     this.surfaceGrid = surface;
     // 沙盒物体（藤蔓/弹簧/水池/发射器）属于 cave_test 的交互回归用例，
-    // 正式第一层的物体一律来自生成的 object_placements。
-    const sandboxPlacements = this.sandboxMode ? SANDBOX_OBJECT_PLACEMENTS : [];
+    // 正式第一层的物体一律来自生成的 object_placements（补给站 + 装饰点）。
+    const placements = this.sandboxMode
+      ? [...SANDBOX_OBJECT_PLACEMENTS]
+      : this.levelObjectPlacements(level, OBJECT_FILE.entries);
     const world = new InteractionWorld(
       OBJECT_FILE.entries,
-      sandboxPlacements,
+      placements,
       surface,
       TILE_SIZE,
     );
@@ -500,11 +605,26 @@ export class GameScene extends Phaser.Scene {
         .image(state.x, state.y, state.definition.asset_id)
         .setOrigin(anchor.x, anchor.y)
         .setDepth(SANDBOX_OBJECT_DEPTH);
-      this.sandboxSprites.set(state.definition.id, sprite);
+      const group = this.sandboxSprites.get(state.definition.id);
+      if (group) group.push(sprite);
+      else this.sandboxSprites.set(state.definition.id, [sprite]);
     }
 
     const items = this.physics.add.group({ allowGravity: false });
     this.itemGroup = items;
+    // 投掷物必须真的被墙挡住：光靠每帧采样球心所在格，球会停在墙体内部（看起来像穿墙）。
+    // 深水不是墙（瓶子落水该爆而不是被挡住），所以用 processCallback 只放行岩墙格。
+    this.physics.add.collider(
+      items,
+      blockers,
+      (itemObj) => this.handleItemWallContact(itemObj as Phaser.Physics.Arcade.Image),
+      (itemObj, blockerObj) =>
+        this.canCollideWithBlocker(
+          itemObj as Phaser.Physics.Arcade.Image,
+          blockerObj as Phaser.Physics.Arcade.Sprite,
+        ),
+      this,
+    );
     if (this.projectiles) {
       this.physics.add.overlap(this.projectiles, items, (projectile, itemSprite) => {
         this.handleProjectileItem(
@@ -543,6 +663,32 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.transformed', false);
     this.registry.set('scene.springLaunches', 0);
     this.syncInteractionState();
+  }
+
+  /**
+   * 关卡物体点位 → 交互世界 placements（格坐标）。
+   * 未登记的 `definition_id` 一律丢掉：地图生成器与 objects 表各自演进，
+   * 不能让一个未知 id 把整局崩掉；同格同定义去重，避免两份精灵抢同一份状态。
+   */
+  private levelObjectPlacements(
+    level: LevelDefinition,
+    definitions: readonly ObjectDefinition[],
+  ): ObjectPlacement[] {
+    const known = new Set(definitions.map((entry) => entry.id));
+    const used = new Set<string>();
+    const placements: ObjectPlacement[] = [];
+    for (const entry of level.object_placements) {
+      if (!known.has(entry.definition_id)) continue;
+      const key = `${entry.definition_id}@${entry.x_tiles},${entry.y_tiles}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      placements.push({
+        objectId: entry.definition_id,
+        x: entry.x_tiles,
+        y: entry.y_tiles,
+      });
+    }
+    return placements;
   }
 
   /** D23 调试补给：只在 DEV / ?debug=1 发放，不改默认库存与正式关卡。 */
@@ -764,8 +910,27 @@ export class GameScene extends Phaser.Scene {
     this.chunkRects = layer.chunks.map((chunk) => chunk.rect);
     this.chunkObjects = layer.chunks.map((chunk) => chunk.objects);
     this.chunkVisible = layer.chunks.map(() => true);
+    this.animatedTerrain = layer.animatedTiles;
+    this.terrainFrameStep = 0;
     this.updateTerrainCulling();
     this.registry.set('scene.terrainChunks', layer.chunks.length);
+    this.registry.set('scene.animatedWaterTiles', layer.animatedTiles.length);
+    this.time.addEvent({
+      delay: TERRAIN_ANIMATION_STEP_MS,
+      loop: true,
+      callback: () => this.stepTerrainAnimation(),
+    });
+  }
+
+  /** 水体按交付帧率轮播：只推可见块内的精灵，隐藏块留到下一次进入视野再对齐。 */
+  private stepTerrainAnimation(): void {
+    const tiles = this.animatedTerrain;
+    if (tiles.length === 0) return;
+    this.terrainFrameStep += 1;
+    for (const tile of tiles) {
+      if (!tile.sprite.visible) continue;
+      tile.sprite.setFrame((this.terrainFrameStep + tile.offset) % tile.frameCount);
+    }
   }
 
   private updateTerrainCulling(): void {
@@ -839,6 +1004,12 @@ export class GameScene extends Phaser.Scene {
       branches: layerOne.branches ? layerOne.branches.length : 0,
       branchTips: layerOne.branchTips ? layerOne.branchTips.length : 0,
       tipContents: layerOne.tipContents ? layerOne.tipContents.length : 0,
+      hydrology: layerOne.hydrology ? {
+        mainLake: layerOne.hydrology.mainLake,
+        waterways: layerOne.hydrology.waterways.length,
+        bridges: layerOne.hydrology.bridges.length,
+        icePoints: layerOne.hydrology.icePoints.length,
+      } : null,
     });
   }
 
@@ -888,6 +1059,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (runtime.placed) {
         if (runtime.definition.tags.includes('attraction_source')) this.updateMagnet(runtime);
+        this.updateStrandedItem(runtime);
         continue;
       }
 
@@ -963,18 +1135,22 @@ export class GameScene extends Phaser.Scene {
           continue;
         }
       } else {
-        if (terrain === 'wall') {
-          sprite.setVelocity(0, 0);
-          this.startRepulsionRest(runtime);
-          runtime.previous = current;
-          continue;
-        }
-        if (
+        const stuckInWater =
           terrain === 'water' &&
-          this.surfaceGrid?.isWalkable(tileIndexOf(current.x), tileIndexOf(current.y)) === false
-        ) {
+          this.surfaceGrid?.isWalkable(tileIndexOf(current.x), tileIndexOf(current.y)) === false;
+        const outOfThrowRange =
+          runtime.rangePx > 0 && isBeyondRange(runtime.origin, current, runtime.rangePx);
+        const stoppedRolling =
+          this.itemSpeed(sprite) <= INTERACTION_PLACEHOLDERS.rollingStopSpeed;
+        // 贴墙、陷进未结冰深水、滚出射程、速度归零四种情况一律「停下结算」：
+        // 保留型道具转成场上实例，斥力球进入停留计时（R21 除碰撞外的第二个触发入口）。
+        if (terrain === 'wall' || stuckInWater || outOfThrowRange || stoppedRolling) {
           sprite.setVelocity(0, 0);
-          this.startRepulsionRest(runtime);
+          if (this.settleItem(runtime, current)) {
+            runtime.previous = current;
+            continue;
+          }
+          this.updateRepulsionRest(runtime);
           runtime.previous = current;
           continue;
         }
@@ -983,6 +1159,75 @@ export class GameScene extends Phaser.Scene {
       this.updateRepulsionRest(runtime);
       runtime.previous = current;
     }
+  }
+
+  private itemSpeed(sprite: Phaser.Physics.Arcade.Image): number {
+    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
+    return body?.velocity.length() ?? 0;
+  }
+
+  /**
+   * 保留型道具落地即转为「场上的一个实例」：停止推进、进入放置深度，之后可走近按 E 捡回。
+   * 返回 false 表示该道具不走这套流程（瓶子破碎、斥力球按停留计时起爆）。
+   */
+  private settleItem(runtime: ItemRuntime, at: Vector2): boolean {
+    if (!runtime.settleToPlace) return false;
+    if (runtime.definition.inventory.mode !== 'recoverable') return false;
+    runtime.settleToPlace = false;
+    runtime.placed = true;
+    runtime.strandedSinceMs = null;
+    runtime.sprite.setVelocity(0, 0);
+    runtime.sprite.setDepth(PLACED_DEPTH);
+    if (runtime.definition.tags.includes('attraction_source')) {
+      this.updateMagnet(runtime, { forceScale: MAGNET_PLACEMENT_BOOST, immediate: true });
+    }
+    this.registry.set('scene.lastSettle', {
+      itemId: runtime.definition.id,
+      at: this.time.now,
+      x: Math.round(at.x),
+      y: Math.round(at.y),
+    });
+    return true;
+  }
+
+  /**
+   * 设计口径「球出界或落入无法到达区域约 6 秒后回到玩家附近」：
+   * 卡在岩墙格里或停在未结冰的深水里都算无法到达，超时后搬回玩家脚边等拾取。
+   */
+  private updateStrandedItem(runtime: ItemRuntime): void {
+    const sprite = runtime.sprite;
+    const inBounds = this.physics.world.bounds.contains(sprite.x, sprite.y);
+    const terrain = this.terrainStateAt(sprite.x, sprite.y);
+    const stranded =
+      !inBounds ||
+      terrain === 'wall' ||
+      (terrain === 'water' &&
+        this.surfaceGrid?.isWalkable(tileIndexOf(sprite.x), tileIndexOf(sprite.y)) === false);
+    if (!stranded) {
+      runtime.strandedSinceMs = null;
+      return;
+    }
+    if (runtime.strandedSinceMs === null) {
+      runtime.strandedSinceMs = this.time.now;
+      return;
+    }
+    if (this.time.now - runtime.strandedSinceMs < ITEM_STRANDED_MS) return;
+    const player = this.playerSprite;
+    if (!player) return;
+    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
+    const x = player.x + ITEM_RETURN_OFFSET_X;
+    const y = player.y + ITEM_RETURN_OFFSET_Y;
+    body?.reset(x, y);
+    sprite.setVelocity(0, 0);
+    runtime.origin = { x, y };
+    runtime.previous = { x, y };
+    runtime.strandedSinceMs = null;
+    this.registry.set('scene.lastStrandedReturn', {
+      itemId: runtime.definition.id,
+      at: this.time.now,
+      x: Math.round(x),
+      y: Math.round(y),
+    });
   }
 
   private updateRepulsionRest(runtime: ItemRuntime): void {
@@ -1000,11 +1245,6 @@ export class GameScene extends Phaser.Scene {
     if (this.time.now - runtime.restSinceMs >= INTERACTION_PLACEHOLDERS.repulsionRestMs) {
       this.triggerRepulsion(runtime);
     }
-  }
-
-  private startRepulsionRest(runtime: ItemRuntime): void {
-    if (!runtime.definition.tags.includes('repulsion_source')) return;
-    if (runtime.restSinceMs === null) runtime.restSinceMs = this.time.now;
   }
 
   private triggerRepulsion(runtime: ItemRuntime): void {
@@ -1187,6 +1427,41 @@ export class GameScene extends Phaser.Scene {
     this.syncInteractionState();
   }
 
+  /** 只与岩墙格碰撞：深水交给落点采样处理，弹空中的道具可以掠过头顶的墙。 */
+  private canCollideWithBlocker(
+    itemSprite: Phaser.Physics.Arcade.Image,
+    blocker: Phaser.Physics.Arcade.Sprite,
+  ): boolean {
+    const runtime = this.runtimeOf(itemSprite);
+    if (!runtime) return false;
+    if (runtime.height.airborne || runtime.captured) return false;
+    const grid = this.grid;
+    if (!grid) return false;
+    return grid.terrainIdAt(tileIndexOf(blocker.x), tileIndexOf(blocker.y)) === 'wall';
+  }
+
+  private runtimeOf(itemSprite: Phaser.GameObjects.Image): ItemRuntime | null {
+    const runtimeId = itemSprite.getData('runtimeId') as string | undefined;
+    if (!runtimeId) return null;
+    return this.itemRuntimes.find((entry) => entry.id === runtimeId) ?? null;
+  }
+
+  /** 撞墙当帧就结算：脆弱瓶在贴墙处爆开，而不是等球心走进墙体那一格。 */
+  private handleItemWallContact(itemSprite: Phaser.Physics.Arcade.Image): void {
+    const runtime = this.runtimeOf(itemSprite);
+    if (!runtime || !itemSprite.active) return;
+    if (this.isFragile(runtime.definition)) {
+      this.burstItem(runtime, 'projectile_hit', { x: itemSprite.x, y: itemSprite.y });
+      return;
+    }
+    // R21 是「碰撞触发 + 停留触发」双入口：撞墙当帧直接起爆，否则球会一路滚回玩家脚边都不炸。
+    if (runtime.definition.tags.includes('repulsion_source')) {
+      this.triggerRepulsion(runtime);
+      return;
+    }
+    this.settleItem(runtime, { x: itemSprite.x, y: itemSprite.y });
+  }
+
   private burstItem(runtime: ItemRuntime, event: RuleEvent, center: Vector2): void {
     const world = this.interactionWorld;
     const definition = runtime.definition;
@@ -1205,6 +1480,12 @@ export class GameScene extends Phaser.Scene {
     );
     this.applyActorEffects(result.actorEffects);
     this.spawnAreaBurst(center, payloadBudget(definition.payload).radiusPx, definition);
+    if (this.isFragile(definition)) {
+      this.spawnEffect(GLASS_SHATTER_TEXTURE, center, { x: 0, y: 0 }, {
+        depth: PLACED_DEPTH + 2,
+        sizePx: 26,
+      });
+    }
     if (result.iceChanges.length > 0) this.applySurfaceChanges(result.iceChanges);
     if (result.oilTiles.length > 0) this.drawSurfaceOverlay();
     if (result.igniteTargets.length > 0 || result.extinguishedTargets.length > 0) {
@@ -1504,7 +1785,14 @@ export class GameScene extends Phaser.Scene {
     if (this.registry.get('ui.inventoryOpen') === true) return;
     if (this.scene.isPaused() || !this.runState.health.alive) return;
     const launcher = this.nearestPlacedLauncher(LAUNCHER_INTERACT_PX);
-    if (!launcher || launcher.loadedItemId) return;
+    if (launcher && !launcher.loadedItemId) {
+      this.loadLauncher(launcher);
+      return;
+    }
+    this.pickupNearestItem();
+  }
+
+  private loadLauncher(launcher: ItemRuntime): void {
     const inventory = this.runState.inventory;
     const itemId = inventory.slots[inventory.selectedSlotIndex] ?? null;
     if (!itemId) return;
@@ -1520,6 +1808,45 @@ export class GameScene extends Phaser.Scene {
       remaining: inventory.quantityOf(itemId),
     };
     this.registry.set('scene.lastLauncher', this.lastLauncher);
+    this.syncInteractionState();
+  }
+
+  /** 走近按 E 捡回落地的保留型道具：扣掉的数量回到库存，快捷格空了自动补一个空槽。 */
+  private pickupNearestItem(): void {
+    const player = this.playerSprite;
+    if (!player) return;
+    let best: ItemRuntime | null = null;
+    let bestDistance = PICKUP_RADIUS_PX;
+    for (const runtime of this.itemRuntimes) {
+      if (!runtime.placed || runtime.loadedItemId) continue;
+      if (runtime.definition.inventory.mode !== 'recoverable') continue;
+      const distance = Math.hypot(runtime.sprite.x - player.x, runtime.sprite.y - player.y);
+      if (distance <= bestDistance) {
+        best = runtime;
+        bestDistance = distance;
+      }
+    }
+    if (!best) return;
+    const itemId = best.definition.id;
+    const center = { x: best.sprite.x, y: best.sprite.y };
+    const inventory = this.runState.inventory;
+    this.dropItem(best);
+    inventory.grantItem(itemId, 1);
+    if (inventory.slotIndexOf(itemId) < 0) {
+      const emptyIndex = inventory.slots.findIndex((slot) => slot === null);
+      if (emptyIndex >= 0) inventory.assignItemToSlot(itemId, emptyIndex);
+    }
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, center, { x: 0, y: 0 }, {
+      depth: PLACED_DEPTH + 3,
+      sizePx: 22,
+    });
+    this.registry.set('scene.lastPickup', {
+      itemId,
+      at: this.time.now,
+      x: Math.round(center.x),
+      y: Math.round(center.y),
+      remaining: inventory.quantityOf(itemId),
+    });
     this.syncInteractionState();
   }
 
@@ -1583,7 +1910,13 @@ export class GameScene extends Phaser.Scene {
     spawn: Vector2,
     direction: Vector2,
     speed: number,
-    options: { placed?: boolean; armed?: boolean; rangePx?: number; angle?: number } = {},
+    options: {
+      placed?: boolean;
+      armed?: boolean;
+      rangePx?: number;
+      angle?: number;
+      settleToPlace?: boolean;
+    } = {},
   ): ItemRuntime {
     const group = this.itemGroup;
     if (!group) throw new Error('道具组未创建');
@@ -1594,9 +1927,21 @@ export class GameScene extends Phaser.Scene {
       definition.asset_id,
     ) as Phaser.Physics.Arcade.Image;
     const placed = options.placed === true;
+    const frameSize = this.frameSizeOf(definition.asset_id);
     sprite
       .setDepth(placed ? PLACED_DEPTH : THROW_DEPTH)
       .setVelocity(placed ? 0 : direction.x * speed, placed ? 0 : direction.y * speed);
+    // 道具一律当圆球处理：方 body 会在 2 格宽的通道里卡墙角，圆 body 才是滚动的物理形状。
+    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
+    const radius = Math.max(4, Math.min(frameSize.width, frameSize.height) / 2 - 1);
+    body?.setCircle(
+      radius,
+      (frameSize.width - radius * 2) / 2,
+      (frameSize.height - radius * 2) / 2,
+    );
+    // 弹性上限压到 0.6：保龄球按表是 0.8，贴着墙反复弹会让下一次投掷判定不稳定。
+    const bounce = Math.min(0.6, definition.physical.restitution);
+    body?.setBounce(bounce, bounce);
     if (options.angle !== undefined) sprite.setRotation(options.angle);
     const runtime: ItemRuntime = {
       id: `item-${this.throwSequence}`,
@@ -1610,10 +1955,12 @@ export class GameScene extends Phaser.Scene {
       gravity: 0,
       groundY: spawn.y,
       placed,
+      settleToPlace: options.settleToPlace === true,
       armed: options.armed ?? false,
       triggered: false,
       captured: false,
       restSinceMs: null,
+      strandedSinceMs: null,
       nextAttractMs: 0,
       angle: options.angle ?? 0,
       loadedItemId: null,
@@ -1643,10 +1990,12 @@ export class GameScene extends Phaser.Scene {
       case 'throw': {
         const speed = definition.use.speed ?? 200;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
+        const rangePx = definition.use.range_px ?? 160;
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
-          rangePx: definition.use.range_px ?? 160,
+          rangePx,
+          settleToPlace: !this.isFragile(definition),
         });
-        this.consumeIfConsumable(itemId, definition);
+        this.consumeOnUse(itemId);
         this.registry.set('scene.lastThrow', {
           itemId,
           at: this.time.now,
@@ -1657,8 +2006,28 @@ export class GameScene extends Phaser.Scene {
         });
         break;
       }
-      case 'place':
       case 'attract': {
+        // 磁铁按「扔出去」处理：先当投掷物飞，落地停住后才转为放置态开始周期吸附。
+        const speed = definition.use.speed ?? MAGNET_THROW_SPEED;
+        const rangePx = definition.use.range_px ?? MAGNET_THROW_RANGE_PX;
+        const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
+        const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
+          rangePx,
+          settleToPlace: true,
+        });
+        this.consumeOnUse(itemId);
+        this.registry.set('scene.lastUse', {
+          itemId,
+          mode: 'attract',
+          at: this.time.now,
+          x: Math.round(runtime.sprite.x),
+          y: Math.round(runtime.sprite.y),
+          rangePx: runtime.rangePx,
+          remaining: inventory.quantityOf(itemId),
+        });
+        break;
+      }
+      case 'place': {
         const spawn = {
           x: player.x + aim.x * PLACE_DISTANCE_PX,
           y: player.y + aim.y * PLACE_DISTANCE_PX,
@@ -1673,13 +2042,14 @@ export class GameScene extends Phaser.Scene {
             immediate: true,
           });
         }
-        this.consumeIfConsumable(itemId, definition);
+        this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {
           itemId,
           mode: definition.use.mode,
           at: this.time.now,
           x: Math.round(spawn.x),
           y: Math.round(spawn.y),
+          remaining: inventory.quantityOf(itemId),
         });
         break;
       }
@@ -1697,8 +2067,11 @@ export class GameScene extends Phaser.Scene {
     this.syncInteractionState();
   }
 
-  private consumeIfConsumable(itemId: string, definition: ItemDefinition): void {
-    if (definition.inventory.mode !== 'consumable') return;
+  /**
+   * 使用即扣一个：`consumable`（瓶子/斥力球）破碎后不返还，`recoverable`（球/磁铁/炸弹…）
+   * 扣数后在地上留一份实例，走近按 E 捡回才回到库存（D37）。
+   */
+  private consumeOnUse(itemId: string): void {
     this.runState.inventory.consumeOne(itemId);
   }
 
@@ -1724,6 +2097,31 @@ export class GameScene extends Phaser.Scene {
       mode: 'consume',
       at: this.time.now,
       transformed: this.transformed,
+    });
+  }
+
+  /**
+   * 抓钩的可见反馈：手→锚点画一段绳索并在末端放钩头，纯表现，不参与拉拽判定。
+   * 未命中时按射程长画一段，让玩家看清钩子丢向了哪里。
+   */
+  private showTetherRope(from: Vector2, to: Vector2): void {
+    const rope = this.add.graphics().setDepth(THROW_DEPTH + 1);
+    rope.lineStyle(2, 0xd9c48c, 0.95);
+    rope.lineBetween(from.x, from.y, to.x, to.y);
+    const hook = this.add.image(to.x, to.y, HOOK_TEXTURE).setDepth(THROW_DEPTH + 2);
+    const frame = this.frameSizeOf(HOOK_TEXTURE);
+    hook
+      .setRotation(Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2)
+      .setScale(Math.min(1, TETHER_HOOK_SIZE_PX / Math.max(1, frame.width, frame.height)));
+    this.tweens.add({
+      targets: [rope, hook],
+      alpha: 0,
+      duration: TETHER_ROPE_MS,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        rope.destroy();
+        hook.destroy();
+      },
     });
   }
 
@@ -1764,6 +2162,9 @@ export class GameScene extends Phaser.Scene {
       bestDistance = distance;
     }
     if (!best) {
+      const missedAt = { x: player.x + aim.x * rangePx, y: player.y + aim.y * rangePx };
+      this.showTetherRope(this.handPoint({ x: player.x, y: player.y }, aim), missedAt);
+      this.dropTetherHook(definition, missedAt);
       this.registry.set('scene.lastTether', {
         itemId: definition.id,
         at: this.time.now,
@@ -1775,6 +2176,10 @@ export class GameScene extends Phaser.Scene {
     const source = itemInteractionEntity(definition, player.x, player.y, definition.payload, {
       id: `tether-${this.time.now}`,
       tags: [...definition.tags, 'tether_source'],
+    });
+    this.showTetherRope(this.handPoint({ x: player.x, y: player.y }, aim), {
+      x: best.entity.position.x,
+      y: best.entity.position.y,
     });
     const effect = world.tetherTo(source, best.entity, force);
     if (best.anchored) {
@@ -1805,8 +2210,22 @@ export class GameScene extends Phaser.Scene {
       impulse: effect.impulse,
       ruleIds: effect.ruleIds,
       designRuleIds: effect.designRuleIds,
+      remaining: this.dropTetherHook(definition, {
+        x: best.entity.position.x,
+        y: best.entity.position.y,
+      }),
     };
     this.registry.set('scene.lastTether', this.lastTether);
+  }
+
+  /**
+   * 抓钩与保龄球/磁铁走同一套 recoverable 口径：用一次扣一个，钩头留在命中处成为可拾取实例（D37）。
+   * 落在墙里或深水里的钩头由滞留计时搬回玩家脚边，不会凭空丢失。
+   */
+  private dropTetherHook(definition: ItemDefinition, at: Vector2): number {
+    this.spawnItemRuntime(definition, at, { x: 0, y: 0 }, 0, { placed: true });
+    this.consumeOnUse(definition.id);
+    return this.runState.inventory.quantityOf(definition.id);
   }
 
   private weaponEntity(weapon: WeaponDefinition, x: number, y: number): InteractionEntity {
@@ -1952,16 +2371,23 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 爆发特效按交付素材播帧；没有任何匹配特效时才回退成程序圆环。 */
   private spawnAreaBurst(center: Vector2, radiusPx: number, definition: ItemDefinition): void {
     if (radiusPx <= 0) return;
-    const color = definition.tags.includes('heat_source')
-      ? 0xff8a3d
-      : definition.tags.includes('cold_source')
-        ? 0x9fdcff
-        : 0xd8d8d8;
+    const texture = burstTextureFor(definition.tags);
+    const at = { x: center.x, y: center.y };
+    const aim = { x: 0, y: 0 };
+    if (texture) {
+      this.spawnEffect(texture, at, aim, {
+        depth: PLACED_DEPTH + 1,
+        sizePx: Math.max(32, radiusPx * 2),
+      });
+      return;
+    }
+    const color = 0xd8d8d8;
     const circle = this.add
       .circle(center.x, center.y, radiusPx, color, 0.28)
-      .setDepth(7)
+      .setDepth(PLACED_DEPTH + 1)
       .setStrokeStyle(2, color, 0.9);
     this.tweens.add({
       targets: circle,
@@ -2020,14 +2446,16 @@ export class GameScene extends Phaser.Scene {
     const world = this.interactionWorld;
     if (!world) return;
     for (const state of world.objects) {
-      const sprite = this.sandboxSprites.get(state.definition.id);
-      if (!sprite) continue;
-      if (state.burning) {
-        sprite.setTint(0xffb066);
-      } else if (state.charred) {
-        sprite.setTint(0x4b4b4b);
-      } else {
-        sprite.clearTint();
+      const sprites = this.sandboxSprites.get(state.definition.id);
+      if (!sprites) continue;
+      for (const sprite of sprites) {
+        if (state.burning) {
+          sprite.setTint(0xffb066);
+        } else if (state.charred) {
+          sprite.setTint(0x4b4b4b);
+        } else {
+          sprite.clearTint();
+        }
       }
     }
     this.drawSurfaceOverlay();
@@ -2292,24 +2720,63 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnMuzzleFlash(origin: Vector2, aim: Vector2): void {
-    this.spawnEffect(MUZZLE_FLASH_TEXTURE, origin, aim);
+    this.spawnEffect(MUZZLE_FLASH_TEXTURE, this.handPoint(origin, aim), aim, { sizePx: 24 });
   }
 
   private spawnSlashArc(origin: Vector2, aim: Vector2): void {
-    this.spawnEffect(SLASH_ARC_TEXTURE, origin, aim);
+    this.spawnEffect(SLASH_ARC_TEXTURE, this.handPoint(origin, aim), aim, { sizePx: 34 });
   }
 
-  private spawnEffect(texture: string, origin: Vector2, aim: Vector2): void {
-    const effect = this.add
-      .image(origin.x + aim.x * 14, origin.y - 12 + aim.y * 14, texture)
-      .setDepth(12)
-      .setRotation(Math.atan2(aim.y, aim.x));
-    this.tweens.add({
-      targets: effect,
-      alpha: 0,
-      duration: EFFECT_FADE_MS,
-      onComplete: () => effect.destroy(),
-    });
+  /** 手点：玩家 origin 在脚底，特效沿瞄准方向前推一点并抬到胸口。 */
+  private handPoint(origin: Vector2, aim: Vector2): Vector2 {
+    return {
+      x: origin.x + aim.x * 14,
+      y: origin.y + aim.y * 14 + AIM_EFFECT_OFFSET_Y,
+    };
+  }
+
+  /**
+   * 特效一律用交付的多帧表播动画；只有清单没给动画的素材才退化成单帧淡出。
+   * `sizePx` 是期望覆盖直径，按帧宽换算缩放，保证不同尺寸的特效视觉一致。
+   */
+  private spawnEffect(
+    texture: string,
+    position: Vector2,
+    aim: Vector2,
+    options: { depth?: number; sizePx?: number; fadeMs?: number; delayMs?: number } = {},
+  ): void {
+    const depth = options.depth ?? 12;
+    const frameSize = this.frameSizeOf(texture);
+    const scale = options.sizePx === undefined ? 1 : options.sizePx / Math.max(1, frameSize.width);
+    const animationKey = EFFECT_ANIMATIONS.get(texture);
+    if (!animationKey) {
+      const still = this.add
+        .image(position.x, position.y, texture)
+        .setDepth(depth)
+        .setScale(scale)
+        .setRotation(Math.atan2(aim.y, aim.x))
+        .setAlpha(0);
+      this.tweens.add({
+        targets: still,
+        alpha: 1,
+        duration: options.fadeMs ?? EFFECT_FADE_MS,
+        delay: options.delayMs ?? 0,
+        yoyo: true,
+        onComplete: () => still.destroy(),
+      });
+      return;
+    }
+    const sprite = this.add.sprite(position.x, position.y, texture).setDepth(depth).setScale(scale);
+    if (options.delayMs) {
+      sprite.setVisible(false);
+      this.time.delayedCall(options.delayMs, () => sprite.setVisible(true));
+    }
+    sprite.play(animationKey);
+    sprite.once('animationcomplete', () => sprite.destroy());
+  }
+
+  private frameSizeOf(assetId: string): { width: number; height: number } {
+    return ASSET_FRAME_SIZES.get(assetId) ?? { width: TILE_SIZE, height: TILE_SIZE };
   }
 
   private handleProjectileTarget(

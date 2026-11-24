@@ -936,6 +936,23 @@ const EFFECT_ASSETS: Array<{ id: string; path: string; width: number; height: nu
   { id: 'effect_launcher_release', path: 'assets/effects/impact/launcher_release.png', width: 24, height: 16, note: '投射器释放；单帧 image 最小下界（D02、P06）' },
 ];
 
+/**
+ * 交付包拥有的 assets JSON：真实帧表/动画由 `scripts/convert-asset-delivery.ts` 从
+ * `素材交付_v1` 生成。xlsx 侧只能产出单帧占位条目，写回去会把交付的多帧表压成单帧
+ * （水体动画、岩墙变体全部退化成一块纯色），所以 `data:build` 跳过这些文件。
+ */
+export const DELIVERY_OWNED_ASSET_FILES: readonly string[] = [
+  'src/data/assets/player.json',
+  'src/data/assets/enemies.json',
+  'src/data/assets/bosses.json',
+  'src/data/assets/items.json',
+  'src/data/assets/objects.json',
+  'src/data/assets/terrain.json',
+  'src/data/assets/effects.json',
+  'src/data/assets/audio.json',
+  'src/data/assets/fonts.json',
+];
+
 function buildAssets(
   itemIds: string[],
   weaponIds: string[],

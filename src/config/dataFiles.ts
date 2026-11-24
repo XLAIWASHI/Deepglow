@@ -8,6 +8,8 @@ export const ASSETS_FILE_NAMES = [
   'effects',
   'audio',
   'fonts',
+  'backgrounds',
+  'ui',
 ] as const;
 
 export const GAMEPLAY_FILE_NAMES = [

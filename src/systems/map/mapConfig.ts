@@ -155,6 +155,17 @@ export interface LakeConfig {
   readonly maxHeightTiles: number;
   /** 每个 hub/boss 节点开出深水湖的概率。 */
   readonly chancePerNode: number;
+  /** Step E 主湖水系配置（可选，不填则用默认值）。 */
+  readonly hydrology?: {
+    readonly mainLakeWidthTiles: readonly [number, number];
+    readonly mainLakeHeightTiles: readonly [number, number];
+    readonly mainLakeCoreRatio: number;
+    readonly waterwayCount: readonly [number, number];
+    readonly waterwayWidthTiles: number;
+    readonly waterwayMaxLengthTiles: number;
+    readonly crossingEveryTiles: number;
+    readonly bridgeRatio: number;
+  };
 }
 
 /** 内容密度按地图面积推导，因此换尺寸不需要换一批常量。 */
@@ -333,7 +344,8 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   },
   nodes: {
     /**
-     * 半径按 10 个 seed 的实测选定：这套数值下可行走率约 19.7%，平均 1.30 次尝试通过、0 次回退。
+     * 半径按 10 个 seed 的实测选定：Step D/E + widenNarrowPassages 之后可行走率约 41%，
+     * 平均 1.20 次尝试通过、0 次回退（D37 接受该实测，不再追 V1.0 的 30%）。
      * 再放大会撞到 `minNodeDistanceTiles > maxRadius` 的硬门槛，反而更易失败。
      */
     roles: [
@@ -361,7 +373,8 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   content: {
     // 36864 格 → 约 55 个遭遇点 + Boss 场 3 个，对上大纲「足够支撑数十个敌人点位」的量级。
     enemiesPerThousandTiles: 1.5,
-    decorPerThousandTiles: 1.1,
+    // 36864 格 → 约 166 个装饰点（平均每 220 格一个），走图时视野内能看到 8～10 个。
+    decorPerThousandTiles: 4.5,
     resourcePointsPerThousandTiles: 0.7,
     bossFieldEnemies: 3,
   },
@@ -398,6 +411,17 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     minHeightTiles: 3,
     maxHeightTiles: 6,
     chancePerNode: 0.55,
+    // Step E 主湖水系：30×25 格边界框，深水核 70%，3–6 条水道，每 8 格放一个桥/结冰点。
+    hydrology: {
+      mainLakeWidthTiles: [25, 35],
+      mainLakeHeightTiles: [20, 30],
+      mainLakeCoreRatio: 0.7,
+      waterwayCount: [3, 6],
+      waterwayWidthTiles: 2,
+      waterwayMaxLengthTiles: 40,
+      crossingEveryTiles: 8,
+      bridgeRatio: 0.5,
+    },
   },
   enemies: {
     enemyIds: ['glow_beetle', 'green_slime', 'burrowing_worm'],

@@ -308,7 +308,7 @@ export class UIScene extends Phaser.Scene {
       5,
     );
     this.healthText
-      .setText(`HP ${health.hp}/${health.maxHp}`)
+      .setText(`HP ${Math.ceil(health.hp)}/${health.maxHp}`)
       .setColor(health.alive ? '#e8f1ff' : '#ff9f7a');
 
     this.registry.set('ui.playerHp', health.hp);

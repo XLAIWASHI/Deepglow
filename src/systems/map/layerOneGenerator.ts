@@ -26,10 +26,13 @@ import {
   placeLake,
   sealBorder,
   sprinkleShallowWater,
+  widenNarrowPassages,
 } from './caveCarver';
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
+import { generateHydrology, type HydrologyResult } from './hydrology';
+import { distributeThemes, type ThemeDistribution } from './themeDistribution';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 import { placeNodes, type PlacedNode } from './nodePlacer';
@@ -97,6 +100,10 @@ export interface LayerOneMapResult {
   readonly branchTips: readonly TilePoint[];
   /** 每条支路末端强制绑定的内容点（与 `branches` 一一对应）。 */
   readonly tipContents: readonly BranchTipContent[];
+  /** 水系（Step E）：主湖 + 水道 + 桥/结冰点。 */
+  readonly hydrology: HydrologyResult;
+  /** 生态主题（Step F）：幽暗岩窟 / 荧光菌林 / 地下水域的区域分布。 */
+  readonly themes: ThemeDistribution;
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
@@ -124,6 +131,8 @@ interface Candidate {
   readonly branches: CarvedBranch[];
   readonly branchTips: TilePoint[];
   readonly tipContents: BranchTipContent[];
+  readonly hydrology: HydrologyResult;
+  readonly themes: ThemeDistribution;
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
@@ -228,6 +237,16 @@ function buildCandidate(
     }
   }
 
+  // Step E 主湖水系：主湖 + 连通水道 + 桥/结冰点。回退布局不生水系——那张图要的是「与种子无关且一定出得来」。
+  const hydrology: HydrologyResult = usedFallback
+    ? { mainLake: null, waterways: [], bridges: [], icePoints: [] }
+    : generateHydrology(grid, config, rng);
+
+  // Step F 生态主题：幽暗岩窟 / 荧光菌林 / 地下水域的区域分布。回退布局不分配主题。
+  const themes: ThemeDistribution = usedFallback
+    ? { regions: [] }
+    : distributeThemes(grid, config, rng);
+
   const trunkSpines: CarvedRoutePath[] = [];
   const routeSpines: CarvedRoutePath[] = [];
   const graph = buildRouteGraph(placement.nodes, config, rng);
@@ -262,6 +281,11 @@ function buildCandidate(
         rng,
       );
   const branchTips = branches.map((branch) => branch.tip);
+
+  // 单格通道加宽：把窄通道加宽到至少 2 格，改善视觉体验
+  if (!usedFallback) {
+    widenNarrowPassages(grid, config.marginTiles);
+  }
 
   const supply = nodeByRole(nodes, 'supply');
   const boss = nodeByRole(nodes, 'boss');
@@ -310,6 +334,8 @@ function buildCandidate(
     branches,
     branchTips,
     tipContents: [],
+    hydrology,
+    themes,
     caves,
     spawn,
     bossGate,
@@ -428,6 +454,8 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     branches: candidate.branches,
     branchTips: candidate.branchTips,
     tipContents,
+    hydrology: candidate.hydrology,
+    themes: candidate.themes,
     encounters: [...encounters, ...tipEncounters],
     resourcePoints: [...resourcePoints, ...tipResources],
     caves: candidate.caves,

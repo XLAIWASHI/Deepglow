@@ -513,3 +513,70 @@ export function sprinkleShallowWater(grid: TileCellGrid, rng: SeededRng, count: 
     placed += 1;
   }
 }
+
+/**
+ * 单格通道加宽：扫描全图，把只有 1-2 个地板邻居的窄通道加宽到至少 2 格。
+ * 算法：对每个地板格，如果它的 4 邻域地板数 ≤ 2，则尝试把相邻的墙格转成地板。
+ * 优先级：选择能连接到更多地板的墙格，避免产生新的孤立通道。
+ */
+export function widenNarrowPassages(grid: TileCellGrid, marginTiles: number): void {
+  const toWiden: Array<{ x: number; y: number }> = [];
+  
+  // 第一遍：找出所有需要加宽的窄通道格
+  for (let y = marginTiles; y < grid.heightTiles - marginTiles; y += 1) {
+    for (let x = marginTiles; x < grid.widthTiles - marginTiles; x += 1) {
+      if (grid.cellAt(x, y) !== CELL_FLOOR) continue;
+      
+      const floorNeighbors = NEIGHBOURS_4.filter(([dx, dy]) => {
+        const nx = x + dx;
+        const ny = y + dy;
+        return grid.cellAt(nx, ny) === CELL_FLOOR;
+      }).length;
+      
+      // 只有 1-2 个地板邻居 = 窄通道或死路末端
+      if (floorNeighbors <= 2) {
+        toWiden.push({ x, y });
+      }
+    }
+  }
+  
+  // 第二遍：对每个窄通道格，尝试加宽
+  for (const { x, y } of toWiden) {
+    // 找出相邻的墙格
+    const wallNeighbors: Array<{ x: number; y: number; floorScore: number }> = [];
+    
+    for (const [dx, dy] of NEIGHBOURS_4) {
+      const nx = x + dx;
+      const ny = y + dy;
+      
+      if (nx < marginTiles || nx >= grid.widthTiles - marginTiles) continue;
+      if (ny < marginTiles || ny >= grid.heightTiles - marginTiles) continue;
+      
+      if (grid.cellAt(nx, ny) !== CELL_WALL) continue;
+      
+      // 计算这个墙格转成地板后能连接到多少现有地板
+      let floorScore = 0;
+      for (const [ddx, ddy] of NEIGHBOURS_4) {
+        const nnx = nx + ddx;
+        const nny = ny + ddy;
+        if (grid.cellAt(nnx, nny) === CELL_FLOOR) {
+          floorScore += 1;
+        }
+      }
+      
+      wallNeighbors.push({ x: nx, y: ny, floorScore });
+    }
+    
+    // 选择能连接到最多地板的墙格（优先加宽到已有区域，避免产生新的孤立通道）
+    wallNeighbors.sort((a, b) => b.floorScore - a.floorScore);
+    
+    // 至少加宽一格，如果有多个选择且都连接到地板，可以加宽更多
+    const widenCount = Math.min(wallNeighbors.length, Math.max(1, wallNeighbors.filter(w => w.floorScore >= 2).length));
+    
+    for (let i = 0; i < widenCount; i += 1) {
+      const wall = wallNeighbors[i];
+      if (!wall) break;
+      grid.setCell(wall.x, wall.y, CELL_FLOOR);
+    }
+  }
+}

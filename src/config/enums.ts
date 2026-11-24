@@ -66,7 +66,7 @@ export const COMPONENT_IDS = [
 ] as const;
 
 /** 素材清单 §2.4 唯一给出排布表的条目；其余不允许 AI 自行决定行列。 */
-export const SPRITE_SHEET_ALLOWED_IDS = [
+export const PLAYER_SPRITE_SHEET_IDS = [
   'player_idle',
   'player_hurt',
   'player_run',
@@ -74,6 +74,65 @@ export const SPRITE_SHEET_ALLOWED_IDS = [
   'player_knife_attack',
   'player_pistol_attack',
   'player_stand',
+] as const;
+
+export const SPRITE_SHEET_ALLOWED_IDS = [
+  ...PLAYER_SPRITE_SHEET_IDS,
+  'enemy_glow_beetle',
+  'enemy_green_slime',
+  'enemy_burrowing_worm',
+  'enemy_burrowing_worm_emerge',
+  'enemy_peach_slime',
+  'boss_ancient_skeleton',
+  // 交付清单给出列/行/帧数的地形表：水带动画，地面/岩墙/岸边/墙边是静态变体样张。
+  'terrain_cave_ground',
+  'terrain_cave_wall',
+  'terrain_cave_shore',
+  'terrain_cave_wall_edges',
+  'terrain_ocean_island_ground',
+  'terrain_ocean_wall',
+  'terrain_ocean_shore',
+  'terrain_ocean_wall_edges',
+  'terrain_cave_deep_water',
+  'terrain_cave_shallow_water',
+  'terrain_ocean_deep_water',
+  'terrain_ocean_shallow_water',
+  // 物体状态变体样张（破损/踩踏/补给/层门），帧序由交付清单给定。
+  'breakable_rock_states',
+  'pressure_plate_states',
+  'supply_station_states',
+  'layer_gate_states',
+  'effect_glass_shatter',
+  'effect_fire_burst',
+  'effect_fire_loop',
+  'effect_ice_burst',
+  'effect_ice_crack',
+  'effect_water_splash',
+  'effect_wind_gust',
+  'effect_oil_splash',
+  'effect_steam',
+  'effect_explosion',
+  'effect_impact_spark',
+  'effect_slash_arc',
+  'effect_enemy_dust',
+  'effect_burrow_mound',
+  'effect_burrow_emerge',
+  'effect_boss_fist_shockwave',
+  'effect_boss_arm_sweep',
+  'effect_boss_spike_warning',
+  'effect_boss_spike_erupt',
+  'effect_boss_phase_burst',
+  'effect_boss_death',
+  'effect_muzzle_flash',
+  'effect_repulsion_ring',
+  'effect_spring_launch',
+  'effect_pickup',
+  'effect_transform',
+  'effect_heal',
+  'effect_launcher_release',
+  'effect_boss_warning_fist',
+  'effect_boss_warning_arm',
+  'effect_boss_warning_spike',
 ] as const;
 
 /** 两层资源外观/ID 可不同；本轮只登记兑换表引用到的稳定 ID。 */

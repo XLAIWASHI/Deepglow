@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import backgroundsAssets from '../data/assets/backgrounds.json';
 import bossesAssets from '../data/assets/bosses.json';
 import effectsAssets from '../data/assets/effects.json';
 import enemiesAssets from '../data/assets/enemies.json';
@@ -8,6 +9,7 @@ import objectsAssets from '../data/assets/objects.json';
 import playerAssets from '../data/assets/player.json';
 import terrainAssets from '../data/assets/terrain.json';
 import audioAssets from '../data/assets/audio.json';
+import uiAssets from '../data/assets/ui.json';
 import type { AssetFile, AssetsFileName } from '../types/assets';
 import { collectAnimationPlans, registerAnimations } from './animations';
 import { assetUrl } from './assetUrl';
@@ -35,6 +37,8 @@ const ASSET_FILE_SOURCES: readonly AssetFileSource[] = [
   { group: 'effects', file: assetFile(effectsAssets) },
   { group: 'audio', file: assetFile(audioAssets) },
   { group: 'fonts', file: assetFile(fontsAssets) },
+  { group: 'backgrounds', file: assetFile(backgroundsAssets) },
+  { group: 'ui', file: assetFile(uiAssets) },
 ];
 
 export const ASSET_FILES: readonly AssetFile[] = ASSET_FILE_SOURCES.map(({ file }) => file);

@@ -23,6 +23,7 @@ export function collectAnimationPlans(
   for (const source of sources) {
     for (const entry of source.entries) {
       if (entry.kind !== 'spritesheet') continue;
+      if (!entry.animations) continue;
       for (const animation of entry.animations) {
         const key = animationKeyFor(entry.id, animation.id);
         if (seen.has(key)) throw new Error(`动画键重复：${key}`);

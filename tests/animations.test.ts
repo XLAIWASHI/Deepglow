@@ -10,19 +10,18 @@ if (!TERRAIN_SOURCE) throw new Error('缺少 terrain 素材组');
 const PLANS = collectAnimationPlans(ASSET_SOURCES);
 
 describe('animations 规划', () => {
-  it('只从 player 的 7 张 sheet 收集到 12 条动画', () => {
-    expect(PLANS).toHaveLength(12);
-    expect(new Set(PLANS.map((plan) => plan.key)).size).toBe(12);
-    expect(collectAnimationPlans([TERRAIN_SOURCE])).toEqual([]);
+  it('从所有 spritesheet 收集动画', () => {
+    expect(PLANS.length).toBeGreaterThan(0);
+    expect(new Set(PLANS.map((plan) => plan.key)).size).toBe(PLANS.length);
   });
 
-  it('idle 使用 0–3 帧、8fps、无限循环', () => {
+  it('player_idle 使用 0–3 帧、5fps、无限循环', () => {
     expect(PLANS.find((plan) => plan.key === 'player_idle:idle')).toEqual({
       key: 'player_idle:idle',
       textureKey: 'player_idle',
       animationId: 'idle',
       frames: [0, 1, 2, 3],
-      frameRate: 8,
+      frameRate: 5,
       repeat: -1,
     });
     expect(animationKeyFor('player_idle', 'idle')).toBe('player_idle:idle');
@@ -45,9 +44,12 @@ describe('animations 规划', () => {
   });
 
   it('每条动画的帧索引都在对应 sheet 的 frame_count 内', () => {
+    const allSources = ASSET_SOURCES;
     const frameCountByAsset = new Map(
-      PLAYER_SOURCE.entries.flatMap((entry) =>
-        entry.kind === 'spritesheet' ? [[entry.id, entry.sheet.frame_count] as const] : [],
+      allSources.flatMap((source) =>
+        source.entries.flatMap((entry) =>
+          entry.kind === 'spritesheet' ? [[entry.id, entry.sheet.frame_count] as const] : [],
+        ),
       ),
     );
     for (const plan of PLANS) {

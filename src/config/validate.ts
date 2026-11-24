@@ -7,6 +7,7 @@ import {
   RESISTANCE_KEYS,
   RESOURCE_IDS,
   SELECTOR_ATTRIBUTE_ROOTS,
+  PLAYER_SPRITE_SHEET_IDS,
   SPRITE_SHEET_ALLOWED_IDS,
 } from './enums';
 import { validateAssetPath } from './pathRules';
@@ -1123,11 +1124,11 @@ export class Validator {
     const playerFile = files.get('player');
     if (playerFile) {
       const sheets = playerFile.entries.filter((entry) => entry['kind'] === 'spritesheet').length;
-      if (sheets !== SPRITE_SHEET_ALLOWED_IDS.length) {
+      if (sheets !== PLAYER_SPRITE_SHEET_IDS.length) {
         this.report.error(
           playerFile.label,
           '$.entries',
-          `玩家 spritesheet 必须恰好 ${SPRITE_SHEET_ALLOWED_IDS.length} 条，实际 ${sheets}`,
+          `玩家 spritesheet 必须恰好 ${PLAYER_SPRITE_SHEET_IDS.length} 条，实际 ${sheets}`,
         );
       }
       if (playerFile.entries.some((entry) => strOf(entry['id']) === 'player_death')) {
@@ -1215,7 +1216,12 @@ export class Validator {
     }
     const animations = arrayOf(entry['animations']);
     if (!animations || animations.length === 0) {
-      this.report.error(fileLabel, `${path}.animations`, 'spritesheet 必须登记动画');
+      // 交付清单显式给出列/行/帧数的静态变体表（地形中心变体、物体状态样张）允许没有动画。
+      this.report.warn(
+        fileLabel,
+        `${path}.animations`,
+        'spritesheet 未登记动画，按静态变体表使用（帧序由素材清单给定）',
+      );
       return;
     }
     const animIds = new Set<string>();

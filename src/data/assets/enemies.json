@@ -3,8 +3,8 @@
   "entries": [
     {
       "id": "enemy_glow_beetle",
-      "kind": "image",
-      "path": "assets/enemies/cave/glow_beetle.png",
+      "kind": "spritesheet",
+      "path": "assets/enemies/cave/enemy_glow_beetle.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -13,34 +13,88 @@
         "x": 0.5,
         "y": 1
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
-      ],
-      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）"
-    },
-    {
-      "id": "enemy_green_slime",
-      "kind": "image",
-      "path": "assets/enemies/cave/green_slime.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
+      "sheet": {
+        "frame_count": 18,
+        "margin_px": 0,
+        "spacing_px": 0
       },
-      "anchor": {
-        "x": 0.5,
-        "y": 1
-      },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
+      "animations": [
+        {
+          "id": "hover",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "fly",
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "dive_telegraph",
+          "frames": [
+            8,
+            9
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "dive",
+          "frames": [
+            10,
+            11
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "recover",
+          "frames": [
+            12,
+            13
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "hurt",
+          "frames": [
+            14
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "death",
+          "frames": [
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
       ],
-      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02、P17）"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "enemy_burrowing_worm",
-      "kind": "image",
-      "path": "assets/enemies/cave/burrowing_worm.png",
+      "kind": "spritesheet",
+      "path": "assets/enemies/cave/enemy_burrowing_worm.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -49,16 +103,193 @@
         "x": 0.5,
         "y": 1
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
+      "sheet": {
+        "frame_count": 18,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1
+          ],
+          "frame_rate": 6,
+          "repeat": -1
+        },
+        {
+          "id": "burrow",
+          "frames": [
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "underground",
+          "frames": [
+            5,
+            6,
+            7,
+            8
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "emerge_telegraph",
+          "frames": [
+            9,
+            10
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "attack",
+          "frames": [
+            11,
+            12,
+            13
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "hurt",
+          "frames": [
+            14
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "death",
+          "frames": [
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
       ],
-      "notes": "洞穴敌人；单帧 image 为最小下界，动画排布待定（D02）"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "enemy_burrowing_worm_emerge",
+      "kind": "spritesheet",
+      "path": "assets/enemies/cave/enemy_burrowing_worm_emerge.png",
+      "frame_size": {
+        "width": 32,
+        "height": 48
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "emerge",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "enemy_green_slime",
+      "kind": "spritesheet",
+      "path": "assets/enemies/cave/enemy_green_slime.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 14,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 6,
+          "repeat": -1
+        },
+        {
+          "id": "hop",
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "lunge",
+          "frames": [
+            8,
+            9
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "hurt",
+          "frames": [
+            10
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "death",
+          "frames": [
+            11,
+            12,
+            13
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "enemy_peach_slime",
-      "kind": "image",
-      "path": "assets/enemies/cave/peach_slime.png",
+      "kind": "spritesheet",
+      "path": "assets/enemies/cave/enemy_peach_slime.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -67,12 +298,65 @@
         "x": 0.5,
         "y": 1
       },
-      "certainty": "tbd",
-      "tbd_refs": [
-        "D02",
-        "P18"
+      "sheet": {
+        "frame_count": 14,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 6,
+          "repeat": -1
+        },
+        {
+          "id": "hop",
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "lunge",
+          "frames": [
+            8,
+            9
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "hurt",
+          "frames": [
+            10
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "death",
+          "frames": [
+            11,
+            12,
+            13
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
       ],
-      "notes": "第一层特殊事件敌人，外观/出现规则待定（D02、P18）"
+      "certainty": "confirmed",
+      "notes": "桃金史莱姆交付包仅有 drafts/ 视觉草案，运行素材未交付（D36）",
+      "tbd_refs": []
     }
   ]
 }

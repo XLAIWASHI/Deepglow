@@ -139,6 +139,32 @@ for (const seed of seeds) {
     );
   }
 
+  // Step E 水系：主湖边界框用蓝色虚线，水道用蓝色实线，桥用黄色点，结冰点用青色点。
+  if (result.hydrology.mainLake) {
+    const lake = result.hydrology.mainLake;
+    parts.push(
+      `<rect x="${lake.xTiles * svgTile}" y="${lake.yTiles * svgTile}" width="${lake.widthTiles * svgTile}" height="${lake.heightTiles * svgTile}" fill="none" stroke="#4a9eff" stroke-width="2" stroke-dasharray="8 4" opacity="0.8"/>`,
+    );
+  }
+  for (const waterway of result.hydrology.waterways) {
+    const path = waterway.spine
+      .map((point, index) => `${index === 0 ? 'M' : 'L'}${((point.xTiles + 0.5) * svgTile).toFixed(1)} ${((point.yTiles + 0.5) * svgTile).toFixed(1)}`)
+      .join(' ');
+    parts.push(
+      `<path d="${path}" fill="none" stroke="#4a9eff" stroke-width="2" stroke-linejoin="round" opacity="0.6"/>`,
+    );
+  }
+  for (const bridge of result.hydrology.bridges) {
+    parts.push(
+      `<rect x="${bridge.xTiles * svgTile}" y="${bridge.yTiles * svgTile}" width="${svgTile}" height="${svgTile}" fill="#ffd700" opacity="0.9"/>`,
+    );
+  }
+  for (const icePoint of result.hydrology.icePoints) {
+    parts.push(
+      `<circle cx="${(icePoint.xTiles + 0.5) * svgTile}" cy="${(icePoint.yTiles + 0.5) * svgTile}" r="${svgTile * 0.6}" fill="#00ffff" opacity="0.9"/>`,
+    );
+  }
+
   const dot = (xTiles: number, yTiles: number, color: string, radius: number) =>
     parts.push(
       `<circle cx="${(xTiles + 0.5) * svgTile}" cy="${(yTiles + 0.5) * svgTile}" r="${radius}" fill="${color}"/>`,
@@ -176,7 +202,9 @@ for (const seed of seeds) {
       ` reachable ${result.reachableTiles}/${result.counts.walkableTiles}` +
       ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)` +
       ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}\n` +
-      `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}`,
+      `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}\n` +
+      `  hydrology: mainLake ${result.hydrology.mainLake ? `${result.hydrology.mainLake.widthTiles}×${result.hydrology.mainLake.heightTiles}` : 'none'}` +
+      ` waterways ${result.hydrology.waterways.length} bridges ${result.hydrology.bridges.length} icePoints ${result.hydrology.icePoints.length}`,
   );
 }
 

@@ -1,4 +1,195 @@
 {
   "schema_version": 2,
-  "entries": []
+  "entries": [
+    {
+      "id": "sfx_throw",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_throw.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_glass_shatter",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_glass_shatter.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_fire",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_fire.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_ice",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_ice.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_water",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_water.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_wind",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_wind.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_steam",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_steam.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_impact",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_impact.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_spring",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_spring.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_pistol",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_pistol.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_knife",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_knife.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_heal",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_heal.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_pickup",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_pickup.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_transform",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_transform.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_ui_confirm",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_ui_confirm.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_boss_death",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_boss_death.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "sfx_explosion",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/sfx/sfx_explosion.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "music_cave_ambient",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/music/music_cave_ambient.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "music_ocean_ambient",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/music/music_ocean_ambient.wav"
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    }
+  ]
 }

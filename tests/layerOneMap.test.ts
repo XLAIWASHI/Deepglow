@@ -459,11 +459,11 @@ describe('第一层地图生成：多 seed 验收', () => {
     }
   });
 
-  it('可行走率是洞穴网络的真实密度（当前约两成，水系与支路留给 Step D/E）', () => {
+  it('可行走率是洞穴网络的真实密度（加宽窄通道后约四成，水系与支路留给 Step D/E）', () => {
     const ratios = SEEDS.map((seed) => generateLayerOneMap(CONFIG, seed).walkableRatio);
     const avg = ratios.reduce((sum, value) => sum + value, 0) / ratios.length;
-    expect(avg).toBeGreaterThan(0.15);
-    expect(avg).toBeLessThan(0.35);
+    expect(avg).toBeGreaterThan(0.25);
+    expect(avg).toBeLessThan(0.50);
   });
 });
 

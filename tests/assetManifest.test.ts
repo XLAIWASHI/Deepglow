@@ -28,13 +28,13 @@ describe('planRealAssetLoads', () => {
 
   it('只规划 assets JSON 引用且 manifest 存在的文件', () => {
     const plans = planRealAssetLoads([
-      '/assets/items/world/fire_bottle.png',
+      '/assets/items/world/fire_bottle_world.png',
       'assets/not-referenced.png',
     ]);
     expect(plans).toEqual([
       {
         key: 'fire_bottle_world',
-        path: 'assets/items/world/fire_bottle.png',
+        path: 'assets/items/world/fire_bottle_world.png',
         kind: 'image',
         frameWidth: 16,
         frameHeight: 16,

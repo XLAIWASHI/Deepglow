@@ -38,7 +38,7 @@ export const INTERACTION_PLACEHOLDERS = {
   slowDurationMs: 800,
   frozenDurationMs: 2400,
   wetDurationMs: 2400,
-  oilDurationMs: 4000,
+  oilDurationMs: 60000,
   scaldedDurationMs: 800,
   captureRadiusPx: 20,
   launcherCooldownMs: 300,
