@@ -59,17 +59,9 @@ function surfaceForTheme(
   fine: number,
   ecology: EcologyConfig,
 ): typeof SURFACE_ROCK | typeof SURFACE_MOSS | typeof SURFACE_GRASS {
-  if (theme === 'luminous_fungus') {
-    if (coarse > ecology.grassThreshold - 0.07 && fine > ecology.grassThreshold) return SURFACE_GRASS;
-    if (coarse > ecology.mossThreshold - 0.05 && fine > ecology.mossThreshold) return SURFACE_MOSS;
-    return SURFACE_ROCK;
-  }
-  if (theme === 'underground_water') {
-    if (coarse > ecology.grassThreshold && fine > ecology.grassThreshold) return SURFACE_GRASS;
-    if (coarse > ecology.mossThreshold && fine > ecology.mossThreshold) return SURFACE_MOSS;
-    return SURFACE_ROCK;
-  }
-  if (coarse > ecology.mossThreshold + 0.12 && fine > ecology.mossThreshold) return SURFACE_MOSS;
+  const grassThreshold = theme === 'dark_rock' ? ecology.grassThreshold + 0.02 : ecology.grassThreshold;
+  if (coarse > grassThreshold && fine > grassThreshold) return SURFACE_GRASS;
+  if (coarse > ecology.mossThreshold && fine > ecology.mossThreshold) return SURFACE_MOSS;
   return SURFACE_ROCK;
 }
 

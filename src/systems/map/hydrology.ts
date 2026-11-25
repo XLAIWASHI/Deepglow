@@ -1,5 +1,5 @@
 import type { HydrologyConfig, LayerOneMapConfig, TilePoint, TileRect } from './mapConfig';
-import { CELL_DEEP_WATER, CELL_FLOOR, CELL_SHALLOW_WATER, CELL_WALL, type TileCellGrid } from './caveCarver';
+import { CELL_FLOOR, CELL_SHALLOW_WATER, type TileCellGrid } from './caveCarver';
 import type { SeededRng } from './seededRandom';
 import { sampleFbm, sampleTerrainNoise } from './terrainNoise';
 
@@ -33,7 +33,7 @@ const DIRECTIONS_4: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [
 
 function countWater(grid: TileCellGrid): number {
   const counts = grid.counts();
-  return counts.deepWaterTiles + counts.shallowWaterTiles;
+  return counts.shallowWaterTiles;
 }
 
 function expanded(rect: TileRect, amount: number): TileRect {
@@ -58,7 +58,6 @@ function protectedAt(zones: readonly HydrologyProtectedZone[], x: number, y: num
 
 interface LakeMask {
   readonly bounds: TileRect;
-  readonly deep: TilePoint[];
   readonly shallow: TilePoint[];
   readonly floorRatio: number;
 }
@@ -75,14 +74,13 @@ function makeLakeMask(
   const centerY = bounds.yTiles + (bounds.heightTiles - 1) / 2;
   const radiusX = Math.max(1, bounds.widthTiles / 2);
   const radiusY = Math.max(1, bounds.heightTiles / 2);
-  const deep: TilePoint[] = [];
   const shallow: TilePoint[] = [];
   let floorTiles = 0;
   let totalTiles = 0;
 
   for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
     for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
-      if (grid.cellAt(x, y) === CELL_WALL && protectedAt(zones, x, y)) continue;
+      if (protectedAt(zones, x, y)) continue;
       totalTiles += 1;
       if (grid.cellAt(x, y) === CELL_FLOOR) floorTiles += 1;
       const nx = (x - centerX) / radiusX;
@@ -90,14 +88,11 @@ function makeLakeMask(
       const noise = sampleTerrainNoise(x, y, config.noise.lakeScale, seed, config.noise) - 0.5;
       const field = Math.sqrt(nx * nx + ny * ny) + noise * hydro.lakeNoiseAmplitude;
       const point = { xTiles: x, yTiles: y };
-      const insideDeepMargin = x > bounds.xTiles + 1 && y > bounds.yTiles + 1 &&
-        x < bounds.xTiles + bounds.widthTiles - 2 && y < bounds.yTiles + bounds.heightTiles - 2;
-      if (field <= hydro.deepThreshold && insideDeepMargin) deep.push(point);
-      else if (field <= hydro.shallowThreshold) shallow.push(point);
+      if (field <= hydro.shallowThreshold) shallow.push(point);
     }
   }
-  if (deep.length < 9 || shallow.length < 8 || totalTiles === 0) return null;
-  return { bounds, deep, shallow, floorRatio: floorTiles / totalTiles };
+  if (shallow.length < 9 || totalTiles === 0) return null;
+  return { bounds, shallow, floorRatio: floorTiles / totalTiles };
 }
 
 function placeNoiseLakes(
@@ -131,38 +126,34 @@ function placeNoiseLakes(
       }
       const mask = makeLakeMask(grid, bounds, seed, config, zones);
       if (!mask || mask.floorRatio < hydro.minFloorRatio) continue;
-      if (countWater(grid) + mask.deep.length + mask.shallow.length > budget) continue;
+      if (countWater(grid) + mask.shallow.length > budget) continue;
       const score = mask.floorRatio + rng.next() * 0.08;
       if (!best || score > best.score) best = { mask, score };
     }
     if (!best) continue;
     for (const point of best.mask.shallow) grid.setCell(point.xTiles, point.yTiles, CELL_SHALLOW_WATER);
-    for (const point of best.mask.deep) grid.setCell(point.xTiles, point.yTiles, CELL_DEEP_WATER);
     const ring = rng.rangeInclusive(hydro.shallowRingTiles[0], hydro.shallowRingTiles[1]);
     expandShallowRing(grid, best.mask.bounds, ring);
     occupied.push(best.mask.bounds);
     const counts = countCells(grid, best.mask.bounds);
     placed.push({
       bounds: best.mask.bounds,
-      deepTiles: counts.deep,
+      deepTiles: 0,
       shallowTiles: counts.shallow,
-      waterTiles: counts.deep + counts.shallow,
+      waterTiles: counts.shallow,
     });
   }
   return placed;
 }
 
-function countCells(grid: TileCellGrid, bounds: TileRect): { deep: number; shallow: number } {
-  let deep = 0;
+function countCells(grid: TileCellGrid, bounds: TileRect): { shallow: number } {
   let shallow = 0;
   for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
     for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
-      const cell = grid.cellAt(x, y);
-      if (cell === CELL_DEEP_WATER) deep += 1;
-      else if (cell === CELL_SHALLOW_WATER) shallow += 1;
+      if (grid.cellAt(x, y) === CELL_SHALLOW_WATER) shallow += 1;
     }
   }
-  return { deep, shallow };
+  return { shallow };
 }
 
 function expandShallowRing(grid: TileCellGrid, bounds: TileRect, widthTiles: number): void {
@@ -170,7 +161,7 @@ function expandShallowRing(grid: TileCellGrid, bounds: TileRect, widthTiles: num
   const queue: number[] = [];
   for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
     for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
-      if (grid.cellAt(x, y) !== CELL_DEEP_WATER) continue;
+      if (grid.cellAt(x, y) !== CELL_SHALLOW_WATER) continue;
       const index = (y - bounds.yTiles) * bounds.widthTiles + (x - bounds.xTiles);
       distance[index] = 0;
       queue.push(index);
@@ -197,12 +188,12 @@ function expandShallowRing(grid: TileCellGrid, bounds: TileRect, widthTiles: num
   }
 }
 
-function nearestDeepPoint(grid: TileCellGrid, bounds: TileRect, target: TilePoint): TilePoint | null {
+function nearestWaterPoint(grid: TileCellGrid, bounds: TileRect, target: TilePoint): TilePoint | null {
   let nearest: TilePoint | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
     for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
-      if (grid.cellAt(x, y) !== CELL_DEEP_WATER) continue;
+      if (grid.cellAt(x, y) !== CELL_SHALLOW_WATER) continue;
       const distance = Math.abs(x - target.xTiles) + Math.abs(y - target.yTiles);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -243,6 +234,7 @@ function carveWaterway(
   spine: readonly TilePoint[],
   widthTiles: number,
   config: LayerOneMapConfig,
+  zones: readonly HydrologyProtectedZone[],
 ): void {
   for (let index = 0; index < spine.length; index += 1) {
     const point = spine[index];
@@ -258,8 +250,9 @@ function carveWaterway(
     for (let offset = -half; offset <= half; offset += 1) {
       const x = point.xTiles + normalX * offset;
       const y = point.yTiles + normalY * offset;
+      if (protectedAt(zones, x, y)) continue;
       if (x < config.marginTiles || y < config.marginTiles || x >= grid.widthTiles - config.marginTiles || y >= grid.heightTiles - config.marginTiles) continue;
-      grid.setCell(x, y, CELL_DEEP_WATER);
+      grid.setCell(x, y, CELL_SHALLOW_WATER);
     }
   }
 }
@@ -269,6 +262,7 @@ function connectLakes(
   lakes: readonly LakeBasin[],
   config: LayerOneMapConfig,
   rng: SeededRng,
+  zones: readonly HydrologyProtectedZone[],
 ): Waterway[] {
   const hydro = config.lakes.hydrology;
   const waterways: Waterway[] = [];
@@ -295,77 +289,38 @@ function connectLakes(
     if (!from || !to || pair.distance > hydro.waterwayMaxLengthTiles) continue;
     const fromCenter = { xTiles: from.bounds.xTiles + Math.floor(from.bounds.widthTiles / 2), yTiles: from.bounds.yTiles + Math.floor(from.bounds.heightTiles / 2) };
     const toCenter = { xTiles: to.bounds.xTiles + Math.floor(to.bounds.widthTiles / 2), yTiles: to.bounds.yTiles + Math.floor(to.bounds.heightTiles / 2) };
-    const start = nearestDeepPoint(grid, from.bounds, toCenter);
-    const end = nearestDeepPoint(grid, to.bounds, fromCenter);
+    const start = nearestWaterPoint(grid, from.bounds, toCenter);
+    const end = nearestWaterPoint(grid, to.bounds, fromCenter);
     if (!start || !end) continue;
     const spine = curvedSpine(start, end, rng.nextUint32(), config);
     const widthTiles = rng.rangeInclusive(hydro.waterwayWidthTiles[0], hydro.waterwayWidthTiles[1]);
     if (countWater(grid) + spine.length * widthTiles > budget) continue;
-    carveWaterway(grid, spine, widthTiles, config);
+    carveWaterway(grid, spine, widthTiles, config, zones);
     expandShallowRing(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, hydro.shallowRingTiles[0]);
     waterways.push({ spine, widthTiles });
   }
   return waterways;
 }
 
-export function placeCrossings(
-  grid: TileCellGrid,
-  waterways: readonly Waterway[],
-  config: LayerOneMapConfig,
-  rng: SeededRng,
-): { bridges: TilePoint[]; icePoints: TilePoint[] } {
-  const hydro = config.lakes.hydrology;
-  const bridges: TilePoint[] = [];
-  const icePoints: TilePoint[] = [];
-  for (const waterway of waterways) {
-    for (let index = hydro.crossingEveryTiles; index < waterway.spine.length - 2; index += hydro.crossingEveryTiles) {
-      const point = waterway.spine[index];
-      const previous = waterway.spine[index - 1] ?? point;
-      const next = waterway.spine[index + 1] ?? point;
-      if (!point || !previous || !next) continue;
-      const dx = next.xTiles - previous.xTiles;
-      const dy = next.yTiles - previous.yTiles;
-      const length = Math.max(1, Math.hypot(dx, dy));
-      const normalX = Math.round(-dy / length);
-      const normalY = Math.round(dx / length);
-      const half = Math.floor(waterway.widthTiles / 2);
-      const isBridge = rng.chance(hydro.bridgeRatio);
-      if (isBridge) bridges.push({ xTiles: point.xTiles, yTiles: point.yTiles });
-      for (let offset = -half; offset <= half; offset += 1) {
-        const x = point.xTiles + normalX * offset;
-        const y = point.yTiles + normalY * offset;
-        if (grid.cellAt(x, y) !== CELL_DEEP_WATER) continue;
-        if (isBridge) {
-          grid.setCell(x, y, CELL_FLOOR);
-        } else {
-          icePoints.push({ xTiles: x, yTiles: y });
-        }
-      }
-    }
-  }
-  return { bridges, icePoints };
-}
-
-/** 路由开挖后补回深水浅滩，桥面保持地板；只把地板变可走浅水，不会切断通路。 */
+/** 路由开挖后补回浅水岸线；只把地板变可走浅水，不会切断通路。 */
 export function reinforceShoreline(
   grid: TileCellGrid,
   config: LayerOneMapConfig,
-  bridges: readonly TilePoint[],
+  zones: readonly HydrologyProtectedZone[] = [],
 ): void {
-  const bridgeCells = new Set(bridges.map((point) => `${point.xTiles},${point.yTiles}`));
   const width = config.lakes.hydrology.shallowRingTiles[1];
   for (let y = config.marginTiles; y < grid.heightTiles - config.marginTiles; y += 1) {
     for (let x = config.marginTiles; x < grid.widthTiles - config.marginTiles; x += 1) {
-      if (grid.cellAt(x, y) !== CELL_FLOOR || bridgeCells.has(`${x},${y}`)) continue;
+      if (protectedAt(zones, x, y) || grid.cellAt(x, y) !== CELL_FLOOR) continue;
       for (let radius = 1; radius <= width; radius += 1) {
-        let nearDeep = false;
+        let nearWater = false;
         for (const [dx, dy] of DIRECTIONS_4) {
-          if (grid.cellAt(x + dx * radius, y + dy * radius) === CELL_DEEP_WATER) {
-            nearDeep = true;
+          if (grid.cellAt(x + dx * radius, y + dy * radius) === CELL_SHALLOW_WATER) {
+            nearWater = true;
             break;
           }
         }
-        if (nearDeep) {
+        if (nearWater) {
           grid.setCell(x, y, CELL_SHALLOW_WATER);
           break;
         }
@@ -381,14 +336,13 @@ export function generateHydrology(
   protectedZones: readonly HydrologyProtectedZone[] = [],
 ): HydrologyResult {
   const lakes = placeNoiseLakes(grid, config, rng, protectedZones);
-  const waterways = connectLakes(grid, lakes, config, rng);
-  const { bridges, icePoints } = placeCrossings(grid, waterways, config, rng);
+  const waterways = connectLakes(grid, lakes, config, rng, protectedZones);
   return {
     mainLake: lakes[0]?.bounds ?? null,
     lakes,
     waterways,
-    bridges,
-    icePoints,
+    bridges: [],
+    icePoints: [],
     waterRatio: countWater(grid) / (grid.widthTiles * grid.heightTiles),
   };
 }

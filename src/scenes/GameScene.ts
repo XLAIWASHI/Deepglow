@@ -8,6 +8,7 @@ import { isDebugEnabled } from '../game/debug';
 import { MAP_MARKER_DEPTH } from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
+import { DEMO_TIMING_CONFIG } from '../game/progression/demoConfig';
 import { cameraBoundsFor, CHARACTER_SCALE, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
 import {
   AttackCooldown,
@@ -19,12 +20,12 @@ import {
   type Vector2,
 } from '../systems/combat/attack';
 import { CombatTarget } from '../systems/combat/CombatTarget';
+import { BossBrain, type BossAttack } from '../systems/combat/bossBrain';
+import { EnemyBrain, type FormalEnemyId } from '../systems/combat/enemyBehaviors';
 import {
   directionalEffectRotation,
-  MUZZLE_FLASH_MS,
-  MUZZLE_FLASH_RADIUS_PX,
   muzzlePoint,
-  PLAYER_RECOIL_SPEED,
+  projectileDirectionFromMuzzle,
 } from '../systems/combat/effectGeometry';
 import {
   ContactAttackGate,
@@ -32,14 +33,15 @@ import {
   chaseVelocityFor,
   enemyAnimationIds,
   type EnemyPlaceholderConfig,
-  type EnemyRosterId,
 } from '../systems/combat/enemyRoster';
 import { InputMap } from '../systems/input/InputMap';
+import { AudioDirector } from '../systems/audio/AudioDirector';
 import {
   INTERACTION_PLACEHOLDERS,
   effectiveImpulse,
   payloadBudget,
   rollingStep,
+  surfaceHeatTransfer,
 } from '../systems/interaction/calculators';
 import { heightAtRest, launchHeight, stepHeight, type HeightState } from '../systems/interaction/height';
 import { matchingRules } from '../systems/interaction/ruleEngine';
@@ -49,6 +51,7 @@ import {
   InteractionWorld,
   actorInteractionEntity,
   itemInteractionEntity,
+  objectInteractionEntity,
   resolveActorRuleEffects,
   type ActorRuleEffect,
   type ObjectPlacement,
@@ -58,9 +61,11 @@ import { visibleChunkIndices, visibleWorldRect, type ChunkRect } from '../system
 import { arcadeBodyGeometry } from '../systems/physics/arcadeBody';
 import playerData from '../data/gameplay/player.json';
 import enemiesData from '../data/gameplay/enemies.json';
+import bossesData from '../data/gameplay/bosses.json';
 import objectsData from '../data/gameplay/objects.json';
 import terrainData from '../data/gameplay/terrain.json';
 import type {
+  BossFile,
   EnemyDefinition,
   EnemyFile,
   ItemDefinition,
@@ -79,14 +84,14 @@ export const GAME_SCENE_KEY = 'GameScene';
 
 const PLAYER_FILE = playerData as unknown as PlayerFile;
 const ENEMY_FILE = enemiesData as unknown as EnemyFile;
+const BOSS_FILE = bossesData as unknown as BossFile;
 const OBJECT_FILE = objectsData as unknown as ObjectFile;
 const TERRAIN_FILE = terrainData as unknown as TerrainFile;
 
 const TRAINING_TARGET_TEXTURE = 'enemy_green_slime';
-/** 弹丸/钩头是交付的单帧图，枪口闪光与斩击弧是多帧特效表（动画键由 AssetLoader 注册）。 */
+/** 弹丸/钩头是交付的单帧图，斩击弧是多帧特效表（动画键由 AssetLoader 注册）。 */
 const BULLET_TEXTURE = 'projectile_bullet';
 const HOOK_TEXTURE = 'projectile_hook';
-const MUZZLE_FLASH_TEXTURE = 'effect_muzzle_flash';
 const SLASH_ARC_TEXTURE = 'effect_slash_arc';
 const EXPLOSION_TEXTURE = 'effect_explosion';
 const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
@@ -130,6 +135,19 @@ const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 const ENEMY_DEPTH = 9;
+const FORMAL_ENEMY_STATS: Readonly<Record<FormalEnemyId, { hp: number; speed: number; touchDamage: number; aggroRangePx: number }>> = {
+  glow_beetle: { hp: 30, speed: 52, touchDamage: 3, aggroRangePx: 240 },
+  green_slime: { hp: 24, speed: 38, touchDamage: 2, aggroRangePx: 200 },
+  burrowing_worm: { hp: 36, speed: 44, touchDamage: 3, aggroRangePx: 220 },
+  peach_slime: { hp: 70, speed: 42, touchDamage: 4, aggroRangePx: 240 },
+};
+const DEMO_BOSS_MAX_HP = 360;
+const DEMO_BOSS_TOUCH_DAMAGE = 8;
+const DEMO_BOSS_AGGRO_RANGE_PX = 280;
+const DEMO_SUPPLY_INTERACT_PX = 42;
+const DEMO_RESOURCE_INTERACT_PX = 28;
+const DEMO_EXIT_INTERACT_PX = 30;
+const DEMO_RIGHT_HOLD_SLOW_MS = 220;
 /**
  * 特效动画键：交付清单里每张特效表只登记一条动画，这里按素材 id 取第一条，
  * 不把 `muzzle_flash` 这类动画名硬编码进场景。单帧图（弹丸、钩头）不在表内。
@@ -256,7 +274,7 @@ function requirePlayer(): PlayerDefinition {
   return player;
 }
 
-function requireEnemy(id: EnemyRosterId): EnemyDefinition {
+function requireEnemy(id: string): EnemyDefinition {
   const enemy = ENEMY_FILE.entries.find((entry) => entry.id === id);
   if (!enemy) throw new Error(`gameplay/enemies.json 缺少 ${id}`);
   return enemy;
@@ -293,6 +311,22 @@ interface EnemyRuntime {
   config: EnemyPlaceholderConfig;
   definition: EnemyDefinition;
   target: CombatTarget;
+  brain?: EnemyBrain;
+  action?: string;
+}
+
+interface ResourceRuntime {
+  id: string;
+  sprite: Phaser.GameObjects.Image;
+  collected: boolean;
+}
+
+interface BossRuntime {
+  target: CombatTarget;
+  brain: BossBrain;
+  lastAttack: BossAttack | null;
+  lastState: string;
+  phase: 1 | 2;
 }
 
 /** Day-1 场景：移动/碰撞/库存 HUD + 手枪/刀攻击 + 训练靶 + 3 个基础 AI 敌人。 */
@@ -312,11 +346,20 @@ export class GameScene extends Phaser.Scene {
   private targets: CombatTarget[] = [];
   private attackSequence = 0;
   private playerFlashTimer?: Phaser.Time.TimerEvent;
+  private audio?: AudioDirector;
 
   private grid?: TerrainGrid;
   private terrainLayer?: TerrainLayer;
   /** cave_test 沙盒专属内容（训练靶、调试敌人、固定沙盒物体）不进正式第一层。 */
   private sandboxMode = true;
+  private activeMap?: ActiveMap;
+  private boss?: BossRuntime;
+  private resourceRuntimes: ResourceRuntime[] = [];
+  private exitSprite?: Phaser.GameObjects.Image;
+  private bossEffects?: Phaser.GameObjects.Graphics;
+  private rightHeld = false;
+  private rightHeldMs = 0;
+  private slowMotion = false;
   private chunkRects: readonly ChunkRect[] = [];
   private chunkObjects: readonly (readonly Phaser.GameObjects.GameObject[])[] = [];
   private chunkVisible: boolean[] = [];
@@ -360,8 +403,22 @@ export class GameScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.audio = new AudioDirector(this);
+    this.audio.setPaused(false);
+    this.audio.setMusic(this.runState.flow.mode === 'tutorial' ? 'tutorial' : 'layer_one');
     const activeMap = resolveActiveMap(this.runState);
+    this.activeMap = activeMap;
     this.sandboxMode = activeMap.source === 'cave_test';
+    this.boss = undefined;
+    this.resourceRuntimes = [];
+    this.exitSprite = undefined;
+    this.bossEffects = undefined;
+    this.rightHeld = false;
+    this.rightHeldMs = 0;
+    this.slowMotion = false;
+    this.runState.simulation.reset();
+    this.time.timeScale = 1;
+    this.physics.world.timeScale = 1;
     const level = activeMap.level;
     const player = requirePlayer();
     const grid = new TerrainGrid(level, TERRAIN_FILE.entries);
@@ -422,6 +479,7 @@ export class GameScene extends Phaser.Scene {
     this.playerController = new PlayerController(playerSprite, new InputMap(this), player);
     this.physics.add.collider(playerSprite, blockers);
     this.events.on(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
+    this.events.on(Phaser.Scenes.Events.RESUME, this.handleSceneResume, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
     this.input.mouse?.disableContextMenu();
     this.createCombat(blockers, factory);
@@ -457,6 +515,10 @@ export class GameScene extends Phaser.Scene {
     });
     this.registry.set('scene.playerBody', bodyGeometry);
     this.registry.set('scene.playerAnimation', animationKeyFor(player.asset_id, 'idle'));
+    this.registry.set('scene.tutorialHint', this.runState.flow.mode === 'tutorial'
+      ? '教学：WASD 移动，左键攻击，右键使用道具，Tab 打开背包/制作，E 开补给箱或拾取。按 N 可跳过教学。'
+      : null);
+    this.registry.set('scene.slowMotion', false);
   }
 
   private createCombat(
@@ -481,12 +543,16 @@ export class GameScene extends Phaser.Scene {
     if (this.sandboxMode) {
       this.createSandboxActors(blockers, player, factory, onChange);
     } else {
-      // 正式第一层的敌人由生成的遭遇点驱动，属于后续模块；这里不放 cave_test 的调试单位。
       this.trainingTarget = undefined;
       this.enemies = [];
+      this.createFormalActors(blockers, player, factory, onChange);
     }
 
-    this.targets = [this.trainingTarget, ...this.enemies.map((enemy) => enemy.target)].filter(
+    this.targets = [
+      this.trainingTarget,
+      ...this.enemies.map((enemy) => enemy.target),
+      this.boss?.target,
+    ].filter(
       (target): target is CombatTarget => target !== undefined && target !== null,
     );
 
@@ -496,6 +562,8 @@ export class GameScene extends Phaser.Scene {
       });
     }
     this.input.on(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
+    this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.on('gameout', this.handlePointerUp, this);
 
     this.registry.set('scene.lastAttack', null);
     this.registry.set('scene.projectiles', 0);
@@ -538,6 +606,7 @@ export class GameScene extends Phaser.Scene {
       onChange,
     });
     this.trainingTarget.sprite.setScale(CHARACTER_SCALE);
+    if (this.runState.flow.mode === 'tutorial') return;
 
     this.enemies = ENEMY_PLACEHOLDERS.map((config) => {
       const definition = requireEnemy(config.id);
@@ -581,6 +650,119 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private createFormalActors(
+    blockers: Phaser.Physics.Arcade.StaticGroup,
+    player: Phaser.Physics.Arcade.Sprite,
+    factory: SpriteFactory,
+    onChange: () => void,
+  ): void {
+    const layerOne = this.activeMap?.layerOne;
+    if (!layerOne) return;
+    const peachNode = layerOne.nodes.find((node) => node.role === 'hub');
+    const encounters = peachNode
+      ? [...layerOne.encounters, {
+          encounter_id: 'enc_peach_special',
+          enemy_ids: ['peach_slime'],
+          x_tiles: peachNode.center.xTiles,
+          y_tiles: peachNode.center.yTiles,
+          repeatable: false,
+        }]
+      : layerOne.encounters;
+    for (const encounter of encounters) {
+      for (const enemyId of encounter.enemy_ids) {
+        const formalId = enemyId as FormalEnemyId;
+        if (!(formalId in FORMAL_ENEMY_STATS)) continue;
+        const definition = requireEnemy(formalId === 'peach_slime' ? 'green_slime' : formalId);
+        const stats = FORMAL_ENEMY_STATS[formalId];
+        const base = ENEMY_PLACEHOLDERS[0];
+        if (!base) continue;
+        const config: EnemyPlaceholderConfig = {
+          ...base,
+          id: formalId,
+          maxHp: stats.hp,
+          speed: stats.speed,
+          touchDamage: stats.touchDamage,
+          aggroRangePx: stats.aggroRangePx,
+          spawnTile: { x: encounter.x_tiles, y: encounter.y_tiles },
+        };
+        const bodyRaw = arcadeBodyGeometry(
+          factory.anchorOf(definition.asset_id),
+          factory.frameSizeOf(definition.asset_id),
+          definition.collision,
+        );
+        const target = new CombatTarget(this, {
+          id: `${encounter.encounter_id}:${formalId}`,
+          texture: definition.asset_id,
+          x: (encounter.x_tiles + 0.5) * TILE_SIZE,
+          y: (encounter.y_tiles + 0.5) * TILE_SIZE,
+          maxHp: stats.hp,
+          label: formalId === 'peach_slime' ? '桃金史莱姆' : definition.name,
+          baseTint: formalId === 'peach_slime' ? 0xffc35a : undefined,
+          body: {
+            left: bodyRaw.left * CHARACTER_SCALE,
+            top: bodyRaw.top * CHARACTER_SCALE,
+            width: bodyRaw.width * CHARACTER_SCALE,
+            height: bodyRaw.height * CHARACTER_SCALE,
+          },
+          animations: enemyAnimationIds(formalId === 'peach_slime' ? 'green_slime' : formalId),
+          depth: ENEMY_DEPTH,
+          onChange,
+        });
+        target.sprite.setScale(CHARACTER_SCALE);
+        const brain = new EnemyBrain(formalId, config.speed);
+        brain.reset(target.x, target.y);
+        const runtime: EnemyRuntime = { config, definition, target, brain };
+        this.enemies.push(runtime);
+        this.physics.add.collider(target.sprite, blockers);
+        this.physics.add.overlap(player, target.sprite, () => this.handleEnemyContact(runtime));
+      }
+    }
+
+    const bossNode = layerOne.nodes.find((node) => node.role === 'boss');
+    const bossDefinition = BOSS_FILE.entries.find((entry) => entry.id === 'ancient_skeleton');
+    if (!bossNode || !bossDefinition) throw new Error('正式第一层缺少 Boss 节点或巨大骷髅定义');
+    const bossBodyRaw = arcadeBodyGeometry(
+      factory.anchorOf(bossDefinition.asset_id),
+      factory.frameSizeOf(bossDefinition.asset_id),
+      bossDefinition.collision,
+    );
+    const bossTarget = new CombatTarget(this, {
+      id: 'boss_ancient_skeleton',
+      texture: bossDefinition.asset_id,
+      x: (bossNode.center.xTiles + 0.5) * TILE_SIZE,
+      y: (bossNode.center.yTiles + 0.5) * TILE_SIZE,
+      maxHp: DEMO_BOSS_MAX_HP,
+      body: bossBodyRaw,
+      animations: { idle: 'idle', move: 'walk', hurt: 'hurt', death: 'death' },
+      depth: 12,
+      immovable: true,
+      onChange,
+    });
+    const brain = new BossBrain();
+    this.boss = { target: bossTarget, brain, lastAttack: null, lastState: 'idle', phase: 1 };
+    this.physics.add.collider(bossTarget.sprite, blockers);
+    this.physics.add.overlap(player, bossTarget.sprite, () => {
+      if (this.boss?.target.alive) this.damagePlayer(DEMO_BOSS_TOUCH_DAMAGE);
+    });
+    this.bossEffects = this.add.graphics().setDepth(8);
+
+    this.resourceRuntimes = layerOne.resourcePoints.map((point, index) => {
+      const sprite = this.add
+        .image((point.xTiles + 0.5) * TILE_SIZE, (point.yTiles + 0.5) * TILE_SIZE, 'resource_crystal_shard')
+        .setDepth(7);
+      this.tweens.add({ targets: sprite, y: sprite.y - 3, yoyo: true, repeat: -1, duration: 900, delay: index * 70 });
+      return { id: `resource-${index + 1}`, sprite, collected: false };
+    });
+    this.registry.set('scene.resources', this.resourceRuntimes.length);
+    this.registry.set('scene.boss', bossTarget.snapshot());
+    this.registry.set('scene.exitActive', false);
+    this.registry.set('scene.supply', {
+      opened: this.runState.progress.supplyOpened,
+      firstOpen: false,
+      points: this.runState.progress.points,
+    });
+  }
+
   private createInteractions(
     grid: TerrainGrid,
     factory: SpriteFactory,
@@ -594,6 +776,13 @@ export class GameScene extends Phaser.Scene {
     const placements = this.sandboxMode
       ? [...SANDBOX_OBJECT_PLACEMENTS]
       : this.levelObjectPlacements(level, OBJECT_FILE.entries);
+    if (!this.sandboxMode && this.activeMap?.layerOne) {
+      const formalProps = ['spring', 'flammable_vine', 'metal_scrap', 'spring', 'flammable_vine', 'metal_scrap'];
+      this.activeMap.layerOne.encounters.slice(0, formalProps.length).forEach((encounter, index) => {
+        const definitionId = formalProps[index];
+        if (definitionId) placements.push({ objectId: definitionId, x: encounter.x_tiles, y: encounter.y_tiles });
+      });
+    }
     const world = new InteractionWorld(
       OBJECT_FILE.entries,
       placements,
@@ -618,6 +807,11 @@ export class GameScene extends Phaser.Scene {
 
     const items = this.physics.add.group({ allowGravity: false });
     this.itemGroup = items;
+    const playerSprite = this.playerSprite;
+    if (!playerSprite) throw new Error('创建交互前缺少玩家精灵');
+    this.physics.add.overlap(items, playerSprite, (itemSprite) => {
+      this.handleItemPlayer(itemSprite as Phaser.Physics.Arcade.Image);
+    });
     // 投掷物必须真的被墙挡住：光靠每帧采样球心所在格，球会停在墙体内部（看起来像穿墙）。
     // 深水不是墙（瓶子落水该爆而不是被挡住），所以用 processCallback 只放行岩墙格。
     this.physics.add.collider(
@@ -649,6 +843,15 @@ export class GameScene extends Phaser.Scene {
     if (keyboard) {
       keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
       keyboard.on('keydown-E', this.handleLoadKey, this);
+    }
+
+    if (!this.sandboxMode && this.activeMap?.layerOne) {
+      const gate = this.activeMap.layerOne.bossGate;
+      this.exitSprite = this.add
+        .image((gate.xTiles + 0.5) * TILE_SIZE, (gate.yTiles + 0.5) * TILE_SIZE, 'object_layer_gate')
+        .setOrigin(0.5, 1)
+        .setDepth(6)
+        .setVisible(false);
     }
 
     this.throwCooldown.reset();
@@ -699,7 +902,7 @@ export class GameScene extends Phaser.Scene {
 
   /** D23 调试补给：只在 DEV / ?debug=1 发放，不改默认库存与正式关卡。 */
   private grantDebugSupply(): void {
-    const enabled = isDebugEnabled();
+    const enabled = isDebugEnabled() && this.sandboxMode;
     const granted: Array<{ itemId: string; count: number }> = [];
     if (enabled) {
       for (const supply of DEBUG_SUPPLY) {
@@ -741,8 +944,8 @@ export class GameScene extends Phaser.Scene {
       }
       return this.handleSpringContact(
         runtime,
-        world.objectEntity(state.definition.id),
-        state.definition.id,
+        objectInteractionEntity(state),
+        `${state.definition.id}@${state.x},${state.y}`,
         state.definition.component_params,
       );
     }
@@ -935,7 +1138,7 @@ export class GameScene extends Phaser.Scene {
     this.terrainFrameStep += 1;
     for (const tile of tiles) {
       if (!tile.sprite.visible) continue;
-      tile.sprite.setFrame((this.terrainFrameStep + tile.offset) % tile.frameCount);
+      tile.sprite.setFrame(tile.baseFrame + (this.terrainFrameStep + tile.offset) % tile.frameCount);
     }
   }
 
@@ -970,7 +1173,11 @@ export class GameScene extends Phaser.Scene {
       const shown = this.chunkVisible[i] ?? false;
       if (shown) visibleChunks += 1;
       for (const obj of this.chunkObjects[i] ?? []) {
-        if (obj instanceof Phaser.GameObjects.Image || obj instanceof Phaser.GameObjects.Graphics) {
+        if (
+          obj instanceof Phaser.GameObjects.Image
+          || obj instanceof Phaser.GameObjects.Sprite
+          || obj instanceof Phaser.GameObjects.Graphics
+        ) {
           obj.setVisible(shown);
           if (shown) visibleObjects += 1;
         }
@@ -1554,6 +1761,7 @@ export class GameScene extends Phaser.Scene {
     return itemInteractionEntity(runtime.definition, x, y, runtime.definition.payload, {
       id: runtime.id,
       states,
+      attributes: { 'elemental.surface_heat': runtime.surfaceHeat },
     });
   }
 
@@ -1584,11 +1792,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private enemyEntity(enemy: EnemyRuntime): InteractionEntity {
-    const status = this.statusOf(enemy.config.id);
+    const status = this.statusOf(enemy.target.id);
     const states: Record<string, string> = {};
     if (this.time.now < status.frozenUntilMs) states['thermal'] = 'frozen';
     if (this.time.now < status.slowedUntilMs) states['movement_modifier'] = 'slowed';
-    return actorInteractionEntity(enemy.config.id, enemy.target.x, enemy.target.y, {
+    return actorInteractionEntity(enemy.target.id, enemy.target.x, enemy.target.y, {
       tags: [...enemy.definition.tags, 'enemy', 'living', 'pushable'],
       capabilities: { pushable: true },
       attributes: {
@@ -1609,6 +1817,7 @@ export class GameScene extends Phaser.Scene {
     for (const enemy of this.enemies) {
       if (enemy.target.alive) actors.push(this.enemyEntity(enemy));
     }
+    if (this.boss?.target.alive) actors.push(this.combatTargetEntity(this.boss.target));
     for (const item of this.itemRuntimes) {
       if (item === exclude) continue;
       actors.push(this.runtimeEntity(item));
@@ -1672,9 +1881,10 @@ export class GameScene extends Phaser.Scene {
         }
         continue;
       }
-      const enemy = this.enemies.find((entry) => entry.config.id === effect.targetId);
+      const target = this.targets.find((entry) => entry.id === effect.targetId && entry.alive);
+      if (target && effect.damage > 0) this.damageCombatTarget(target, effect.damage);
+      const enemy = this.enemies.find((entry) => entry.target.id === effect.targetId);
       if (enemy) {
-        if (effect.damage > 0 && enemy.target.alive) enemy.target.applyDamage(effect.damage);
         const status = this.statusOf(effect.targetId);
         if (effect.statuses.includes('frozen')) {
           status.frozenUntilMs = Math.max(
@@ -1794,12 +2004,59 @@ export class GameScene extends Phaser.Scene {
   private handleLoadKey(): void {
     if (this.registry.get('ui.inventoryOpen') === true) return;
     if (this.scene.isPaused() || !this.runState.health.alive) return;
+    if (this.tryOpenSupply()) return;
+    if (this.collectNearestResource()) return;
     const launcher = this.nearestPlacedLauncher(LAUNCHER_INTERACT_PX);
     if (launcher && !launcher.loadedItemId) {
       this.loadLauncher(launcher);
       return;
     }
     this.pickupNearestItem();
+  }
+
+  private tryOpenSupply(): boolean {
+    const player = this.playerSprite;
+    const world = this.interactionWorld;
+    if (!player || !world || this.sandboxMode) return false;
+    const supply = world.objects.find((state) =>
+      state.definition.id === 'supply_station' &&
+      Math.hypot(state.x - player.x, state.y - player.y) <= DEMO_SUPPLY_INTERACT_PX,
+    );
+    if (!supply) return false;
+    const result = this.runState.progress.openSupplyOnce();
+    if (result.opened) {
+      for (const item of result.items) this.runState.inventory.grantItem(item.itemId, item.quantity);
+      for (const sprite of this.sandboxSprites.get('supply_station') ?? []) sprite.setTint(0x6f7780);
+      this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: supply.x, y: supply.y - 12 }, { sizePx: 28 });
+      this.audio?.playSfx('pickup');
+    }
+    this.registry.set('scene.supply', { opened: this.runState.progress.supplyOpened, firstOpen: result.opened, points: result.points });
+    return result.opened;
+  }
+
+  private collectNearestResource(): boolean {
+    const player = this.playerSprite;
+    if (!player || this.sandboxMode) return false;
+    let nearest: ResourceRuntime | null = null;
+    let distance = DEMO_RESOURCE_INTERACT_PX;
+    for (const resource of this.resourceRuntimes) {
+      if (resource.collected) continue;
+      const candidate = Math.hypot(resource.sprite.x - player.x, resource.sprite.y - player.y);
+      if (candidate < distance) {
+        nearest = resource;
+        distance = candidate;
+      }
+    }
+    if (!nearest) return false;
+    nearest.collected = true;
+    this.tweens.killTweensOf(nearest.sprite);
+    nearest.sprite.destroy();
+    const points = this.runState.progress.collectResource();
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: player.x, y: player.y - 12 }, { sizePx: 20 });
+    this.audio?.playSfx('pickup');
+    this.registry.set('scene.lastResource', { id: nearest.id, points, at: this.time.now });
+    this.syncCombatState();
+    return true;
   }
 
   private loadLauncher(launcher: ItemRuntime): void {
@@ -1829,7 +2086,7 @@ export class GameScene extends Phaser.Scene {
     let bestDistance = PICKUP_RADIUS_PX;
     for (const runtime of this.itemRuntimes) {
       if (!runtime.placed || runtime.loadedItemId) continue;
-      if (runtime.definition.inventory.mode !== 'recoverable') continue;
+      if (runtime.definition.inventory.mode !== 'recoverable' && runtime.definition.id !== 'yellow_peach') continue;
       const distance = Math.hypot(runtime.sprite.x - player.x, runtime.sprite.y - player.y);
       if (distance <= bestDistance) {
         best = runtime;
@@ -2153,7 +2410,7 @@ export class GameScene extends Phaser.Scene {
       const nx = (state.x - player.x) / Math.max(1, distance);
       const ny = (state.y - player.y) / Math.max(1, distance);
       if (nx * aim.x + ny * aim.y < 0.5) continue;
-      best = { entity: world.objectEntity(state.definition.id), anchored: true, runtime: null };
+      best = { entity: objectInteractionEntity(state), anchored: true, runtime: null };
       bestDistance = distance;
     }
     for (const runtime of this.itemRuntimes) {
@@ -2303,16 +2560,36 @@ export class GameScene extends Phaser.Scene {
       if (distance > THROW_HIT_RADIUS) continue;
       if (
         !this.itemContactGate.tryStart(
-          `${runtime.id}:${state.definition.id}`,
+          `${runtime.id}:${state.definition.id}@${state.x},${state.y}`,
           this.time.now,
           300,
         )
       ) {
         continue;
       }
-      const result = world.applyContact(
+      if (runtime.definition.capabilities.heat_carrier && (state.burning || state.temperature > 40)) {
+        const hotSource = objectInteractionEntity(state);
+        const rules = matchingRules('collision', hotSource, source);
+        if (rules.some((rule) => rule.design_rule_id === 'R28')) {
+          const transferred = surfaceHeatTransfer(Math.max(state.temperature, state.burning ? 80 : 0), runtime.definition.elemental.heat_retention);
+          if (transferred > 0 && runtime.surfaceHeat < 100) {
+            runtime.surfaceHeat = Math.min(100, runtime.surfaceHeat + transferred);
+            state.temperature = Math.max(0, state.temperature - transferred);
+            this.lastContact = {
+              itemId: runtime.definition.id,
+              objectId: state.definition.id,
+              at: this.time.now,
+              carriedHeat: Math.round(runtime.surfaceHeat),
+              ruleIds: rules.map((rule) => rule.id),
+              designRuleIds: ['R28'],
+            };
+            this.registry.set('scene.lastContact', this.lastContact);
+          }
+        }
+      }
+      const result = world.applyContactToState(
         source,
-        state.definition.id,
+        state,
         'collision',
         {
           heat: runtime.surfaceHeat,
@@ -2335,6 +2612,32 @@ export class GameScene extends Phaser.Scene {
         this.registry.set('scene.lastContact', this.lastContact);
       }
     }
+  }
+
+  private handleItemPlayer(itemSprite: Phaser.Physics.Arcade.Image): void {
+    const player = this.playerSprite;
+    if (!player || !this.runState.health.alive) return;
+    const runtimeId = itemSprite.getData('runtimeId') as string | undefined;
+    const runtime = this.itemRuntimes.find((entry) => entry.id === runtimeId);
+    if (!runtime || runtime.placed || this.isFragile(runtime.definition)) return;
+    const body = itemSprite.body as Phaser.Physics.Arcade.Body | null;
+    const speed = body?.velocity.length() ?? 0;
+    if (speed < 90 || !this.itemContactGate.tryStart(`${runtime.id}:player`, this.time.now, 500)) return;
+    const direction = speed > 0
+      ? { x: (body?.velocity.x ?? 0) / speed, y: (body?.velocity.y ?? 0) / speed }
+      : { x: 1, y: 0 };
+    this.playerKnockbackX = direction.x * 90;
+    this.playerKnockbackY = direction.y * 90;
+    this.playerKnockbackUntilMs = this.time.now + 140;
+    this.damagePlayer(Math.max(4, Math.round(speed / 45) + (runtime.surfaceHeat > 30 ? 2 : 0)));
+    this.registry.set('scene.lastItemCollision', {
+      sourceId: runtime.id,
+      targetId: 'player',
+      speed: Math.round(speed),
+      damage: true,
+      ruleIds: ['r11_impulse_and_collision'],
+      designRuleIds: ['R11'],
+    });
   }
 
   private handleItemTarget(
@@ -2455,16 +2758,16 @@ export class GameScene extends Phaser.Scene {
     const world = this.interactionWorld;
     if (!world) return;
     for (const state of world.objects) {
-      const sprites = this.sandboxSprites.get(state.definition.id);
-      if (!sprites) continue;
-      for (const sprite of sprites) {
-        if (state.burning) {
-          sprite.setTint(0xffb066);
-        } else if (state.charred) {
-          sprite.setTint(0x4b4b4b);
-        } else {
-          sprite.clearTint();
-        }
+      const states = world.objects.filter((candidate) => candidate.definition.id === state.definition.id);
+      const index = states.indexOf(state);
+      const sprite = this.sandboxSprites.get(state.definition.id)?.[index];
+      if (!sprite) continue;
+      if (state.burning) {
+        sprite.setTint(0xffb066);
+      } else if (state.charred) {
+        sprite.setTint(0x4b4b4b);
+      } else {
+        sprite.clearTint();
       }
     }
     this.drawSurfaceOverlay();
@@ -2567,14 +2870,48 @@ export class GameScene extends Phaser.Scene {
 
   private handleSceneShutdown(): void {
     this.events.off(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
+    this.events.off(Phaser.Scenes.Events.RESUME, this.handleSceneResume, this);
     this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
+    this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.off('gameout', this.handlePointerUp, this);
     this.input.keyboard?.off('keydown-E', this.handleLoadKey, this);
+    this.setSlowMotion(false);
     this.playerFlashTimer?.remove(false);
     this.playerFlashTimer = undefined;
   }
 
+  private handlePointerUp(pointer?: Phaser.Input.Pointer): void {
+    if (pointer && pointer.button !== 2) return;
+    this.rightHeld = false;
+    this.setSlowMotion(false);
+  }
+
+  private setSlowMotion(active: boolean): void {
+    if (this.slowMotion === active) return;
+    this.slowMotion = active;
+    this.runState.simulation.setSlowMotion(active);
+    this.time.timeScale = active ? this.runState.simulation.scale : 1;
+    this.physics.world.timeScale = active ? 1 / this.runState.simulation.scale : 1;
+    this.registry.set('scene.slowMotion', active);
+  }
+
+  private updateRightHold(deltaMs: number): void {
+    if (!this.rightHeld) return;
+    this.rightHeldMs += Math.max(0, Math.min(deltaMs, 100));
+    if (this.rightHeldMs >= DEMO_TIMING_CONFIG.rightClickMaxHoldMs) {
+      this.rightHeld = false;
+      this.setSlowMotion(false);
+      return;
+    }
+    if (!this.scene.isPaused() && this.runState.health.alive) {
+      this.setSlowMotion(this.rightHeldMs >= DEMO_RIGHT_HOLD_SLOW_MS);
+    }
+  }
+
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
     if (pointer.button === 2) {
+      this.rightHeld = true;
+      this.rightHeldMs = 0;
       if (this.registry.get('ui.inventoryOpen') === true) return;
       if (this.scene.isPaused() || !this.runState.health.alive) return;
       const launcher = this.nearestPlacedLauncher(LAUNCHER_INTERACT_PX);
@@ -2603,13 +2940,13 @@ export class GameScene extends Phaser.Scene {
 
     this.attackSequence += 1;
     if (weapon.attack.mode === 'projectile') {
-      this.fireProjectile(weapon, aim);
+      this.fireProjectile(weapon, aim, { x: pointer.worldX, y: pointer.worldY });
     } else {
       this.swingMelee(weapon, aim);
     }
   }
 
-  private fireProjectile(weapon: WeaponDefinition, aim: Vector2): void {
+  private fireProjectile(weapon: WeaponDefinition, aim: Vector2, target: Vector2): void {
     const player = this.playerSprite;
     const projectiles = this.projectiles;
     const speed = weapon.attack.projectile_speed;
@@ -2618,6 +2955,7 @@ export class GameScene extends Phaser.Scene {
 
     const origin = { x: player.x, y: player.y };
     const muzzle = muzzlePoint(origin, aim);
+    const direction = projectileDirectionFromMuzzle(muzzle, target, aim);
     const projectile = projectiles.create(
       muzzle.x,
       muzzle.y,
@@ -2625,25 +2963,21 @@ export class GameScene extends Phaser.Scene {
     ) as Phaser.Physics.Arcade.Image;
     projectile
       .setDepth(12)
-      .setRotation(Math.atan2(aim.y, aim.x))
-      .setVelocity(aim.x * speed, aim.y * speed);
+      .setRotation(Math.atan2(direction.y, direction.x))
+      .setVelocity(direction.x * speed, direction.y * speed);
     projectile.setData('bulletId', `bullet-${this.attackSequence}`);
     projectile.setData('origin', muzzle);
     projectile.setData('rangePx', requireRange(weapon));
     projectile.setData('damage', weapon.attack.base_damage);
     projectile.setData('impulse', weapon.attack.impulse);
     projectile.setData('weaponId', weapon.id);
-    this.spawnMuzzleFlash(origin, aim);
-    const playerBody = player.body as Phaser.Physics.Arcade.Body | null;
-    playerBody?.velocity.set(
-      playerBody.velocity.x - aim.x * PLAYER_RECOIL_SPEED,
-      playerBody.velocity.y - aim.y * PLAYER_RECOIL_SPEED,
-    );
+    this.playerController?.playAttack(weapon.attack.mode, aim);
+    this.audio?.playSfx(weapon.attack.mode === 'projectile' ? 'attack_pistol' : 'attack_knife');
     this.registry.set('scene.lastAttack', {
       weaponId: weapon.id,
       mode: weapon.attack.mode,
       at: this.time.now,
-      aim,
+      aim: direction,
       damage: weapon.attack.base_damage,
     });
     this.registry.set('scene.projectiles', projectiles.countActive(true));
@@ -2653,6 +2987,8 @@ export class GameScene extends Phaser.Scene {
     const player = this.playerSprite;
     if (!player) return;
     const origin = { x: player.x, y: player.y };
+    this.playerController?.playAttack(weapon.attack.mode, aim);
+    this.audio?.playSfx('attack_knife');
     const rangePx = requireRange(weapon);
     this.spawnSlashArc(origin, aim);
     const weaponSource = this.weaponEntity(weapon, origin.x, origin.y);
@@ -2678,10 +3014,10 @@ export class GameScene extends Phaser.Scene {
         this.combatTargetEntity(target),
         { damage: weapon.attack.base_damage, impulse: weapon.attack.impulse, direction: aim },
       );
-      target.applyDamage(effect.damage > 0 ? effect.damage : weapon.attack.base_damage);
+      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : weapon.attack.base_damage);
       const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0) {
-        const status = this.statusOf(enemy.config.id);
+        const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         status.knockbackX = aim.x * speed;
         status.knockbackY = aim.y * speed;
@@ -2731,25 +3067,6 @@ export class GameScene extends Phaser.Scene {
       aim,
       damage: weapon.attack.base_damage,
       hit,
-    });
-  }
-
-  private spawnMuzzleFlash(origin: Vector2, aim: Vector2): void {
-    const muzzle = muzzlePoint(origin, aim);
-    this.spawnEffect(MUZZLE_FLASH_TEXTURE, muzzle, {
-      sizePx: 24,
-      rotation: directionalEffectRotation(aim, Math.PI),
-    });
-    const glow = this.add
-      .circle(muzzle.x, muzzle.y, MUZZLE_FLASH_RADIUS_PX, 0xffd28a, 0.42)
-      .setDepth(13)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({
-      targets: glow,
-      alpha: 0,
-      scale: 1.5,
-      duration: MUZZLE_FLASH_MS,
-      onComplete: () => glow.destroy(),
     });
   }
 
@@ -2842,17 +3159,17 @@ export class GameScene extends Phaser.Scene {
           direction,
         },
       );
-      target.applyDamage(effect.damage > 0 ? effect.damage : damage);
+      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : damage);
       const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0 && direction) {
-        const status = this.statusOf(enemy.config.id);
+        const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         status.knockbackX = direction.x * speed;
         status.knockbackY = direction.y * speed;
         status.knockbackUntilMs = this.time.now + 160;
       }
     } else if (damage !== undefined) {
-      target.applyDamage(damage);
+      this.damageCombatTarget(target, damage);
     }
     this.destroyProjectile(projectile);
   }
@@ -2865,10 +3182,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleEnemyContact(enemy: EnemyRuntime): void {
-    if (!enemy.target.alive || !this.runState.health.alive) return;
+    if (!enemy.target.alive || !this.runState.health.alive || enemy.action === 'burrow') return;
     if (
       !this.contactGate.tryStart(
-        enemy.config.id,
+        enemy.target.id,
         this.time.now,
         enemy.config.attackIntervalMs,
       )
@@ -2878,11 +3195,36 @@ export class GameScene extends Phaser.Scene {
     this.damagePlayer(enemy.config.touchDamage);
   }
 
+  private damageCombatTarget(target: CombatTarget, amount: number): void {
+    const wasAlive = target.alive;
+    const result = target.applyDamage(amount);
+    if (!wasAlive || !result.died || this.sandboxMode) return;
+    if (this.boss?.target === target) {
+      this.runState.progress.defeatBoss();
+      this.runState.progress.activateExit();
+      if (this.exitSprite) this.exitSprite.setVisible(true);
+      this.spawnEffect('effect_boss_death', { x: target.x, y: target.y - 32 }, { sizePx: 96, depth: 13 });
+      this.audio?.playSfx('boss_death');
+      this.registry.set('scene.exitActive', true);
+      return;
+    }
+    const enemy = this.enemies.find((entry) => entry.target === target);
+    if (!enemy) return;
+    this.runState.progress.awardKill(enemy.config.id);
+    this.audio?.playSfx('enemy_kill');
+    if (enemy.config.id === 'peach_slime' && this.runState.progress.claimReward('yellow_peach_special_drop')) {
+      const peach = ITEM_CATALOG.get('yellow_peach');
+      if (peach) this.spawnItemRuntime(peach, { x: target.x, y: target.y }, { x: 0, y: 0 }, 0, { placed: true });
+    }
+    this.syncCombatState();
+  }
+
   private damagePlayer(amount: number): void {
     const result = this.runState.health.tryDamage(amount, this.time.now);
     if (result.blocked) return;
 
     this.flashPlayer();
+    this.audio?.playSfx('player_hurt');
     if (result.died) {
       this.playerFlashTimer?.remove(false);
       this.playerFlashTimer = undefined;
@@ -2919,12 +3261,101 @@ export class GameScene extends Phaser.Scene {
     for (const enemy of this.enemies) enemy.target.setVelocity(0, 0);
   }
 
-  private updateEnemies(): void {
+  private updateDemoContent(deltaMs: number): void {
+    if (this.sandboxMode) return;
+    const player = this.playerSprite;
+    const boss = this.boss;
+    if (player && boss?.target.alive) {
+      const bossDistance = Math.hypot(player.x - boss.target.x, player.y - boss.target.y);
+      const bossHudActive = bossDistance <= DEMO_BOSS_AGGRO_RANGE_PX
+        && this.cameras.main.worldView.contains(boss.target.x, boss.target.y);
+      this.audio?.setMusic(bossDistance < DEMO_BOSS_AGGRO_RANGE_PX ? 'boss' : 'layer_one');
+      if (bossDistance > DEMO_BOSS_AGGRO_RANGE_PX) {
+        boss.brain.reset();
+        const idleState = boss.brain.update(0, boss.target.hp / boss.target.maxHp, true);
+        boss.lastAttack = null;
+        boss.lastState = 'idle';
+        boss.phase = idleState.phase;
+        this.bossEffects?.clear();
+        const idleKey = animationKeyFor(boss.target.assetId, 'idle');
+        if (this.anims.exists(idleKey)) boss.target.sprite.play(idleKey, true);
+        this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: idleState.phase, state: 'idle', attack: 'slam', active: false });
+      } else {
+      const state = boss.brain.update(deltaMs, boss.target.hp / boss.target.maxHp, this.runState.health.alive);
+      if (state.phase !== boss.phase) {
+        boss.phase = state.phase;
+        this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: 13 });
+      }
+      if (state.state === 'windup' && boss.lastState !== 'windup') {
+        boss.lastAttack = state.attack;
+        if (state.attack === 'spikes') this.bossSpikeTarget = { x: player.x, y: player.y };
+      }
+      if (state.state === 'active' && boss.lastState !== 'active') {
+        const distance = Math.hypot(player.x - boss.target.x, player.y - boss.target.y);
+        const radius = state.attack === 'slam' ? 96 : state.attack === 'sweep' ? 116 : 58;
+        const targetDistance = state.attack === 'spikes'
+          ? Math.hypot(player.x - this.bossSpikeTarget.x, player.y - this.bossSpikeTarget.y)
+          : distance;
+        if (targetDistance <= radius) this.damagePlayer(state.attack === 'spikes' ? 16 : state.attack === 'sweep' ? 12 : 14);
+      }
+      boss.lastState = state.state;
+      const animation = state.state === 'windup' || state.state === 'active'
+        ? state.attack === 'slam' ? 'fist_slam' : state.attack === 'sweep' ? 'arm_sweep' : 'spike_summon'
+        : 'idle';
+      const key = animationKeyFor(boss.target.assetId, animation);
+      if (this.anims.exists(key) && boss.target.sprite.anims.currentAnim?.key !== key) boss.target.sprite.play(key, true);
+      this.drawBossAttack(boss, state.state, state.attack);
+      this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: state.phase, state: state.state, attack: state.attack, active: bossHudActive });
+      }
+    } else {
+      this.bossEffects?.clear();
+      this.registry.set('scene.boss', boss?.target.snapshot() ?? null);
+    }
+
+    if (this.runState.progress.canEnterExit() && this.exitSprite && player) {
+      if (Math.hypot(player.x - this.exitSprite.x, player.y - this.exitSprite.y) <= DEMO_EXIT_INTERACT_PX) {
+        this.runState.flow.openSettlement();
+        this.registry.set('demo.settlement', { ...this.runState.progress.snapshot(), elapsedMs: this.runState.elapsedMs });
+        this.registry.set('scene.status', 'settlement');
+        this.scene.pause(GAME_SCENE_KEY);
+      }
+    }
+  }
+
+  private bossSpikeTarget: Vector2 = { x: 0, y: 0 };
+
+  private drawBossAttack(boss: BossRuntime, state: string, attack: BossAttack): void {
+    const graphics = this.bossEffects;
+    if (!graphics) return;
+    graphics.clear();
+    const warning = state === 'windup';
+    const active = state === 'active';
+    if (!warning && !active) return;
+    const center = attack === 'spikes'
+      ? this.bossSpikeTarget
+      : { x: boss.target.x, y: boss.target.y - 12 };
+    const radius = attack === 'slam' ? 96 : attack === 'sweep' ? 116 : 58;
+    graphics.fillStyle(attack === 'spikes' ? 0x9fd8ff : 0xff9b63, warning ? 0.14 : 0.24);
+    graphics.fillCircle(center.x, center.y, radius);
+    graphics.lineStyle(3, attack === 'spikes' ? 0x9fd8ff : 0xffb066, warning ? 0.75 : 1);
+    graphics.strokeCircle(center.x, center.y, radius);
+    if (attack === 'spikes') {
+      graphics.lineStyle(5, 0xd9f3ff, 0.9);
+      for (let index = 0; index < 6; index += 1) {
+        const angle = index * Math.PI / 3;
+        const x = center.x + Math.cos(angle) * radius * 0.45;
+        const y = center.y + Math.sin(angle) * radius * 0.45;
+        graphics.lineBetween(x, y, x + Math.cos(angle) * 14, y + Math.sin(angle) * 14 - 18);
+      }
+    }
+  }
+
+  private updateEnemies(advancedMs: number): void {
     const player = this.playerSprite;
     if (!player) return;
     const now = this.time.now;
     for (const enemy of this.enemies) {
-      const status = this.statusOf(enemy.config.id);
+      const status = this.statusOf(enemy.target.id);
       if (!this.runState.health.alive || !enemy.target.alive) {
         enemy.target.setVelocity(0, 0);
         continue;
@@ -2936,14 +3367,23 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       const slowed = now < status.slowedUntilMs;
-      const velocity = chaseVelocityFor(
-        enemy.target,
-        player,
-        enemy.config.speed * (slowed ? 0.5 : 1),
-        enemy.config.aggroRangePx,
-      );
-      let vx = velocity?.x ?? 0;
-      let vy = velocity?.y ?? 0;
+      let vx = 0;
+      let vy = 0;
+      if (enemy.brain) {
+        enemy.brain.setPosition(enemy.target.x, enemy.target.y);
+        const inAggro = Math.hypot(player.x - enemy.target.x, player.y - enemy.target.y) <= enemy.config.aggroRangePx;
+        const behavior = enemy.brain.step(advancedMs, player, inAggro);
+        enemy.action = behavior.action;
+        vx = behavior.vx * (slowed ? 0.5 : 1);
+        vy = behavior.vy * (slowed ? 0.5 : 1);
+        enemy.target.sprite.setAlpha(behavior.underground ? 0.18 : 1);
+        const body = enemy.target.sprite.body as Phaser.Physics.Arcade.Body | null;
+        if (body) body.enable = !behavior.underground;
+      } else {
+        const velocity = chaseVelocityFor(enemy.target, player, enemy.config.speed * (slowed ? 0.5 : 1), enemy.config.aggroRangePx);
+        vx = velocity?.x ?? 0;
+        vy = velocity?.y ?? 0;
+      }
       if (now < status.knockbackUntilMs) {
         vx += status.knockbackX;
         vy += status.knockbackY;
@@ -2988,11 +3428,30 @@ export class GameScene extends Phaser.Scene {
       alive: health.alive,
       invulnerableUntilMs: health.invulnerableUntil,
     });
-    this.registry.set('scene.status', health.alive ? 'playing' : 'dead');
+    this.registry.set(
+      'scene.status',
+      this.runState.flow.mode === 'settlement'
+        ? 'settlement'
+        : health.alive ? 'playing' : 'dead',
+    );
     this.registry.set('scene.projectiles', this.projectiles?.countActive(true) ?? 0);
+    this.registry.set('scene.progress', this.runState.progress.snapshot());
+    this.registry.set('scene.resourcesRemaining', this.resourceRuntimes.filter((resource) => !resource.collected).length);
+  }
+
+  private handleSceneResume(): void {
+    this.audio?.setPaused(false);
   }
 
   private handleScenePause(): void {
+    this.rightHeld = false;
+    this.setSlowMotion(false);
+    if (this.runState.flow.mode === 'settlement') {
+      this.audio?.setMusic('settlement');
+      this.audio?.setPaused(false);
+    } else {
+      this.audio?.setPaused(true);
+    }
     const controller = this.playerController;
     if (!controller) return;
     const snapshot = controller.halt();
@@ -3001,11 +3460,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    const advancedMs = this.runState.advance(delta);
+    this.runState.advance(delta);
+    const advancedMs = this.runState.simulation.advance(delta);
+    this.updateRightHold(delta);
     this.updateTerrainCulling();
     this.updateProjectiles();
-    this.updateEnemies();
+    this.updateEnemies(advancedMs);
     this.updateStatuses();
+    this.updateDemoContent(advancedMs);
 
     const controller = this.playerController;
     if (!controller || !this.runState.health.alive) {

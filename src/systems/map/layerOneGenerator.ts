@@ -255,11 +255,10 @@ function buildCandidate(
   sealBorder(grid, config.marginTiles);
 
   // 噪声湖泊在路由之前开挖；路由落笔为地板，因此主路线永远不会被深水截断。
+  const hydrologyZones = nodes.map((node) => ({ point: node.center, radiusTiles: node.radiusTiles + 2 }));
   let hydrology: HydrologyResult = usedFallback
     ? { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 }
-    : generateHydrology(grid, config, rng, [
-        ...nodes.map((node) => ({ point: node.center, radiusTiles: node.role === 'supply' || node.role === 'boss' ? 7 : 3 })),
-      ]);
+    : generateHydrology(grid, config, rng, hydrologyZones);
 
   const trunkSpines: CarvedRoutePath[] = [];
   const routeSpines: CarvedRoutePath[] = [];
@@ -305,11 +304,11 @@ function buildCandidate(
   // 只保留从出生点连得上的一块：生长残留的碎洞、被湖切断的分支都回填成墙，因此不存在走不到的洞穴。
   keepComponentAt(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, spawn);
   if (!usedFallback) {
-    reinforceShoreline(grid, config, hydrology.bridges);
+    reinforceShoreline(grid, config, hydrologyZones);
     const finalCounts = grid.counts();
     hydrology = {
       ...hydrology,
-      waterRatio: (finalCounts.deepWaterTiles + finalCounts.shallowWaterTiles) / (grid.widthTiles * grid.heightTiles),
+      waterRatio: finalCounts.shallowWaterTiles / (grid.widthTiles * grid.heightTiles),
     };
   }
   const themes: ThemeDistribution = usedFallback
@@ -582,11 +581,13 @@ function pickClusteredDecorCells(
       }
     }
     if (cells.length - before < wanted) {
-      for (const point of pickCells(candidate, node.interior, wanted - (cells.length - before), rng, 2)) {
-        const index = point.yTiles * candidate.grid.widthTiles + point.xTiles;
-        if (taken.has(index)) continue;
-        taken.add(index);
-        cells.push(point);
+      for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles && cells.length - before < wanted; y += 1) {
+        for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles && cells.length - before < wanted; x += 1) {
+          const index = y * candidate.grid.widthTiles + x;
+          if (taken.has(index) || candidate.mask[index] !== 1 || candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
+          taken.add(index);
+          cells.push({ xTiles: x, yTiles: y });
+        }
       }
     }
   }

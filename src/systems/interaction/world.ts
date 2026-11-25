@@ -512,7 +512,15 @@ export class InteractionWorld {
     event: RuleEvent,
     context: RuleEffectContext,
   ): { ignited: boolean; frozen: boolean; wet: boolean; oiled: boolean; extinguished: boolean } {
-    const state = this.objectState(objectId);
+    return this.applyContactToState(source, this.objectState(objectId), event, context);
+  }
+
+  applyContactToState(
+    source: InteractionEntity,
+    state: RuntimeObjectState,
+    event: RuleEvent,
+    context: RuleEffectContext,
+  ): { ignited: boolean; frozen: boolean; wet: boolean; oiled: boolean; extinguished: boolean } {
     this.applyHeatToObject(state, context.heat ?? 0);
     return this.applyObjectRules(source, state, event, context);
   }

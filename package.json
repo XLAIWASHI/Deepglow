@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "preview:subpath": "node scripts/build-subpath.mjs preview",
     "assets:manifest": "tsx scripts/export-asset-manifest.ts",
+    "assets:terrain:fluorescent": "node scripts/build-fluorescent-terrain.mjs && npm run assets:manifest",
     "typecheck": "tsc --noEmit",
     "data:dump": "python scripts/export-xlsx-dump.py",
     "data:build": "tsx scripts/run-pipeline.ts",

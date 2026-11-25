@@ -3,8 +3,10 @@ import type { Vector2 } from './attack';
 export const ENEMY_ROSTER_IDS = ['glow_beetle', 'green_slime', 'burrowing_worm'] as const;
 export type EnemyRosterId = (typeof ENEMY_ROSTER_IDS)[number];
 
+export type EnemyPlaceholderId = EnemyRosterId | 'peach_slime';
+
 export interface EnemyPlaceholderConfig {
-  id: EnemyRosterId;
+  id: EnemyPlaceholderId;
   maxHp: number;
   speed: number;
   touchDamage: number;
@@ -47,13 +49,13 @@ export const ENEMY_PLACEHOLDERS: readonly EnemyPlaceholderConfig[] = [
   },
 ];
 
-export function placeholderFor(id: EnemyRosterId): EnemyPlaceholderConfig {
+export function placeholderFor(id: EnemyPlaceholderId): EnemyPlaceholderConfig {
   const config = ENEMY_PLACEHOLDERS.find((entry) => entry.id === id);
   if (!config) throw new Error(`缺少敌人工程占位配置：${id}`);
   return config;
 }
 
-export function enemyAnimationIds(id: EnemyRosterId): {
+export function enemyAnimationIds(id: string): {
   idle: string;
   move: string;
   hurt: string;

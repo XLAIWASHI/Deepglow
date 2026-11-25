@@ -97,6 +97,8 @@ export const SPRITE_SHEET_ALLOWED_IDS = [
   'terrain_cave_shallow_water',
   'terrain_ocean_deep_water',
   'terrain_ocean_shallow_water',
+  // 用户直接交付并明确 8 列×5 行、逐格语义的《幽暗荧光地带》表（D41）。
+  'terrain_fluorescent_zone',
   // 物体状态变体样张（破损/踩踏/补给/层门），帧序由交付清单给定。
   'breakable_rock_states',
   'pressure_plate_states',

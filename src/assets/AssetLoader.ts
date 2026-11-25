@@ -112,12 +112,41 @@ export function planRealAssetLoads(
   return plans;
 }
 
-export interface RealAssetPreloadResult {
-  plans: readonly RealAssetLoadPlan[];
-  requestedKeys: readonly string[];
+export interface RealAudioLoadPlan {
+  key: string;
+  path: string;
 }
 
-/** BootScene.preload 调用：只把 manifest 中真实存在的视觉素材加入 Loader。 */
+/**
+ * 只规划 assets JSON 引用且真实存在于 manifest 的音频。
+ * audio 条目可能登记多个格式路径；一个 asset_id 只加载第一个真实存在的格式。
+ */
+export function planRealAudioLoads(
+  manifestFiles: readonly string[],
+  sources: readonly AssetSource[] = ASSET_SOURCES,
+): RealAudioLoadPlan[] {
+  const available = new Set(manifestFiles.map(normalizedAssetPath));
+  const plans: RealAudioLoadPlan[] = [];
+  for (const source of sources) {
+    for (const entry of source.entries) {
+      if (entry.kind !== 'audio') continue;
+      const path = entry.paths.find((candidate) => available.has(normalizedAssetPath(candidate)));
+      if (path) plans.push({ key: entry.id, path });
+    }
+  }
+  return plans;
+}
+
+export interface RealAssetPreloadResult {
+  plans: readonly RealAssetLoadPlan[];
+  /** 仅视觉键；BootScene 用纹理缓存检查这些键，音频不能混入。 */
+  requestedKeys: readonly string[];
+  /** 可选以兼容只构造视觉预加载结果的调用方。 */
+  audioPlans?: readonly RealAudioLoadPlan[];
+  audioKeys?: readonly string[];
+}
+
+/** BootScene.preload 调用：只把 manifest 中真实存在的视觉素材与 WAV 加入 Loader。 */
 export function preloadRealAssets(scene: Phaser.Scene): RealAssetPreloadResult {
   const plans = planRealAssetLoads(PUBLIC_ASSET_MANIFEST.files);
   for (const plan of plans) {
@@ -134,7 +163,17 @@ export function preloadRealAssets(scene: Phaser.Scene): RealAssetPreloadResult {
       });
     }
   }
-  return { plans, requestedKeys: plans.map((plan) => plan.key) };
+
+  const audioPlans = planRealAudioLoads(PUBLIC_ASSET_MANIFEST.files);
+  for (const plan of audioPlans) {
+    scene.load.audio(plan.key, assetUrl(plan.path));
+  }
+  return {
+    plans,
+    requestedKeys: plans.map((plan) => plan.key),
+    audioPlans,
+    audioKeys: audioPlans.map((plan) => plan.key),
+  };
 }
 
 export interface AssetInstallOptions {

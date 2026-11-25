@@ -9,8 +9,11 @@ import { planWallFaces } from '../systems/map/wallFaces';
 import { chunkIndexOf, planTerrainChunks, type ChunkRect } from '../systems/map/terrainChunks';
 import type { TerrainGrid } from '../systems/map/TerrainGrid';
 import { biomeSurfaceAt, type BiomeSurfacePlan } from '../systems/map/biomeSurface';
-import { shoreFrameForMask, shoreMaskFor } from '../systems/map/shoreFrame';
 import { getThemeAt, getThemeTint, type ThemeDistribution } from '../systems/map/themeDistribution';
+import {
+  FLUORESCENT_TERRAIN_ASSET_ID,
+  fluorescentTerrainFrame,
+} from '../systems/map/fluorescentTerrain';
 import type { Anchor, FrameSize } from '../types/common';
 import type { AssetFile } from '../types/assets';
 import type { PlayerDefinition } from '../types/gameplay';
@@ -31,6 +34,8 @@ export interface AnimatedTerrainTile {
   frameCount: number;
   /** 逐格错开的起始相位，避免整片水同进同退。 */
   offset: number;
+  /** 水表内动画起点；普通交付水表为 0。 */
+  baseFrame: number;
 }
 
 export interface TerrainLayer {
@@ -61,11 +66,6 @@ function bordersWalkable(grid: TerrainGrid, x: number, y: number): boolean {
 
 function tileKey(x: number, y: number): string {
   return `${x},${y}`;
-}
-
-function isWaterAt(grid: TerrainGrid, x: number, y: number): boolean {
-  const terrainId = grid.terrainIdAt(x, y);
-  return terrainId === 'shallow_water' || terrainId === 'deep_water';
 }
 
 /**
@@ -155,7 +155,6 @@ export class SpriteFactory {
     const chunks = planTerrainChunks(grid.widthTiles, grid.heightTiles, DEFAULT_TERRAIN_CHUNK_TILES);
     const objects: Phaser.GameObjects.GameObject[][] = chunks.map(() => []);
     const shadows: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
-    const grass: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
     let count = 0;
 
     const pushToChunk = (xTiles: number, yTiles: number, obj: Phaser.GameObjects.GameObject): void => {
@@ -176,21 +175,8 @@ export class SpriteFactory {
       return created;
     };
 
-    const grassOfChunk = (xTiles: number, yTiles: number): Phaser.GameObjects.Graphics | null => {
-      const index = chunkIndexOf(chunks, xTiles, yTiles);
-      if (index < 0) return null;
-      const existing = grass[index];
-      if (existing) return existing;
-      const created = this.scene.add.graphics().setDepth(0.5);
-      grass[index] = created;
-      objects[index]?.push(created);
-      return created;
-    };
-
     /**
-     * 返回这一格落笔用的帧号与相位：
-     * 水体是循环动画格（相位=逐格哈希，帧号先给相位值，之后由 GameScene 统一推），
-     * 地面/岩墙是多变体静态格（只取一次，永不轮播）。
+     * 返回这一格落笔用的帧号与相位；新交付地表取静态帧，旧沙盒水体仍可轮播。
      */
     const tileFrame = (
       assetId: string,
@@ -212,40 +198,22 @@ export class SpriteFactory {
       for (let x = 0; x < grid.widthTiles; x += 1) {
         const baseAssetId = grid.assetIdAt(x, y);
         const biome = surface ? biomeSurfaceAt(surface, x, y) : null;
-        const isShore = grid.isWalkable(x, y) && biome === 'sand';
-        const assetId = isShore ? 'terrain_cave_shore' : baseAssetId;
+        const terrainId = grid.terrainIdAt(x, y);
+        const isWall = terrainId === 'wall';
+        const usesFluorescentTerrain = baseAssetId !== null && !isWall && !baseAssetId.includes('_overlay');
+        const assetId = usesFluorescentTerrain ? FLUORESCENT_TERRAIN_ASSET_ID : baseAssetId;
         if (!assetId) continue;
         const centerX = x * TILE_SIZE + TILE_SIZE / 2;
         const centerY = y * TILE_SIZE + TILE_SIZE / 2;
-        const isWall = grid.terrainIdAt(x, y) === 'wall';
-        const tint = terrainTint(x, y, isWall, surface, themes);
-        const shoreFrame = isShore ? shoreFrameForMask(shoreMaskFor({
-          n: isWaterAt(grid, x, y - 1),
-          e: isWaterAt(grid, x + 1, y),
-          s: isWaterAt(grid, x, y + 1),
-          w: isWaterAt(grid, x - 1, y),
-          ne: isWaterAt(grid, x + 1, y - 1),
-          se: isWaterAt(grid, x + 1, y + 1),
-          sw: isWaterAt(grid, x - 1, y + 1),
-          nw: isWaterAt(grid, x - 1, y - 1),
-        })) : undefined;
-        const { frame, frameCount, animated } = tileFrame(assetId, x, y, shoreFrame);
+        const tint = usesFluorescentTerrain ? 0xffffff : terrainTint(x, y, isWall, surface, themes);
+        const selectedFrame = usesFluorescentTerrain
+          ? fluorescentTerrainFrame({ terrainId: terrainId ?? '', biome, xTiles: x, yTiles: y })
+          : undefined;
+        const { frame, frameCount, animated } = tileFrame(assetId, x, y, selectedFrame);
         if (grid.isWalkable(x, y)) {
           const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(0).setTint(tint);
-          if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame });
+          if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame, baseFrame: 0 });
           pushToChunk(x, y, tile);
-          if (biome === 'grass') {
-            const tufts = grassOfChunk(x, y);
-            if (tufts) {
-              const offset = variantFrame(x, y, 3);
-              tufts.fillStyle(0x315f36, 0.9);
-              tufts.fillRect(centerX - 4 + offset, centerY + 1, 1, 3);
-              tufts.fillRect(centerX + 1, centerY - 1, 1, 5);
-              tufts.fillStyle(0x79bd5b, 0.85);
-              tufts.fillRect(centerX - 2 + offset, centerY - 1, 1, 3);
-              tufts.fillRect(centerX + 3, centerY + 1, 1, 2);
-            }
-          }
         } else if (isWall && !bordersWalkable(grid, x, y)) {
           pushToChunk(
             x,
@@ -257,8 +225,7 @@ export class SpriteFactory {
           blocker.setDepth(isWall ? WALL_TOP_DEPTH : 0);
           if (isWall) blocker.setTint(tint);
           blockerByTile.set(tileKey(x, y), blocker);
-          // 深水/浅水不轮播（帧号取哈希后固定），但仍是碰撞格，所以不能走 animated 分支。
-          if (animated && !isWall) animatedTiles.push({ sprite: blocker, frameCount, offset: frame });
+          if (animated && !isWall) animatedTiles.push({ sprite: blocker, frameCount, offset: frame, baseFrame: 0 });
           // 裁剪只影响渲染；Arcade 的 body 与可见性无关，隐藏块不会让玩家穿墙。
           pushToChunk(x, y, blocker);
         }
@@ -276,9 +243,9 @@ export class SpriteFactory {
     for (const side of wallFaces.southSides) {
       const centerX = side.xTiles * TILE_SIZE + TILE_SIZE / 2;
       const southTopY = side.southTiles * TILE_SIZE;
-      const assetId = grid.assetIdAt(side.xTiles, side.yTiles);
-      if (!assetId) continue;
-      // 侧面必须和同一格墙顶取同一变体，否则顶面与墙面花纹对不上。
+      const baseAssetId = grid.assetIdAt(side.xTiles, side.yTiles);
+      if (!baseAssetId) continue;
+      const assetId = baseAssetId;
       const { frame } = tileFrame(assetId, side.xTiles, side.yTiles);
 
       const shadow = shadowOfChunk(side.xTiles, side.southTiles);
@@ -293,7 +260,10 @@ export class SpriteFactory {
         this.scene.add
           .image(centerX, southTopY, assetId, frame)
           .setOrigin(0.5, 0)
-          .setTint(multiplyTint(terrainTint(side.xTiles, side.yTiles, true, surface, themes), 0x30343b))
+          .setTint(multiplyTint(
+            terrainTint(side.xTiles, side.yTiles, true, surface, themes),
+            0x30343b,
+          ))
           .setDepth(WALL_SIDE_DEPTH),
       );
     }

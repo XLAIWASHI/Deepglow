@@ -352,6 +352,29 @@
       "certainty": "confirmed",
       "notes": "",
       "tbd_refs": []
+    },
+    {
+      "id": "terrain_fluorescent_zone",
+      "kind": "spritesheet",
+      "path": "assets/terrain/user/fluorescent_zone.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 40,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "用户交付《幽暗荧光地带》8×5 瓦片表；34–39 为透明空格，仅使用 0–33（D41）",
+      "tbd_refs": [
+        "D41"
+      ]
     }
   ]
 }

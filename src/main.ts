@@ -4,6 +4,7 @@ import { isDebugEnabled } from './game/debug';
 import { displayZoomFor } from './game/scaling';
 import { RunState } from './game/RunState';
 import { BootScene } from './scenes/BootScene';
+import { TitleScene } from './scenes/TitleScene';
 import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 
@@ -56,7 +57,12 @@ function installAudioUnlock(game: Phaser.Game): void {
 export function bootstrap(): Bootstrap {
   const runState = new RunState();
   const game = new Phaser.Game(
-    createGameConfig([BootScene, new GameScene(runState), new UIScene(runState)]),
+    createGameConfig([
+      BootScene,
+      new TitleScene(runState),
+      new GameScene(runState),
+      new UIScene(runState),
+    ]),
   );
   installVisibilityGuard(game, runState);
   installZoomGuard(game);

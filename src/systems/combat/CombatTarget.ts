@@ -19,6 +19,7 @@ export interface CombatTargetOptions {
   label?: string;
   labelOffsetY?: number;
   labelColor?: string;
+  baseTint?: number;
   flashMs?: number;
   respawnMs?: number | null;
   depth?: number;
@@ -55,6 +56,7 @@ export class CombatTarget {
   private readonly label?: Phaser.GameObjects.Text;
   private readonly labelText?: string;
   private readonly labelOffsetY: number;
+  private readonly baseTint: number | undefined;
   private readonly flashMs: number;
   private readonly respawnMs: number | null;
   private readonly initialX: number;
@@ -76,6 +78,7 @@ export class CombatTarget {
     this.initialY = options.y;
     this.labelText = options.label;
     this.labelOffsetY = options.labelOffsetY ?? -38;
+    this.baseTint = options.baseTint;
     this.flashMs = options.flashMs ?? DEFAULT_FLASH_MS;
     this.respawnMs = options.respawnMs ?? null;
     this.onChange = options.onChange;
@@ -111,6 +114,7 @@ export class CombatTarget {
         .setOrigin(0.5, 1)
         .setDepth((options.depth ?? 8) + LABEL_DEPTH_OFFSET);
     }
+    this.restoreTint();
     this.playAnimation(this.animations?.idle);
   }
 
@@ -196,7 +200,8 @@ export class CombatTarget {
     this.body.setVelocity(0, 0);
     this.body.enable = false;
     this.sprite.anims.stop();
-    this.sprite.setActive(false).setVisible(false).clearTint();
+    this.sprite.setActive(false).setVisible(false);
+    this.restoreTint();
     this.label?.setVisible(false);
     this.onChange?.(this);
     if (this.respawnMs !== null) {
@@ -210,7 +215,7 @@ export class CombatTarget {
     this.respawnTimer = undefined;
     this.state.reset();
     this.sprite.setPosition(this.initialX, this.initialY).setActive(true).setVisible(true);
-    this.sprite.clearTint();
+    this.restoreTint();
     this.body.enable = true;
     this.body.reset(this.initialX, this.initialY);
     this.sprite.setActive(true).setVisible(true);
@@ -257,19 +262,24 @@ export class CombatTarget {
     this.flashTimer?.remove(false);
     this.sprite.setTintFill(0xffffff);
     if (this.flashMs <= 0) {
-      this.sprite.clearTint();
+      this.restoreTint();
       return;
     }
     this.flashTimer = this.scene.time.delayedCall(this.flashMs, () => {
       this.flashTimer = undefined;
-      if (this.sprite.active) this.sprite.clearTint();
+      if (this.sprite.active) this.restoreTint();
     });
   }
 
   private clearFlash(): void {
     this.flashTimer?.remove(false);
     this.flashTimer = undefined;
+    this.restoreTint();
+  }
+
+  private restoreTint(): void {
     this.sprite.clearTint();
+    if (this.baseTint !== undefined) this.sprite.setTint(this.baseTint);
   }
 
   private labelValue(): string {

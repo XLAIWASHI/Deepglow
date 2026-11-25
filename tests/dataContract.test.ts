@@ -43,7 +43,7 @@ const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
   'src/data/assets/bosses.json': 1,
   'src/data/assets/items.json': 38,
   'src/data/assets/objects.json': 21,
-  'src/data/assets/terrain.json': 15,
+  'src/data/assets/terrain.json': 16,
   'src/data/assets/effects.json': 42,
   'src/data/assets/audio.json': 19,
   'src/data/assets/fonts.json': 0,

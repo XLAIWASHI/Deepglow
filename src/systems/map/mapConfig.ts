@@ -153,7 +153,6 @@ export interface HydrologyConfig {
   readonly lakeWidthTiles: readonly [number, number];
   readonly lakeHeightTiles: readonly [number, number];
   readonly lakeNoiseAmplitude: number;
-  readonly deepThreshold: number;
   readonly shallowThreshold: number;
   readonly minFloorRatio: number;
   readonly maxWaterRatio: number;
@@ -162,8 +161,6 @@ export interface HydrologyConfig {
   readonly waterwayCount: readonly [number, number];
   readonly waterwayWidthTiles: readonly [number, number];
   readonly waterwayMaxLengthTiles: number;
-  readonly crossingEveryTiles: number;
-  readonly bridgeRatio: number;
 }
 
 export interface LakeConfig {
@@ -439,17 +436,14 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
       lakeWidthTiles: [20, 35],
       lakeHeightTiles: [20, 35],
       lakeNoiseAmplitude: 0.38,
-      deepThreshold: 0.56,
       shallowThreshold: 0.92,
-      minFloorRatio: 0.18,
+      minFloorRatio: 0,
       maxWaterRatio: 0.16,
       lakeSpacingTiles: 8,
       shallowRingTiles: [1, 2],
       waterwayCount: [2, 3],
       waterwayWidthTiles: [2, 3],
       waterwayMaxLengthTiles: 128,
-      crossingEveryTiles: 8,
-      bridgeRatio: 0.55,
     },
   },
   noise: {
@@ -466,8 +460,8 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     minWalkableNeighbours: 5,
   },
   ecology: {
-    mossThreshold: 0.42,
-    grassThreshold: 0.55,
+    mossThreshold: 0.18,
+    grassThreshold: 0.36,
     beachWidthTiles: [1, 2],
     themeRegionCount: [3, 5],
     themeRadiusTiles: [18, 42],
@@ -707,8 +701,8 @@ function validateHydrology(hydrology: HydrologyConfig): void {
   if (hydrology.lakeNoiseAmplitude < 0 || hydrology.lakeNoiseAmplitude > 0.8) {
     throw new LayerOneMapConfigError('lakeNoiseAmplitude 必须在 0..0.8');
   }
-  if (hydrology.deepThreshold <= 0 || hydrology.deepThreshold >= hydrology.shallowThreshold || hydrology.shallowThreshold > 1) {
-    throw new LayerOneMapConfigError('深水/浅水阈值必须满足 0 < deepThreshold < shallowThreshold <= 1');
+  if (hydrology.shallowThreshold <= 0 || hydrology.shallowThreshold > 1) {
+    throw new LayerOneMapConfigError('浅水阈值必须在 (0,1]');
   }
   if (hydrology.minFloorRatio < 0 || hydrology.minFloorRatio > 1) {
     throw new LayerOneMapConfigError('minFloorRatio 必须在 0..1');
@@ -721,10 +715,6 @@ function validateHydrology(hydrology: HydrologyConfig): void {
   requireCountRange(hydrology.waterwayCount, 'lakes.hydrology.waterwayCount');
   requireSizeRange(hydrology.waterwayWidthTiles, 'lakes.hydrology.waterwayWidthTiles');
   if (hydrology.waterwayMaxLengthTiles < 1) throw new LayerOneMapConfigError('waterwayMaxLengthTiles 至少 1');
-  if (hydrology.crossingEveryTiles < 1) throw new LayerOneMapConfigError('crossingEveryTiles 至少 1');
-  if (hydrology.bridgeRatio < 0 || hydrology.bridgeRatio > 1) {
-    throw new LayerOneMapConfigError('bridgeRatio 必须在 0..1');
-  }
 }
 
 function validateNoise(noise: TerrainNoiseConfig): void {

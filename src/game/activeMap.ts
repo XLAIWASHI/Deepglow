@@ -9,7 +9,7 @@ import { generateLayerOneMap, type LayerOneMapResult } from '../systems/map/laye
  * 当前可运行的地图来源。
  * - cave_test：64×36 沙盒回归图，尺寸与布局只由 `src/data/levels/cave.json` 决定，不受正式地图配置影响。
  * - layer_one：256×144 正式第一层，由地图配置 + 本局种子生成。
- * 正式入口（标题菜单）在模块 3 接入；在此之前用 DEV / `?debug=1` 下的 `?map=layer1` 选图。
+ * 标题菜单按 DemoFlow 显式选择；DEV / `?debug=1` 下的 `?map=layer1` 仅保留调试解析，不再自动启动 GameScene。
  */
 export type MapSourceId = 'cave_test' | 'layer_one';
 
@@ -28,11 +28,13 @@ function requireCaveTest(): LevelDefinition {
   return level;
 }
 
-/** 场景入口：按调试选图决定使用沙盒回归图还是正式第一层。 */
+/** 场景入口：流程模式决定地图，调试种子可覆盖；教学完成后的新流程种子必须优先于旧缓存。 */
 export function resolveActiveMap(runState: RunState): ActiveMap {
   const requestedSeed = readRequestedSeed();
-  const seed = requestedSeed ?? runState.assignMapSeed(FIRST_LAYER_MAP_CONFIG.defaultSeed);
-  if (readMapSource() === 'cave_test') {
+  const flowSeed = runState.flow.seed || FIRST_LAYER_MAP_CONFIG.defaultSeed;
+  const seed = requestedSeed ?? (runState.flow.seed || runState.assignMapSeed(flowSeed));
+  const modeSource: MapSourceId = runState.flow.mode === 'layer_one' ? 'layer_one' : 'cave_test';
+  if (runState.flow.mode === 'title' ? readMapSource() === 'cave_test' : modeSource === 'cave_test') {
     return { source: 'cave_test', level: requireCaveTest(), seed, layerOne: null };
   }
   const layerOne = generateLayerOneMap(FIRST_LAYER_MAP_CONFIG, seed);

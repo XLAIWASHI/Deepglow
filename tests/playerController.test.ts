@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  directionalAttackFrame,
+  facingFromAim,
   facingFromMove,
   runAnimationKeyFor,
 } from '../src/entities/player/PlayerController';
@@ -22,6 +24,22 @@ describe('facingFromMove', () => {
   it('零向量保留上一次朝向', () => {
     expect(facingFromMove({ x: 0, y: 0 }, 'up')).toBe('up');
     expect(facingFromMove({ x: 0, y: 0 })).toBe('down');
+  });
+});
+
+describe('attack facing', () => {
+  it('攻击朝向取瞄准向量的主轴，零向量保留上次朝向', () => {
+    expect(facingFromAim({ x: 0, y: -1 })).toBe('up');
+    expect(facingFromAim({ x: -1, y: 0.2 })).toBe('left');
+    expect(facingFromAim({ x: 1, y: -0.2 })).toBe('right');
+    expect(facingFromAim({ x: 0, y: 1 })).toBe('down');
+    expect(facingFromAim({ x: 0, y: 0 }, 'left')).toBe('left');
+  });
+
+  it('非正面攻击使用真实站姿表的背面与左右侧面帧', () => {
+    expect(directionalAttackFrame('up')).toBe(0);
+    expect(directionalAttackFrame('right')).toBe(1);
+    expect(directionalAttackFrame('left')).toBe(2);
   });
 });
 

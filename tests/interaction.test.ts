@@ -192,6 +192,32 @@ describe('火链：热量、点燃与烧焦', () => {
     expect(world.releasePayload(fire, 'projectile_hit', VINE_CENTER, 10).igniteTargets).toEqual([]);
   });
 
+  it('同定义对象的逐实例接触只修改命中的那一份状态', () => {
+    const { grid, surface } = createFixtures();
+    const world = new InteractionWorld(
+      OBJECTS,
+      [
+        { objectId: 'flammable_vine', x: 4, y: 4 },
+        { objectId: 'flammable_vine', x: 8, y: 4 },
+      ],
+      surface,
+      TILE_SIZE,
+    );
+    expect(grid).toBeDefined();
+    const [first, second] = world.objects;
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    if (!first || !second) return;
+    world.applyContactToState(
+      itemEntity('fire_bottle', second.x, second.y),
+      second,
+      'collision',
+      { heat: 80 },
+    );
+    expect(first.burning).toBe(false);
+    expect(second.burning).toBe(true);
+  });
+
   it('湿透的藤蔓被 net_heat_budget 压到点燃阈值以下', () => {
     const { world } = createFixtures();
     const vine = world.objectState('flammable_vine');

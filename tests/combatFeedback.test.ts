@@ -4,8 +4,10 @@ import {
   MUZZLE_FORWARD_PX,
   MUZZLE_HEIGHT_OFFSET_Y,
   muzzlePoint,
+  projectileDirectionFromMuzzle,
 } from '../src/systems/combat/effectGeometry';
 import { enemyAnimationIds } from '../src/systems/combat/enemyRoster';
+import { attackAnimationFor } from '../src/entities/player/PlayerController';
 
 function angleDifference(a: number, b: number): number {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -23,13 +25,25 @@ describe('combat feedback geometry', () => {
     });
   });
 
-  it('朝左的枪口素材四向旋转与瞄准一致', () => {
-    const right = directionalEffectRotation({ x: 1, y: 0 }, Math.PI);
-    const left = directionalEffectRotation({ x: -1, y: 0 }, Math.PI);
-    const up = directionalEffectRotation({ x: 0, y: -1 }, Math.PI);
-    expect(angleDifference(right, Math.PI)).toBeCloseTo(0);
-    expect(angleDifference(left, 0)).toBeCloseTo(0);
-    expect(angleDifference(up, Math.PI / 2)).toBeCloseTo(0);
+  it('弹丸从抬高的枪口指向瞄准点，不沿玩家方向平行偏移', () => {
+    const origin = { x: 3622, y: 1320 };
+    const aim = { x: -190 / Math.hypot(190, 112), y: -112 / Math.hypot(190, 112) };
+    const target = { x: 3432, y: 1208 };
+    const muzzle = muzzlePoint(origin, aim);
+    const direction = projectileDirectionFromMuzzle(muzzle, target, aim);
+    const travel = Math.hypot(target.x - muzzle.x, target.y - muzzle.y);
+    expect(muzzle.x + direction.x * travel).toBeCloseTo(target.x, 5);
+    expect(muzzle.y + direction.y * travel).toBeCloseTo(target.y, 5);
+    expect(projectileDirectionFromMuzzle(muzzle, muzzle, aim)).toEqual(aim);
+  });
+
+  it('开枪播放玩家手枪动作，近战播放刀具动作', () => {
+    expect(attackAnimationFor('projectile')).toEqual({
+      assetId: 'player_pistol_attack', animationId: 'pistol_attack',
+    });
+    expect(attackAnimationFor('melee')).toEqual({
+      assetId: 'player_knife_attack', animationId: 'knife_attack',
+    });
   });
 
   it('朝上的斩击素材按瞄准方向旋转', () => {

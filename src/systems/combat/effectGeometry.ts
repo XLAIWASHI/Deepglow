@@ -2,15 +2,24 @@ import type { Vector2 } from './attack';
 
 export const MUZZLE_FORWARD_PX = 14;
 export const MUZZLE_HEIGHT_OFFSET_Y = -20;
-export const MUZZLE_FLASH_MS = 70;
-export const MUZZLE_FLASH_RADIUS_PX = 20;
-export const PLAYER_RECOIL_SPEED = 72;
 
 export function muzzlePoint(origin: Vector2, aim: Vector2): Vector2 {
   return {
     x: origin.x + aim.x * MUZZLE_FORWARD_PX,
     y: origin.y + aim.y * MUZZLE_FORWARD_PX + MUZZLE_HEIGHT_OFFSET_Y,
   };
+}
+
+export function projectileDirectionFromMuzzle(
+  muzzle: Vector2,
+  target: Vector2,
+  fallback: Vector2,
+): Vector2 {
+  const dx = target.x - muzzle.x;
+  const dy = target.y - muzzle.y;
+  const length = Math.hypot(dx, dy);
+  if (!Number.isFinite(length) || length === 0) return fallback;
+  return { x: dx / length, y: dy / length };
 }
 
 export function directionalEffectRotation(aim: Vector2, baseAngle: number): number {

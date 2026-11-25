@@ -5,6 +5,9 @@ import {
   PLAYER_DEFINITION,
 } from './inventory/defaultInventory';
 import type { InventoryState } from './inventory/InventoryState';
+import { DemoFlow } from './flow/DemoFlow';
+import { RunProgress } from './progression/RunProgress';
+import { SimulationClock } from '../systems/time/SimulationClock';
 
 /**
  * 单局运行时状态的最小骨架。
@@ -22,6 +25,9 @@ export class RunState {
   private hidden = false;
   private mapSeed: number | null = null;
   private runIndex = 0;
+  readonly flow = new DemoFlow();
+  readonly progress = new RunProgress();
+  readonly simulation = new SimulationClock();
 
   constructor(
     inventory: InventoryState = createDefaultInventory(),
@@ -86,5 +92,18 @@ export class RunState {
     this.hidden = false;
     this.mapSeed = null;
     this.runIndex += 1;
+    this.progress.reset();
+    this.simulation.reset();
+  }
+
+  beginMode(mode: 'tutorial' | 'layer_one', seed: number): void {
+    this.reset();
+    this.flow.returnToTitle();
+    if (mode === 'tutorial') this.flow.startTutorial(seed);
+    else this.flow.startLayerOne(seed);
+  }
+
+  nextRunSeed(): number {
+    return mixSeeds(Date.now(), this.runIndex + 1);
   }
 }

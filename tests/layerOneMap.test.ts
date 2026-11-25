@@ -150,12 +150,10 @@ describe('第一层地图配置', () => {
       withConfig({ lakes: { hydrology: { ...CONFIG.lakes.hydrology, ...overrides } } });
     expect(() => withHydrology({ lakeCount: [0, 0] })).not.toThrow();
     expect(() => validateLayerOneMapConfig(withHydrology({ lakeCount: [0, 0] }))).toThrow(LayerOneMapConfigError);
-    expect(() => withHydrology({ deepThreshold: CONFIG.lakes.hydrology.shallowThreshold })).not.toThrow();
-    expect(() => validateLayerOneMapConfig(withHydrology({ deepThreshold: CONFIG.lakes.hydrology.shallowThreshold }))).toThrow(LayerOneMapConfigError);
+    expect(() => withHydrology({ shallowThreshold: 0 })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withHydrology({ shallowThreshold: 0 }))).toThrow(LayerOneMapConfigError);
     expect(() => withHydrology({ maxWaterRatio: 0 })).not.toThrow();
     expect(() => validateLayerOneMapConfig(withHydrology({ maxWaterRatio: 0 }))).toThrow(LayerOneMapConfigError);
-    expect(() => withHydrology({ crossingEveryTiles: 0 })).not.toThrow();
-    expect(() => validateLayerOneMapConfig(withHydrology({ crossingEveryTiles: 0 }))).toThrow(LayerOneMapConfigError);
 
     expect(() => withConfig({ noise: { ...CONFIG.noise, octaves: 7 } })).not.toThrow();
     expect(() => validateLayerOneMapConfig(withConfig({ noise: { ...CONFIG.noise, octaves: 7 } }))).toThrow(LayerOneMapConfigError);
