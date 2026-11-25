@@ -145,6 +145,32 @@ describe('第一层地图配置', () => {
     expect(generateLayerOneMap(small, 31_337).failures).toEqual([]);
   });
 
+  it('噪声水系、岩壁清理与生态配置拒绝越界和倒置参数', () => {
+    const withHydrology = (overrides: Partial<LayerOneMapConfig['lakes']['hydrology']>) =>
+      withConfig({ lakes: { hydrology: { ...CONFIG.lakes.hydrology, ...overrides } } });
+    expect(() => withHydrology({ lakeCount: [0, 0] })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withHydrology({ lakeCount: [0, 0] }))).toThrow(LayerOneMapConfigError);
+    expect(() => withHydrology({ deepThreshold: CONFIG.lakes.hydrology.shallowThreshold })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withHydrology({ deepThreshold: CONFIG.lakes.hydrology.shallowThreshold }))).toThrow(LayerOneMapConfigError);
+    expect(() => withHydrology({ maxWaterRatio: 0 })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withHydrology({ maxWaterRatio: 0 }))).toThrow(LayerOneMapConfigError);
+    expect(() => withHydrology({ crossingEveryTiles: 0 })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withHydrology({ crossingEveryTiles: 0 }))).toThrow(LayerOneMapConfigError);
+
+    expect(() => withConfig({ noise: { ...CONFIG.noise, octaves: 7 } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ noise: { ...CONFIG.noise, octaves: 7 } }))).toThrow(LayerOneMapConfigError);
+    expect(() => withConfig({ noise: { ...CONFIG.noise, lakeScale: 0 } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ noise: { ...CONFIG.noise, lakeScale: 0 } }))).toThrow(LayerOneMapConfigError);
+
+    expect(() => withConfig({ caveRelaxation: { ...CONFIG.caveRelaxation, minWalkableNeighbours: 9 } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ caveRelaxation: { ...CONFIG.caveRelaxation, minWalkableNeighbours: 9 } }))).toThrow(LayerOneMapConfigError);
+
+    expect(() => withConfig({ ecology: { ...CONFIG.ecology, mossThreshold: CONFIG.ecology.grassThreshold } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, mossThreshold: CONFIG.ecology.grassThreshold } }))).toThrow(LayerOneMapConfigError);
+    expect(() => withConfig({ ecology: { ...CONFIG.ecology, decorClusterSize: [4, 2] } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, decorClusterSize: [4, 2] } }))).toThrow(LayerOneMapConfigError);
+  });
+
   it('非法节点布局被拒绝：缺角色、间距不大于半径、抖动越界', () => {
     expect(() => validateLayerOneMapConfig(withRoles(CONFIG.nodes.roles.filter((r) => r.role !== 'boss')))).toThrow(
       LayerOneMapConfigError,

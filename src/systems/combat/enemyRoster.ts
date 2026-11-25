@@ -53,6 +53,21 @@ export function placeholderFor(id: EnemyRosterId): EnemyPlaceholderConfig {
   return config;
 }
 
+export function enemyAnimationIds(id: EnemyRosterId): {
+  idle: string;
+  move: string;
+  hurt: string;
+  death: string;
+} {
+  if (id === 'glow_beetle') {
+    return { idle: 'hover', move: 'fly', hurt: 'hurt', death: 'death' };
+  }
+  if (id === 'green_slime') {
+    return { idle: 'idle', move: 'hop', hurt: 'hurt', death: 'death' };
+  }
+  return { idle: 'idle', move: 'idle', hurt: 'hurt', death: 'death' };
+}
+
 /** 只有进入索敌范围才追击；返回 null 表示停在原地。 */
 export function chaseVelocityFor(
   enemy: Vector2,

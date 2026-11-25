@@ -1,4 +1,4 @@
-import type { LakeConfig, LayerOneMapConfig, TilePoint, TileRect } from './mapConfig';
+import type { LayerOneMapConfig, TilePoint, TileRect } from './mapConfig';
 import { SeededRng } from './seededRandom';
 
 /**
@@ -356,7 +356,7 @@ export function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: Til
       }
       const index = (ny - bounds.yTiles) * bounds.widthTiles + (nx - bounds.xTiles);
       if (keep[index] === 1) continue;
-      if (grid.cellAt(nx, ny) !== CELL_FLOOR) continue;
+      if (!grid.isWalkable(nx, ny)) continue;
       keep[index] = 1;
       queue.push(ny * grid.widthTiles + nx);
     }
@@ -364,7 +364,7 @@ export function keepComponentAt(grid: TileCellGrid, bounds: TileRect, start: Til
   for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
     for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
       const index = (y - bounds.yTiles) * bounds.widthTiles + (x - bounds.xTiles);
-      if (grid.cellAt(x, y) === CELL_FLOOR && keep[index] !== 1) grid.setCell(x, y, CELL_WALL);
+      if (grid.isWalkable(x, y) && keep[index] !== 1) grid.setCell(x, y, CELL_WALL);
     }
   }
 }
@@ -443,140 +443,6 @@ export function sealBorder(grid: TileCellGrid, marginTiles: number): void {
     for (let ring = 0; ring < margin; ring += 1) {
       grid.setCell(ring, y, CELL_WALL);
       grid.setCell(grid.widthTiles - 1 - ring, y, CELL_WALL);
-    }
-  }
-}
-
-/**
- * 探索区深水湖：湖体 + 一圈岸线必须全部是地板，才允许填成深水。
- * 主路线小路在湖之后开挖，小路会把挡路的深水填成地板，因此深水永远不会切断主路线。
- */
-export function placeLake(
-  grid: TileCellGrid,
-  regionInterior: TileRect,
-  rng: SeededRng,
-  lake: LakeConfig,
-): boolean {
-  const coreWidth = rng.rangeInclusive(lake.minWidthTiles, lake.maxWidthTiles);
-  const coreHeight = rng.rangeInclusive(lake.minHeightTiles, lake.maxHeightTiles);
-  const spanX = regionInterior.widthTiles - (coreWidth + 2) + 1;
-  const spanY = regionInterior.heightTiles - (coreHeight + 2) + 1;
-  if (spanX <= 0 || spanY <= 0) return false;
-
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const offsetX = rng.intBelow(spanX);
-    const offsetY = rng.intBelow(spanY);
-    const core: TileRect = {
-      xTiles: regionInterior.xTiles + offsetX,
-      yTiles: regionInterior.yTiles + offsetY,
-      widthTiles: coreWidth,
-      heightTiles: coreHeight,
-    };
-    if (coreIsShoreSafe(grid, core)) {
-      grid.fillRect(core, CELL_DEEP_WATER);
-      return true;
-    }
-  }
-  return false;
-}
-
-function coreIsShoreSafe(grid: TileCellGrid, core: TileRect): boolean {
-  for (let y = core.yTiles - 1; y <= core.yTiles + core.heightTiles; y += 1) {
-    for (let x = core.xTiles - 1; x <= core.xTiles + core.widthTiles; x += 1) {
-      const insideCore =
-        x >= core.xTiles && x < core.xTiles + core.widthTiles && y >= core.yTiles && y < core.yTiles + core.heightTiles;
-      if (insideCore) {
-        if (grid.cellAt(x, y) !== CELL_FLOOR) return false;
-        continue;
-      }
-      const cell = grid.cellAt(x, y);
-      if (cell !== CELL_FLOOR && cell !== CELL_WALL) return false;
-    }
-  }
-  return true;
-}
-
-/** 装饰性浅滩：只把地板换成可走的浅滩，连通性中性。 */
-export function sprinkleShallowWater(grid: TileCellGrid, rng: SeededRng, count: number): void {
-  let placed = 0;
-  let guard = 0;
-  while (placed < count && guard < count * 40) {
-    guard += 1;
-    const x = rng.intBelow(grid.widthTiles);
-    const y = rng.intBelow(grid.heightTiles);
-    if (grid.cellAt(x, y) !== CELL_FLOOR) continue;
-    const neighbours = NEIGHBOURS_4.filter(
-      ([dx, dy]) => grid.cellAt(x + dx, y + dy) === CELL_FLOOR || grid.cellAt(x + dx, y + dy) === CELL_SHALLOW_WATER,
-    ).length;
-    if (neighbours < 2) continue;
-    grid.setCell(x, y, CELL_SHALLOW_WATER);
-    placed += 1;
-  }
-}
-
-/**
- * 单格通道加宽：扫描全图，把只有 1-2 个地板邻居的窄通道加宽到至少 2 格。
- * 算法：对每个地板格，如果它的 4 邻域地板数 ≤ 2，则尝试把相邻的墙格转成地板。
- * 优先级：选择能连接到更多地板的墙格，避免产生新的孤立通道。
- */
-export function widenNarrowPassages(grid: TileCellGrid, marginTiles: number): void {
-  const toWiden: Array<{ x: number; y: number }> = [];
-  
-  // 第一遍：找出所有需要加宽的窄通道格
-  for (let y = marginTiles; y < grid.heightTiles - marginTiles; y += 1) {
-    for (let x = marginTiles; x < grid.widthTiles - marginTiles; x += 1) {
-      if (grid.cellAt(x, y) !== CELL_FLOOR) continue;
-      
-      const floorNeighbors = NEIGHBOURS_4.filter(([dx, dy]) => {
-        const nx = x + dx;
-        const ny = y + dy;
-        return grid.cellAt(nx, ny) === CELL_FLOOR;
-      }).length;
-      
-      // 只有 1-2 个地板邻居 = 窄通道或死路末端
-      if (floorNeighbors <= 2) {
-        toWiden.push({ x, y });
-      }
-    }
-  }
-  
-  // 第二遍：对每个窄通道格，尝试加宽
-  for (const { x, y } of toWiden) {
-    // 找出相邻的墙格
-    const wallNeighbors: Array<{ x: number; y: number; floorScore: number }> = [];
-    
-    for (const [dx, dy] of NEIGHBOURS_4) {
-      const nx = x + dx;
-      const ny = y + dy;
-      
-      if (nx < marginTiles || nx >= grid.widthTiles - marginTiles) continue;
-      if (ny < marginTiles || ny >= grid.heightTiles - marginTiles) continue;
-      
-      if (grid.cellAt(nx, ny) !== CELL_WALL) continue;
-      
-      // 计算这个墙格转成地板后能连接到多少现有地板
-      let floorScore = 0;
-      for (const [ddx, ddy] of NEIGHBOURS_4) {
-        const nnx = nx + ddx;
-        const nny = ny + ddy;
-        if (grid.cellAt(nnx, nny) === CELL_FLOOR) {
-          floorScore += 1;
-        }
-      }
-      
-      wallNeighbors.push({ x: nx, y: ny, floorScore });
-    }
-    
-    // 选择能连接到最多地板的墙格（优先加宽到已有区域，避免产生新的孤立通道）
-    wallNeighbors.sort((a, b) => b.floorScore - a.floorScore);
-    
-    // 至少加宽一格，如果有多个选择且都连接到地板，可以加宽更多
-    const widenCount = Math.min(wallNeighbors.length, Math.max(1, wallNeighbors.filter(w => w.floorScore >= 2).length));
-    
-    for (let i = 0; i < widenCount; i += 1) {
-      const wall = wallNeighbors[i];
-      if (!wall) break;
-      grid.setCell(wall.x, wall.y, CELL_FLOOR);
     }
   }
 }

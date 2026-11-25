@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { generateLayerOneMap } from '../src/systems/map/layerOneGenerator';
 import { FIRST_LAYER_MAP_CONFIG, validateLayerOneMapConfig } from '../src/systems/map/mapConfig';
+import { biomeSurfaceAt } from '../src/systems/map/biomeSurface';
 
 /**
  * 把配置 + 种子生成的第一层地图导成一张整体 SVG，方便肉眼验收洞穴形状。
@@ -34,6 +35,10 @@ const seeds = requestedSeeds.length > 0 ? requestedSeeds : [FIRST_LAYER_MAP_CONF
 const COLORS = {
   wall: '#241a12',
   floor: '#6b5541',
+  rock: '#6b5541',
+  sand: '#c9b77d',
+  moss: '#527848',
+  grass: '#78a94e',
   deep: '#1d4f6b',
   shallow: '#3f7f96',
   supply: '#d8b74a',
@@ -67,8 +72,10 @@ for (const seed of seeds) {
     let runChar = '';
     const flush = (endX: number) => {
       if (runStart < 0) return;
+      const surface = biomeSurfaceAt(result.surface, runStart, y);
       const color =
-        runChar === '~' ? COLORS.deep : runChar === '=' ? COLORS.shallow : runChar === '.' ? COLORS.floor : null;
+        runChar === '~' ? COLORS.deep : runChar === '=' ? COLORS.shallow :
+        runChar === '.' ? COLORS[surface && surface !== 'water' && surface !== 'wall' ? surface : 'floor'] : null;
       if (color) {
         parts.push(
           `<rect x="${runStart * svgTile}" y="${y * svgTile}" width="${(endX - runStart) * svgTile}" height="${svgTile}" fill="${color}"/>`,
@@ -203,8 +210,10 @@ for (const seed of seeds) {
       ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)` +
       ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}\n` +
       `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}\n` +
-      `  hydrology: mainLake ${result.hydrology.mainLake ? `${result.hydrology.mainLake.widthTiles}×${result.hydrology.mainLake.heightTiles}` : 'none'}` +
-      ` waterways ${result.hydrology.waterways.length} bridges ${result.hydrology.bridges.length} icePoints ${result.hydrology.icePoints.length}`,
+      `  hydrology: lakes ${result.hydrology.lakes.length} water ${(result.hydrology.waterRatio * 100).toFixed(1)}%` +
+      ` waterways ${result.hydrology.waterways.length} bridges ${result.hydrology.bridges.length} icePoints ${result.hydrology.icePoints.length}\n` +
+      `  ecology: sand ${result.surface.counts.sand} moss ${result.surface.counts.moss}` +
+      ` grass ${result.surface.counts.grass} themes ${result.themes.regions.length} clusters ${result.surface.decorClusters.length}`,
   );
 }
 

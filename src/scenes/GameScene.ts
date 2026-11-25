@@ -20,9 +20,17 @@ import {
 } from '../systems/combat/attack';
 import { CombatTarget } from '../systems/combat/CombatTarget';
 import {
+  directionalEffectRotation,
+  MUZZLE_FLASH_MS,
+  MUZZLE_FLASH_RADIUS_PX,
+  muzzlePoint,
+  PLAYER_RECOIL_SPEED,
+} from '../systems/combat/effectGeometry';
+import {
   ContactAttackGate,
   ENEMY_PLACEHOLDERS,
   chaseVelocityFor,
+  enemyAnimationIds,
   type EnemyPlaceholderConfig,
   type EnemyRosterId,
 } from '../systems/combat/enemyRoster';
@@ -122,9 +130,6 @@ const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 const ENEMY_DEPTH = 9;
-/** 玩家素材帧 32×32、origin 在脚底，枪口/挥砍大约在胸口高度。 */
-const AIM_EFFECT_OFFSET_Y = -20;
-
 /**
  * 特效动画键：交付清单里每张特效表只登记一条动画，这里按素材 id 取第一条，
  * 不把 `muzzle_flash` 这类动画名硬编码进场景。单帧图（弹丸、钩头）不在表内。
@@ -390,7 +395,7 @@ export class GameScene extends Phaser.Scene {
     this.itemContactGate.reset();
     this.itemPairGate.reset();
     this.grid = grid;
-    const terrainLayer = factory.createTerrainLayer(grid);
+    const terrainLayer = factory.createTerrainLayer(grid, activeMap.layerOne?.surface, activeMap.layerOne?.themes);
     this.terrainLayer = terrainLayer;
     const { count: terrainTiles, blockers } = terrainLayer;
     const spawnX = (level.spawn.x_tiles + 0.5) * TILE_SIZE;
@@ -558,6 +563,7 @@ export class GameScene extends Phaser.Scene {
         flashMs: TARGET_FLASH_MS,
         respawnMs: null,
         body,
+        animations: enemyAnimationIds(config.id),
         depth: ENEMY_DEPTH,
         onChange,
       });
@@ -1006,10 +1012,14 @@ export class GameScene extends Phaser.Scene {
       tipContents: layerOne.tipContents ? layerOne.tipContents.length : 0,
       hydrology: layerOne.hydrology ? {
         mainLake: layerOne.hydrology.mainLake,
+        lakes: layerOne.hydrology.lakes.length,
         waterways: layerOne.hydrology.waterways.length,
         bridges: layerOne.hydrology.bridges.length,
         icePoints: layerOne.hydrology.icePoints.length,
+        waterRatio: layerOne.hydrology.waterRatio,
       } : null,
+      surface: layerOne.surface.counts,
+      themes: layerOne.themes.regions.length,
     });
   }
 
@@ -1481,7 +1491,7 @@ export class GameScene extends Phaser.Scene {
     this.applyActorEffects(result.actorEffects);
     this.spawnAreaBurst(center, payloadBudget(definition.payload).radiusPx, definition);
     if (this.isFragile(definition)) {
-      this.spawnEffect(GLASS_SHATTER_TEXTURE, center, { x: 0, y: 0 }, {
+      this.spawnEffect(GLASS_SHATTER_TEXTURE, center, {
         depth: PLACED_DEPTH + 2,
         sizePx: 26,
       });
@@ -1836,7 +1846,7 @@ export class GameScene extends Phaser.Scene {
       const emptyIndex = inventory.slots.findIndex((slot) => slot === null);
       if (emptyIndex >= 0) inventory.assignItemToSlot(itemId, emptyIndex);
     }
-    this.spawnEffect(PICKUP_EFFECT_TEXTURE, center, { x: 0, y: 0 }, {
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, center, {
       depth: PLACED_DEPTH + 3,
       sizePx: 22,
     });
@@ -2163,7 +2173,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!best) {
       const missedAt = { x: player.x + aim.x * rangePx, y: player.y + aim.y * rangePx };
-      this.showTetherRope(this.handPoint({ x: player.x, y: player.y }, aim), missedAt);
+      this.showTetherRope(muzzlePoint({ x: player.x, y: player.y }, aim), missedAt);
       this.dropTetherHook(definition, missedAt);
       this.registry.set('scene.lastTether', {
         itemId: definition.id,
@@ -2177,7 +2187,7 @@ export class GameScene extends Phaser.Scene {
       id: `tether-${this.time.now}`,
       tags: [...definition.tags, 'tether_source'],
     });
-    this.showTetherRope(this.handPoint({ x: player.x, y: player.y }, aim), {
+    this.showTetherRope(muzzlePoint({ x: player.x, y: player.y }, aim), {
       x: best.entity.position.x,
       y: best.entity.position.y,
     });
@@ -2376,9 +2386,8 @@ export class GameScene extends Phaser.Scene {
     if (radiusPx <= 0) return;
     const texture = burstTextureFor(definition.tags);
     const at = { x: center.x, y: center.y };
-    const aim = { x: 0, y: 0 };
     if (texture) {
-      this.spawnEffect(texture, at, aim, {
+      this.spawnEffect(texture, at, {
         depth: PLACED_DEPTH + 1,
         sizePx: Math.max(32, radiusPx * 2),
       });
@@ -2608,9 +2617,10 @@ export class GameScene extends Phaser.Scene {
     if (speed === undefined) throw new Error(`远程武器缺少 projectile_speed：${weapon.id}`);
 
     const origin = { x: player.x, y: player.y };
+    const muzzle = muzzlePoint(origin, aim);
     const projectile = projectiles.create(
-      origin.x,
-      origin.y,
+      muzzle.x,
+      muzzle.y,
       BULLET_TEXTURE,
     ) as Phaser.Physics.Arcade.Image;
     projectile
@@ -2618,12 +2628,17 @@ export class GameScene extends Phaser.Scene {
       .setRotation(Math.atan2(aim.y, aim.x))
       .setVelocity(aim.x * speed, aim.y * speed);
     projectile.setData('bulletId', `bullet-${this.attackSequence}`);
-    projectile.setData('origin', origin);
+    projectile.setData('origin', muzzle);
     projectile.setData('rangePx', requireRange(weapon));
     projectile.setData('damage', weapon.attack.base_damage);
     projectile.setData('impulse', weapon.attack.impulse);
     projectile.setData('weaponId', weapon.id);
     this.spawnMuzzleFlash(origin, aim);
+    const playerBody = player.body as Phaser.Physics.Arcade.Body | null;
+    playerBody?.velocity.set(
+      playerBody.velocity.x - aim.x * PLAYER_RECOIL_SPEED,
+      playerBody.velocity.y - aim.y * PLAYER_RECOIL_SPEED,
+    );
     this.registry.set('scene.lastAttack', {
       weaponId: weapon.id,
       mode: weapon.attack.mode,
@@ -2720,19 +2735,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnMuzzleFlash(origin: Vector2, aim: Vector2): void {
-    this.spawnEffect(MUZZLE_FLASH_TEXTURE, this.handPoint(origin, aim), aim, { sizePx: 24 });
+    const muzzle = muzzlePoint(origin, aim);
+    this.spawnEffect(MUZZLE_FLASH_TEXTURE, muzzle, {
+      sizePx: 24,
+      rotation: directionalEffectRotation(aim, Math.PI),
+    });
+    const glow = this.add
+      .circle(muzzle.x, muzzle.y, MUZZLE_FLASH_RADIUS_PX, 0xffd28a, 0.42)
+      .setDepth(13)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({
+      targets: glow,
+      alpha: 0,
+      scale: 1.5,
+      duration: MUZZLE_FLASH_MS,
+      onComplete: () => glow.destroy(),
+    });
   }
 
   private spawnSlashArc(origin: Vector2, aim: Vector2): void {
-    this.spawnEffect(SLASH_ARC_TEXTURE, this.handPoint(origin, aim), aim, { sizePx: 34 });
-  }
-
-  /** 手点：玩家 origin 在脚底，特效沿瞄准方向前推一点并抬到胸口。 */
-  private handPoint(origin: Vector2, aim: Vector2): Vector2 {
-    return {
-      x: origin.x + aim.x * 14,
-      y: origin.y + aim.y * 14 + AIM_EFFECT_OFFSET_Y,
-    };
+    this.spawnEffect(SLASH_ARC_TEXTURE, muzzlePoint(origin, aim), {
+      sizePx: 34,
+      rotation: directionalEffectRotation(aim, -Math.PI / 2),
+    });
   }
 
   /**
@@ -2742,10 +2767,16 @@ export class GameScene extends Phaser.Scene {
   private spawnEffect(
     texture: string,
     position: Vector2,
-    aim: Vector2,
-    options: { depth?: number; sizePx?: number; fadeMs?: number; delayMs?: number } = {},
+    options: {
+      depth?: number;
+      sizePx?: number;
+      fadeMs?: number;
+      delayMs?: number;
+      rotation?: number;
+    } = {},
   ): void {
     const depth = options.depth ?? 12;
+    const rotation = options.rotation ?? 0;
     const frameSize = this.frameSizeOf(texture);
     const scale = options.sizePx === undefined ? 1 : options.sizePx / Math.max(1, frameSize.width);
     const animationKey = EFFECT_ANIMATIONS.get(texture);
@@ -2754,7 +2785,7 @@ export class GameScene extends Phaser.Scene {
         .image(position.x, position.y, texture)
         .setDepth(depth)
         .setScale(scale)
-        .setRotation(Math.atan2(aim.y, aim.x))
+        .setRotation(rotation)
         .setAlpha(0);
       this.tweens.add({
         targets: still,
@@ -2766,7 +2797,11 @@ export class GameScene extends Phaser.Scene {
       });
       return;
     }
-    const sprite = this.add.sprite(position.x, position.y, texture).setDepth(depth).setScale(scale);
+    const sprite = this.add
+      .sprite(position.x, position.y, texture)
+      .setDepth(depth)
+      .setScale(scale)
+      .setRotation(rotation);
     if (options.delayMs) {
       sprite.setVisible(false);
       this.time.delayedCall(options.delayMs, () => sprite.setVisible(true));
@@ -2896,6 +2931,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (now < status.frozenUntilMs) {
         enemy.target.setVelocity(0, 0);
+        enemy.target.setMotion(0, 0);
         enemy.target.syncLabel();
         continue;
       }
@@ -2913,6 +2949,7 @@ export class GameScene extends Phaser.Scene {
         vy += status.knockbackY;
       }
       enemy.target.setVelocity(vx, vy);
+      enemy.target.setMotion(vx, vy);
       enemy.target.syncLabel();
     }
   }

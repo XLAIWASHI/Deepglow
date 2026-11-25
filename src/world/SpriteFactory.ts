@@ -8,6 +8,9 @@ import {
 import { planWallFaces } from '../systems/map/wallFaces';
 import { chunkIndexOf, planTerrainChunks, type ChunkRect } from '../systems/map/terrainChunks';
 import type { TerrainGrid } from '../systems/map/TerrainGrid';
+import { biomeSurfaceAt, type BiomeSurfacePlan } from '../systems/map/biomeSurface';
+import { shoreFrameForMask, shoreMaskFor } from '../systems/map/shoreFrame';
+import { getThemeAt, getThemeTint, type ThemeDistribution } from '../systems/map/themeDistribution';
 import type { Anchor, FrameSize } from '../types/common';
 import type { AssetFile } from '../types/assets';
 import type { PlayerDefinition } from '../types/gameplay';
@@ -60,6 +63,11 @@ function tileKey(x: number, y: number): string {
   return `${x},${y}`;
 }
 
+function isWaterAt(grid: TerrainGrid, x: number, y: number): boolean {
+  const terrainId = grid.terrainIdAt(x, y);
+  return terrainId === 'shallow_water' || terrainId === 'deep_water';
+}
+
 /**
  * 同一格永远取同一张变体：交付的地面/岩墙是 3 帧「中心变体」样张，
  * 逐格随机会让地图每帧抖动，所以用格坐标哈希而不是运行期随机。
@@ -67,6 +75,29 @@ function tileKey(x: number, y: number): string {
 function variantFrame(xTiles: number, yTiles: number, frameCount: number): number {
   if (frameCount <= 1) return 0;
   return (((xTiles * 73856093) ^ (yTiles * 19349663)) >>> 0) % frameCount;
+}
+
+function terrainTint(
+  x: number,
+  y: number,
+  isWall: boolean,
+  surface: BiomeSurfacePlan | undefined,
+  themes: ThemeDistribution | undefined,
+): number {
+  const biome = surface ? biomeSurfaceAt(surface, x, y) : null;
+  const theme = themes ? getThemeAt(themes, x, y) : null;
+  if (biome === 'sand') return 0xf2d49b;
+  if (biome === 'grass') return theme === 'luminous_fungus' ? 0x8cf5b1 : 0x8ce88b;
+  if (biome === 'moss') return 0x79cf91;
+  if (theme) return getThemeTint(theme);
+  return isWall ? 0x7b8494 : 0xffffff;
+}
+
+function multiplyTint(a: number, b: number): number {
+  const r = Math.round(((a >> 16) & 0xff) * ((b >> 16) & 0xff) / 255);
+  const g = Math.round(((a >> 8) & 0xff) * ((b >> 8) & 0xff) / 255);
+  const blue = Math.round((a & 0xff) * (b & 0xff) / 255);
+  return (r << 16) | (g << 8) | blue;
 }
 
 /** 只把地形与玩家实例化成场景对象；其余资产仅保留内存纹理。 */
@@ -113,13 +144,18 @@ export class SpriteFactory {
    * 地形按分块建，运行期只把视口内的块设为 visible，176×100 不必每帧提交 17600 个对象。
    * 静态碰撞只给「贴着可行走区域的非行走格」：完全被墙包围的内部墙格不可能被玩家或投射物碰到。
    */
-  createTerrainLayer(grid: TerrainGrid): TerrainLayer {
+  createTerrainLayer(
+    grid: TerrainGrid,
+    surface?: BiomeSurfacePlan,
+    themes?: ThemeDistribution,
+  ): TerrainLayer {
     const blockers = this.scene.physics.add.staticGroup();
     const blockerByTile = new Map<string, Phaser.Physics.Arcade.Sprite>();
     const animatedTiles: AnimatedTerrainTile[] = [];
     const chunks = planTerrainChunks(grid.widthTiles, grid.heightTiles, DEFAULT_TERRAIN_CHUNK_TILES);
     const objects: Phaser.GameObjects.GameObject[][] = chunks.map(() => []);
     const shadows: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
+    const grass: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
     let count = 0;
 
     const pushToChunk = (xTiles: number, yTiles: number, obj: Phaser.GameObjects.GameObject): void => {
@@ -140,15 +176,33 @@ export class SpriteFactory {
       return created;
     };
 
+    const grassOfChunk = (xTiles: number, yTiles: number): Phaser.GameObjects.Graphics | null => {
+      const index = chunkIndexOf(chunks, xTiles, yTiles);
+      if (index < 0) return null;
+      const existing = grass[index];
+      if (existing) return existing;
+      const created = this.scene.add.graphics().setDepth(0.5);
+      grass[index] = created;
+      objects[index]?.push(created);
+      return created;
+    };
+
     /**
      * 返回这一格落笔用的帧号与相位：
      * 水体是循环动画格（相位=逐格哈希，帧号先给相位值，之后由 GameScene 统一推），
      * 地面/岩墙是多变体静态格（只取一次，永不轮播）。
      */
-    const tileFrame = (assetId: string, x: number, y: number): { frame: number; frameCount: number; animated: boolean } => {
+    const tileFrame = (
+      assetId: string,
+      x: number,
+      y: number,
+      frameOverride?: number,
+    ): { frame: number; frameCount: number; animated: boolean } => {
       const frameCount = this.frameCounts.get(assetId) ?? 1;
       if (frameCount <= 1) return { frame: 0, frameCount: 1, animated: false };
-      const phase = variantFrame(x, y, frameCount);
+      const phase = frameOverride === undefined
+        ? variantFrame(x, y, frameCount)
+        : Math.max(0, Math.min(frameCount - 1, frameOverride));
       return this.loopAssets.has(assetId)
         ? { frame: phase, frameCount, animated: true }
         : { frame: phase, frameCount, animated: false };
@@ -156,26 +210,52 @@ export class SpriteFactory {
 
     for (let y = 0; y < grid.heightTiles; y += 1) {
       for (let x = 0; x < grid.widthTiles; x += 1) {
-        const assetId = grid.assetIdAt(x, y);
+        const baseAssetId = grid.assetIdAt(x, y);
+        const biome = surface ? biomeSurfaceAt(surface, x, y) : null;
+        const isShore = grid.isWalkable(x, y) && biome === 'sand';
+        const assetId = isShore ? 'terrain_cave_shore' : baseAssetId;
         if (!assetId) continue;
         const centerX = x * TILE_SIZE + TILE_SIZE / 2;
         const centerY = y * TILE_SIZE + TILE_SIZE / 2;
         const isWall = grid.terrainIdAt(x, y) === 'wall';
-        const { frame, frameCount, animated } = tileFrame(assetId, x, y);
+        const tint = terrainTint(x, y, isWall, surface, themes);
+        const shoreFrame = isShore ? shoreFrameForMask(shoreMaskFor({
+          n: isWaterAt(grid, x, y - 1),
+          e: isWaterAt(grid, x + 1, y),
+          s: isWaterAt(grid, x, y + 1),
+          w: isWaterAt(grid, x - 1, y),
+          ne: isWaterAt(grid, x + 1, y - 1),
+          se: isWaterAt(grid, x + 1, y + 1),
+          sw: isWaterAt(grid, x - 1, y + 1),
+          nw: isWaterAt(grid, x - 1, y - 1),
+        })) : undefined;
+        const { frame, frameCount, animated } = tileFrame(assetId, x, y, shoreFrame);
         if (grid.isWalkable(x, y)) {
-          const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(0);
+          const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(0).setTint(tint);
           if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame });
           pushToChunk(x, y, tile);
+          if (biome === 'grass') {
+            const tufts = grassOfChunk(x, y);
+            if (tufts) {
+              const offset = variantFrame(x, y, 3);
+              tufts.fillStyle(0x315f36, 0.9);
+              tufts.fillRect(centerX - 4 + offset, centerY + 1, 1, 3);
+              tufts.fillRect(centerX + 1, centerY - 1, 1, 5);
+              tufts.fillStyle(0x79bd5b, 0.85);
+              tufts.fillRect(centerX - 2 + offset, centerY - 1, 1, 3);
+              tufts.fillRect(centerX + 3, centerY + 1, 1, 2);
+            }
+          }
         } else if (isWall && !bordersWalkable(grid, x, y)) {
           pushToChunk(
             x,
             y,
-            this.scene.add.image(centerX, centerY, assetId, frame).setTint(0x7b8494).setDepth(WALL_TOP_DEPTH),
+            this.scene.add.image(centerX, centerY, assetId, frame).setTint(tint).setDepth(WALL_TOP_DEPTH),
           );
         } else {
           const blocker = blockers.create(centerX, centerY, assetId, frame) as Phaser.Physics.Arcade.Sprite;
           blocker.setDepth(isWall ? WALL_TOP_DEPTH : 0);
-          if (isWall) blocker.setTint(0x7b8494);
+          if (isWall) blocker.setTint(tint);
           blockerByTile.set(tileKey(x, y), blocker);
           // 深水/浅水不轮播（帧号取哈希后固定），但仍是碰撞格，所以不能走 animated 分支。
           if (animated && !isWall) animatedTiles.push({ sprite: blocker, frameCount, offset: frame });
@@ -213,7 +293,7 @@ export class SpriteFactory {
         this.scene.add
           .image(centerX, southTopY, assetId, frame)
           .setOrigin(0.5, 0)
-          .setTint(0x30343b)
+          .setTint(multiplyTint(terrainTint(side.xTiles, side.yTiles, true, surface, themes), 0x30343b))
           .setDepth(WALL_SIDE_DEPTH),
       );
     }

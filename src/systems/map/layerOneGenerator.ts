@@ -23,16 +23,15 @@ import {
   interiorOf,
   joinBlobsToCenter,
   keepComponentAt,
-  placeLake,
   sealBorder,
-  sprinkleShallowWater,
-  widenNarrowPassages,
 } from './caveCarver';
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
-import { generateHydrology, type HydrologyResult } from './hydrology';
-import { distributeThemes, type ThemeDistribution } from './themeDistribution';
+import { generateHydrology, reinforceShoreline, type HydrologyResult } from './hydrology';
+import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
+import { relaxCaveWalls } from './caveRelaxation';
+import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
 import { reachableMask, validateConnectivity } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 import { placeNodes, type PlacedNode } from './nodePlacer';
@@ -104,6 +103,8 @@ export interface LayerOneMapResult {
   readonly hydrology: HydrologyResult;
   /** 生态主题（Step F）：幽暗岩窟 / 荧光菌林 / 地下水域的区域分布。 */
   readonly themes: ThemeDistribution;
+  /** 沙滩、苔藓与草地式生态地表；只影响表现，不改变地面碰撞语义。 */
+  readonly surface: BiomeSurfacePlan;
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
@@ -133,6 +134,7 @@ interface Candidate {
   readonly tipContents: BranchTipContent[];
   readonly hydrology: HydrologyResult;
   readonly themes: ThemeDistribution;
+  readonly surface: BiomeSurfacePlan;
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
@@ -210,6 +212,30 @@ function buildCandidate(
 
   const placement = placeNodes(config, rng);
   failures.push(...placement.failures);
+  if (!placement.nodes.some((node) => node.role === 'supply') || !placement.nodes.some((node) => node.role === 'boss')) {
+    failures.push('节点布置缺少 supply 或 boss，本次候选作废');
+    return {
+      grid,
+      nodes: [],
+      routes: [],
+      trunkSpines: [],
+      branches: [],
+      branchTips: [],
+      tipContents: [],
+      hydrology: { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 },
+      themes: { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions: [], cells: new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255) },
+      surface: emptyBiomeSurfacePlan(grid.widthTiles, grid.heightTiles),
+      caves: [],
+      spawn: { xTiles: 0, yTiles: 0 },
+      bossGate: { xTiles: 0, yTiles: 0 },
+      supplyChest: { xTiles: 0, yTiles: 0 },
+      healPoint: { xTiles: 0, yTiles: 0 },
+      failures,
+      reachableTiles: 0,
+      mask: new Uint8Array(0),
+      usedFallback,
+    };
+  }
   const caves: PlacedCave[] = [];
   const nodes: LayerOneNodeResult[] = [];
   for (const node of placement.nodes) {
@@ -228,24 +254,12 @@ function buildCandidate(
   // 节点包围盒按半径外扩会压到地图边缘，生长与边带擦除因此可能挖穿实心边：先补回来再开湖泊与小路。
   sealBorder(grid, config.marginTiles);
 
-  // 湖泊在小路之前开挖：小路会把湖填出一条通道，因此深水永远不会切断主路线。
-  if (!usedFallback) {
-    for (const node of nodes) {
-      if (node.role !== 'hub' && node.role !== 'boss') continue;
-      if (!rng.chance(config.lakes.chancePerNode)) continue;
-      placeLake(grid, node.interior, rng, config.lakes);
-    }
-  }
-
-  // Step E 主湖水系：主湖 + 连通水道 + 桥/结冰点。回退布局不生水系——那张图要的是「与种子无关且一定出得来」。
-  const hydrology: HydrologyResult = usedFallback
-    ? { mainLake: null, waterways: [], bridges: [], icePoints: [] }
-    : generateHydrology(grid, config, rng);
-
-  // Step F 生态主题：幽暗岩窟 / 荧光菌林 / 地下水域的区域分布。回退布局不分配主题。
-  const themes: ThemeDistribution = usedFallback
-    ? { regions: [] }
-    : distributeThemes(grid, config, rng);
+  // 噪声湖泊在路由之前开挖；路由落笔为地板，因此主路线永远不会被深水截断。
+  let hydrology: HydrologyResult = usedFallback
+    ? { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 }
+    : generateHydrology(grid, config, rng, [
+        ...nodes.map((node) => ({ point: node.center, radiusTiles: node.role === 'supply' || node.role === 'boss' ? 7 : 3 })),
+      ]);
 
   const trunkSpines: CarvedRoutePath[] = [];
   const routeSpines: CarvedRoutePath[] = [];
@@ -282,17 +296,28 @@ function buildCandidate(
       );
   const branchTips = branches.map((branch) => branch.tip);
 
-  // 单格通道加宽：把窄通道加宽到至少 2 格，改善视觉体验
-  if (!usedFallback) {
-    widenNarrowPassages(grid, config.marginTiles);
-  }
+  // 只回填微型岩岛，不再全图盲目加宽洞穴边缘；保留支路和自然裂隙的轮廓。
+  if (!usedFallback) relaxCaveWalls(grid, config.marginTiles, config.caveRelaxation);
 
   const supply = nodeByRole(nodes, 'supply');
   const boss = nodeByRole(nodes, 'boss');
   const spawn = nearestFloorPoint(grid, supply.center, config.marginTiles);
   // 只保留从出生点连得上的一块：生长残留的碎洞、被湖切断的分支都回填成墙，因此不存在走不到的洞穴。
   keepComponentAt(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, spawn);
-  if (!usedFallback) sprinkleShallowWater(grid, rng, config.shallowPuddleTiles);
+  if (!usedFallback) {
+    reinforceShoreline(grid, config, hydrology.bridges);
+    const finalCounts = grid.counts();
+    hydrology = {
+      ...hydrology,
+      waterRatio: (finalCounts.deepWaterTiles + finalCounts.shallowWaterTiles) / (grid.widthTiles * grid.heightTiles),
+    };
+  }
+  const themes: ThemeDistribution = usedFallback
+    ? { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions: [], cells: new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255) }
+    : distributeThemes(grid, config, rng);
+  const surface = usedFallback
+    ? emptyBiomeSurfacePlan(grid.widthTiles, grid.heightTiles)
+    : planBiomeSurfaces(grid, themes, config, rng);
 
   for (const node of nodes) {
     const open = countOpenTiles(grid, node.interior);
@@ -336,6 +361,7 @@ function buildCandidate(
     tipContents: [],
     hydrology,
     themes,
+    surface,
     caves,
     spawn,
     bossGate,
@@ -350,7 +376,8 @@ function buildCandidate(
 
 function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate, attempts: number): LayerOneMapResult {
   const encounters = pickEncounters(config, candidate, mixSeeds(seed, ENEMY_PICK_SALT));
-  const decorCells = pickContentCells(config, candidate, config.content.decorPerThousandTiles, mixSeeds(seed, DECOR_PICK_SALT), ['hub', 'minor']);
+  const decorRng = new SeededRng(mixSeeds(seed, DECOR_PICK_SALT + 1));
+  const decorCells = pickClusteredDecorCells(config, candidate, mixSeeds(seed, DECOR_PICK_SALT));
   const resourcePoints = pickContentCells(
     config,
     candidate,
@@ -368,7 +395,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     ...decorCells.map(
       (cell, index): ObjectPlacement => ({
         instance_id: `decor_${index + 1}`,
-        definition_id: DECOR_OBJECT_IDS[index % DECOR_OBJECT_IDS.length] ?? 'crystal_cluster',
+        definition_id: decorDefinitionFor(candidate, cell, decorRng),
         x_tiles: cell.xTiles,
         y_tiles: cell.yTiles,
       }),
@@ -379,7 +406,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
         content.kind === 'decor'
           ? {
               instance_id: `decor_branch_${index + 1}`,
-              definition_id: DECOR_OBJECT_IDS[index % DECOR_OBJECT_IDS.length] ?? 'crystal_cluster',
+              definition_id: decorDefinitionFor(candidate, content.point, decorRng),
               x_tiles: content.point.xTiles,
               y_tiles: content.point.yTiles,
             }
@@ -432,7 +459,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     random_points: [],
     initial_map_state: { terrain_overrides: [], timers: [] },
     certainty: 'tbd',
-    tbd_refs: ['D11', 'D28', 'D29'],
+    tbd_refs: ['D11', 'D28', 'D29', 'D38'],
     notes: candidate.usedFallback
       ? `种子 ${seed} 的随机生成未通过校验，回退到固定敞开布局（D28/D29）`
       : `节点与拓扑由种子随机推导 + 腔体竞争生长；种子 ${seed}，第 ${attempts} 次尝试通过（D29）`,
@@ -456,6 +483,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     tipContents,
     hydrology: candidate.hydrology,
     themes: candidate.themes,
+    surface: candidate.surface,
     encounters: [...encounters, ...tipEncounters],
     resourcePoints: [...resourcePoints, ...tipResources],
     caves: candidate.caves,
@@ -499,6 +527,80 @@ function pickEncounters(config: LayerOneMapConfig, candidate: Candidate, rngSeed
     }
   }
   return encounters;
+}
+
+function pickClusteredDecorCells(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  rngSeed: number,
+): TilePoint[] {
+  const rng = new SeededRng(rngSeed);
+  const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
+  const quota = allocateByArea(hostNodes, layerOneDensityCount(config, config.content.decorPerThousandTiles));
+  const cells: TilePoint[] = [];
+  const taken = new Set<number>();
+  for (const node of hostNodes) {
+    const wanted = quota.get(node.id) ?? 0;
+    if (wanted <= 0) continue;
+    const clusters = candidate.surface.decorClusters.filter((cluster) =>
+      cluster.point.xTiles >= node.interior.xTiles && cluster.point.xTiles < node.interior.xTiles + node.interior.widthTiles &&
+      cluster.point.yTiles >= node.interior.yTiles && cluster.point.yTiles < node.interior.yTiles + node.interior.heightTiles,
+    );
+    for (let index = clusters.length - 1; index > 0; index -= 1) {
+      const swap = rng.intBelow(index + 1);
+      const temp = clusters[index];
+      const other = clusters[swap];
+      if (temp && other) {
+        clusters[index] = other;
+        clusters[swap] = temp;
+      }
+    }
+    const before = cells.length;
+    for (const cluster of clusters) {
+      if (cells.length - before >= wanted) break;
+      const radius = rng.rangeInclusive(config.ecology.decorClusterRadiusTiles[0], config.ecology.decorClusterRadiusTiles[1]);
+      const clusterSize = rng.rangeInclusive(config.ecology.decorClusterSize[0], config.ecology.decorClusterSize[1]);
+      const nearby: TilePoint[] = [];
+      for (let y = cluster.point.yTiles - radius; y <= cluster.point.yTiles + radius; y += 1) {
+        for (let x = cluster.point.xTiles - radius; x <= cluster.point.xTiles + radius; x += 1) {
+          if (x < node.interior.xTiles || y < node.interior.yTiles || x >= node.interior.xTiles + node.interior.widthTiles || y >= node.interior.yTiles + node.interior.heightTiles) continue;
+          const index = y * candidate.grid.widthTiles + x;
+          if (taken.has(index) || candidate.mask[index] !== 1 || candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
+          nearby.push({ xTiles: x, yTiles: y });
+        }
+      }
+      nearby.sort((a, b) =>
+        Math.abs(a.xTiles - cluster.point.xTiles) + Math.abs(a.yTiles - cluster.point.yTiles) -
+        Math.abs(b.xTiles - cluster.point.xTiles) - Math.abs(b.yTiles - cluster.point.yTiles),
+      );
+      for (const point of nearby.slice(0, clusterSize)) {
+        if (cells.length - before >= wanted) break;
+        const index = point.yTiles * candidate.grid.widthTiles + point.xTiles;
+        if (taken.has(index)) continue;
+        taken.add(index);
+        cells.push(point);
+      }
+    }
+    if (cells.length - before < wanted) {
+      for (const point of pickCells(candidate, node.interior, wanted - (cells.length - before), rng, 2)) {
+        const index = point.yTiles * candidate.grid.widthTiles + point.xTiles;
+        if (taken.has(index)) continue;
+        taken.add(index);
+        cells.push(point);
+      }
+    }
+  }
+  return cells;
+}
+
+function decorDefinitionFor(candidate: Candidate, point: TilePoint, rng: SeededRng): string {
+  const surface = biomeSurfaceAt(candidate.surface, point.xTiles, point.yTiles);
+  const theme = getThemeAt(candidate.themes, point.xTiles, point.yTiles);
+  let pool: readonly string[] = DECOR_OBJECT_IDS;
+  if (surface === 'grass' || surface === 'moss') pool = ['glow_mushroom', 'crystal_cluster', 'ancient_rubble'];
+  else if (surface === 'sand') pool = ['bone_pile', 'ancient_rubble', 'metal_scrap'];
+  else if (theme === 'underground_water') pool = ['crystal_cluster', 'metal_scrap', 'ancient_rubble'];
+  return rng.pick(pool) ?? 'crystal_cluster';
 }
 
 /** 装饰与资源点只落在探索节点，模块 4/5 之前不进交互逻辑，仅保证点位可达。 */

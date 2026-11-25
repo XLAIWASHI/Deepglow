@@ -148,24 +148,52 @@ export interface BranchConfig {
   readonly tipContentRadiusTiles: number;
 }
 
+export interface HydrologyConfig {
+  readonly lakeCount: readonly [number, number];
+  readonly lakeWidthTiles: readonly [number, number];
+  readonly lakeHeightTiles: readonly [number, number];
+  readonly lakeNoiseAmplitude: number;
+  readonly deepThreshold: number;
+  readonly shallowThreshold: number;
+  readonly minFloorRatio: number;
+  readonly maxWaterRatio: number;
+  readonly lakeSpacingTiles: number;
+  readonly shallowRingTiles: readonly [number, number];
+  readonly waterwayCount: readonly [number, number];
+  readonly waterwayWidthTiles: readonly [number, number];
+  readonly waterwayMaxLengthTiles: number;
+  readonly crossingEveryTiles: number;
+  readonly bridgeRatio: number;
+}
+
 export interface LakeConfig {
-  readonly minWidthTiles: number;
-  readonly maxWidthTiles: number;
-  readonly minHeightTiles: number;
-  readonly maxHeightTiles: number;
-  /** 每个 hub/boss 节点开出深水湖的概率。 */
-  readonly chancePerNode: number;
-  /** Step E 主湖水系配置（可选，不填则用默认值）。 */
-  readonly hydrology?: {
-    readonly mainLakeWidthTiles: readonly [number, number];
-    readonly mainLakeHeightTiles: readonly [number, number];
-    readonly mainLakeCoreRatio: number;
-    readonly waterwayCount: readonly [number, number];
-    readonly waterwayWidthTiles: number;
-    readonly waterwayMaxLengthTiles: number;
-    readonly crossingEveryTiles: number;
-    readonly bridgeRatio: number;
-  };
+  readonly hydrology: HydrologyConfig;
+}
+
+export interface TerrainNoiseConfig {
+  readonly seedSalt: number;
+  readonly lakeScale: number;
+  readonly waterwayScale: number;
+  readonly ecologyScale: number;
+  readonly ecologyDetailScale: number;
+  readonly octaves: number;
+  readonly persistence: number;
+}
+
+export interface CaveRelaxationConfig {
+  readonly maxIsolatedWallTiles: number;
+  readonly minWalkableNeighbours: number;
+}
+
+export interface EcologyConfig {
+  readonly mossThreshold: number;
+  readonly grassThreshold: number;
+  readonly beachWidthTiles: readonly [number, number];
+  readonly themeRegionCount: readonly [number, number];
+  readonly themeRadiusTiles: readonly [number, number];
+  readonly themeNoiseAmplitude: number;
+  readonly decorClusterRadiusTiles: readonly [number, number];
+  readonly decorClusterSize: readonly [number, number];
 }
 
 /** 内容密度按地图面积推导，因此换尺寸不需要换一批常量。 */
@@ -249,11 +277,12 @@ export interface LayerOneMapConfig {
   readonly nodes: NodeLayoutConfig;
   readonly routes: RouteGraphConfig;
   readonly content: ContentDensity;
-  /** 装饰性浅滩格数：可走，连通性中性，只用于地形变化。 */
-  readonly shallowPuddleTiles: number;
   /** 支路（窄裂隙 + 末端小腔 + 强制内容点）：V1.0 §3.3/§3.5。 */
   readonly branches: BranchConfig;
   readonly lakes: LakeConfig;
+  readonly noise: TerrainNoiseConfig;
+  readonly caveRelaxation: CaveRelaxationConfig;
+  readonly ecology: EcologyConfig;
   readonly enemies: EnemyDistribution;
   readonly maxAttempts: number;
   readonly defaultSeed: number;
@@ -404,24 +433,47 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     // 末端内容点搜索半径：4 格内找不到可行走格就放弃这条支路。
     tipContentRadiusTiles: 4,
   },
-  shallowPuddleTiles: 60,
   lakes: {
-    minWidthTiles: 4,
-    maxWidthTiles: 9,
-    minHeightTiles: 3,
-    maxHeightTiles: 6,
-    chancePerNode: 0.55,
-    // Step E 主湖水系：30×25 格边界框，深水核 70%，3–6 条水道，每 8 格放一个桥/结冰点。
     hydrology: {
-      mainLakeWidthTiles: [25, 35],
-      mainLakeHeightTiles: [20, 30],
-      mainLakeCoreRatio: 0.7,
-      waterwayCount: [3, 6],
-      waterwayWidthTiles: 2,
-      waterwayMaxLengthTiles: 40,
+      lakeCount: [3, 3],
+      lakeWidthTiles: [20, 35],
+      lakeHeightTiles: [20, 35],
+      lakeNoiseAmplitude: 0.38,
+      deepThreshold: 0.56,
+      shallowThreshold: 0.92,
+      minFloorRatio: 0.18,
+      maxWaterRatio: 0.16,
+      lakeSpacingTiles: 8,
+      shallowRingTiles: [1, 2],
+      waterwayCount: [2, 3],
+      waterwayWidthTiles: [2, 3],
+      waterwayMaxLengthTiles: 128,
       crossingEveryTiles: 8,
-      bridgeRatio: 0.5,
+      bridgeRatio: 0.55,
     },
+  },
+  noise: {
+    seedSalt: 0x4d38,
+    lakeScale: 0.055,
+    waterwayScale: 0.08,
+    ecologyScale: 0.045,
+    ecologyDetailScale: 0.14,
+    octaves: 3,
+    persistence: 0.52,
+  },
+  caveRelaxation: {
+    maxIsolatedWallTiles: 6,
+    minWalkableNeighbours: 5,
+  },
+  ecology: {
+    mossThreshold: 0.42,
+    grassThreshold: 0.55,
+    beachWidthTiles: [1, 2],
+    themeRegionCount: [3, 5],
+    themeRadiusTiles: [18, 42],
+    themeNoiseAmplitude: 0.22,
+    decorClusterRadiusTiles: [2, 4],
+    decorClusterSize: [2, 4],
   },
   enemies: {
     enemyIds: ['glow_beetle', 'green_slime', 'burrowing_worm'],
@@ -462,8 +514,10 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   validateRouteGraph(config.routes);
   validateBranches(config.branches);
   validateContentDensity(config.content);
-  if (config.shallowPuddleTiles < 0) throw new LayerOneMapConfigError('浅滩格数不能为负');
-  validateLakes(config.lakes);
+  validateHydrology(config.lakes.hydrology);
+  validateNoise(config.noise);
+  validateCaveRelaxation(config.caveRelaxation);
+  validateEcology(config.ecology);
   if (config.enemies.enemyIds.length === 0) throw new LayerOneMapConfigError('敌人分布缺少 enemyIds');
   validateCaveGrowth(config.caveGrowth);
 }
@@ -645,14 +699,69 @@ function validateContentDensity(content: ContentDensity): void {
   }
 }
 
-function validateLakes(lake: LakeConfig): void {
-  if (lake.minWidthTiles < 2 || lake.minHeightTiles < 2) throw new LayerOneMapConfigError('深水湖最小尺寸至少 2×2');
-  if (lake.minWidthTiles > lake.maxWidthTiles || lake.minHeightTiles > lake.maxHeightTiles) {
-    throw new LayerOneMapConfigError('深水湖最大尺寸不能小于最小尺寸');
+function validateHydrology(hydrology: HydrologyConfig): void {
+  requireCountRange(hydrology.lakeCount, 'lakes.hydrology.lakeCount');
+  if (hydrology.lakeCount[0] < 1) throw new LayerOneMapConfigError('lakeCount 下限至少 1');
+  requireSizeRange(hydrology.lakeWidthTiles, 'lakes.hydrology.lakeWidthTiles');
+  requireSizeRange(hydrology.lakeHeightTiles, 'lakes.hydrology.lakeHeightTiles');
+  if (hydrology.lakeNoiseAmplitude < 0 || hydrology.lakeNoiseAmplitude > 0.8) {
+    throw new LayerOneMapConfigError('lakeNoiseAmplitude 必须在 0..0.8');
   }
-  if (lake.chancePerNode < 0 || lake.chancePerNode > 1) {
-    throw new LayerOneMapConfigError('lakes.chancePerNode 必须在 0..1');
+  if (hydrology.deepThreshold <= 0 || hydrology.deepThreshold >= hydrology.shallowThreshold || hydrology.shallowThreshold > 1) {
+    throw new LayerOneMapConfigError('深水/浅水阈值必须满足 0 < deepThreshold < shallowThreshold <= 1');
   }
+  if (hydrology.minFloorRatio < 0 || hydrology.minFloorRatio > 1) {
+    throw new LayerOneMapConfigError('minFloorRatio 必须在 0..1');
+  }
+  if (hydrology.maxWaterRatio <= 0 || hydrology.maxWaterRatio > 0.5) {
+    throw new LayerOneMapConfigError('maxWaterRatio 必须在 (0,0.5]');
+  }
+  if (hydrology.lakeSpacingTiles < 0) throw new LayerOneMapConfigError('lakeSpacingTiles 不能为负');
+  requireSizeRange(hydrology.shallowRingTiles, 'lakes.hydrology.shallowRingTiles');
+  requireCountRange(hydrology.waterwayCount, 'lakes.hydrology.waterwayCount');
+  requireSizeRange(hydrology.waterwayWidthTiles, 'lakes.hydrology.waterwayWidthTiles');
+  if (hydrology.waterwayMaxLengthTiles < 1) throw new LayerOneMapConfigError('waterwayMaxLengthTiles 至少 1');
+  if (hydrology.crossingEveryTiles < 1) throw new LayerOneMapConfigError('crossingEveryTiles 至少 1');
+  if (hydrology.bridgeRatio < 0 || hydrology.bridgeRatio > 1) {
+    throw new LayerOneMapConfigError('bridgeRatio 必须在 0..1');
+  }
+}
+
+function validateNoise(noise: TerrainNoiseConfig): void {
+  if (!Number.isFinite(noise.seedSalt)) throw new LayerOneMapConfigError('noise.seedSalt 必须是有限数');
+  for (const key of ['lakeScale', 'waterwayScale', 'ecologyScale', 'ecologyDetailScale'] as const) {
+    if (noise[key] <= 0) throw new LayerOneMapConfigError(`noise.${key} 必须为正`);
+  }
+  if (!Number.isInteger(noise.octaves) || noise.octaves < 1 || noise.octaves > 6) {
+    throw new LayerOneMapConfigError('noise.octaves 必须是 1..6 的整数');
+  }
+  if (noise.persistence <= 0 || noise.persistence >= 1) {
+    throw new LayerOneMapConfigError('noise.persistence 必须在 (0,1)');
+  }
+}
+
+function validateCaveRelaxation(relaxation: CaveRelaxationConfig): void {
+  if (!Number.isInteger(relaxation.maxIsolatedWallTiles) || relaxation.maxIsolatedWallTiles < 0) {
+    throw new LayerOneMapConfigError('maxIsolatedWallTiles 必须是非负整数');
+  }
+  if (!Number.isInteger(relaxation.minWalkableNeighbours) || relaxation.minWalkableNeighbours < 1 || relaxation.minWalkableNeighbours > 8) {
+    throw new LayerOneMapConfigError('minWalkableNeighbours 必须在 1..8');
+  }
+}
+
+function validateEcology(ecology: EcologyConfig): void {
+  if (ecology.mossThreshold < 0 || ecology.mossThreshold >= ecology.grassThreshold || ecology.grassThreshold > 1) {
+    throw new LayerOneMapConfigError('生态阈值必须满足 0 <= mossThreshold < grassThreshold <= 1');
+  }
+  requireSizeRange(ecology.beachWidthTiles, 'ecology.beachWidthTiles');
+  requireCountRange(ecology.themeRegionCount, 'ecology.themeRegionCount');
+  if (ecology.themeRegionCount[0] < 1) throw new LayerOneMapConfigError('themeRegionCount 下限至少 1');
+  requireSizeRange(ecology.themeRadiusTiles, 'ecology.themeRadiusTiles');
+  if (ecology.themeNoiseAmplitude < 0 || ecology.themeNoiseAmplitude > 0.8) {
+    throw new LayerOneMapConfigError('themeNoiseAmplitude 必须在 0..0.8');
+  }
+  requireSizeRange(ecology.decorClusterRadiusTiles, 'ecology.decorClusterRadiusTiles');
+  requireSizeRange(ecology.decorClusterSize, 'ecology.decorClusterSize');
 }
 
 function validateCaveGrowth(growth: CaveGrowthConfig): void {

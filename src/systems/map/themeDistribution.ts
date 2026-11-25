@@ -1,103 +1,109 @@
-import type { LayerOneMapConfig, TileRect } from './mapConfig';
-import type { TileCellGrid } from './caveCarver';
+import type { LayerOneMapConfig, TilePoint, TileRect } from './mapConfig';
+import { CELL_FLOOR, CELL_SHALLOW_WATER, type TileCellGrid } from './caveCarver';
 import type { SeededRng } from './seededRandom';
-
-/**
- * 生态主题（Step F）：幽暗岩窟 / 荧光菌林 / 地下水域。
- * 按 V1.0 口径，主题是可在任意位置出现、可交错的风格标签，不是固定区域。
- */
+import { sampleTerrainNoise } from './terrainNoise';
 
 export type EcologicalTheme = 'dark_rock' | 'luminous_fungus' | 'underground_water';
+
+const THEMES: readonly EcologicalTheme[] = ['dark_rock', 'luminous_fungus', 'underground_water'];
+const THEME_CODES: Readonly<Record<EcologicalTheme, number>> = { dark_rock: 0, luminous_fungus: 1, underground_water: 2 };
 
 export interface ThemeRegion {
   readonly theme: EcologicalTheme;
   readonly bounds: TileRect;
+  readonly center: TilePoint;
+  readonly radiusXTiles: number;
+  readonly radiusYTiles: number;
 }
 
 export interface ThemeDistribution {
+  readonly widthTiles: number;
+  readonly heightTiles: number;
   readonly regions: readonly ThemeRegion[];
+  /** 逐格主主题；0=dark_rock，1=luminous_fungus，2=underground_water，255=未覆盖。 */
+  readonly cells: Uint8Array;
 }
 
-/**
- * 为地图分配生态主题区域。
- * 算法：将地图分成 3-5 个大区域，每个区域随机分配一个主题，允许重叠交错。
- */
+/** 以真实可行走格为种子生成噪声椭圆区域，避免把主题标签贴到纯墙区。 */
 export function distributeThemes(
   grid: TileCellGrid,
   config: LayerOneMapConfig,
   rng: SeededRng,
 ): ThemeDistribution {
-  const regionCount = rng.rangeInclusive(3, 5);
-  const regions: ThemeRegion[] = [];
-  const themes: EcologicalTheme[] = ['dark_rock', 'luminous_fungus', 'underground_water'];
-  
-  for (let i = 0; i < regionCount; i += 1) {
-    const theme = themes[rng.intBelow(themes.length)] ?? 'dark_rock';
-    const region = generateThemeRegion(grid, config, rng, theme);
-    if (region) {
-      regions.push(region);
+  const pool: TilePoint[] = [];
+  for (let y = config.marginTiles; y < grid.heightTiles - config.marginTiles; y += 1) {
+    for (let x = config.marginTiles; x < grid.widthTiles - config.marginTiles; x += 1) {
+      const cell = grid.cellAt(x, y);
+      if (cell === CELL_FLOOR || cell === CELL_SHALLOW_WATER) pool.push({ xTiles: x, yTiles: y });
     }
   }
-  
-  return { regions };
+
+  const count = rng.rangeInclusive(config.ecology.themeRegionCount[0], config.ecology.themeRegionCount[1]);
+  const regions: ThemeRegion[] = [];
+  for (let index = 0; index < count && pool.length > 0; index += 1) {
+    const center = pool[rng.intBelow(pool.length)];
+    if (!center) continue;
+    const radiusX = rng.rangeInclusive(config.ecology.themeRadiusTiles[0], config.ecology.themeRadiusTiles[1]);
+    const radiusY = Math.max(8, Math.round(radiusX * rng.rangeInclusive(60, 90) / 100));
+    const bounds = {
+      xTiles: Math.max(config.marginTiles, center.xTiles - radiusX),
+      yTiles: Math.max(config.marginTiles, center.yTiles - radiusY),
+      widthTiles: Math.min(grid.widthTiles - config.marginTiles, center.xTiles + radiusX + 1) - Math.max(config.marginTiles, center.xTiles - radiusX),
+      heightTiles: Math.min(grid.heightTiles - config.marginTiles, center.yTiles + radiusY + 1) - Math.max(config.marginTiles, center.yTiles - radiusY),
+    };
+    if (bounds.widthTiles <= 0 || bounds.heightTiles <= 0) continue;
+    regions.push({
+      theme: THEMES[index % THEMES.length] ?? 'dark_rock',
+      bounds,
+      center,
+      radiusXTiles: radiusX,
+      radiusYTiles: radiusY,
+    });
+  }
+
+  const cells = new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255);
+  const influence = new Float32Array(cells.length);
+  for (const region of regions) {
+    const seed = rng.nextUint32() ^ config.noise.seedSalt;
+    for (let y = region.bounds.yTiles; y < region.bounds.yTiles + region.bounds.heightTiles; y += 1) {
+      for (let x = region.bounds.xTiles; x < region.bounds.xTiles + region.bounds.widthTiles; x += 1) {
+        const cell = grid.cellAt(x, y);
+        if (cell !== CELL_FLOOR && cell !== CELL_SHALLOW_WATER) continue;
+        const nx = (x - region.center.xTiles) / Math.max(1, region.radiusXTiles);
+        const ny = (y - region.center.yTiles) / Math.max(1, region.radiusYTiles);
+        const noise = sampleTerrainNoise(x, y, config.noise.ecologyScale * 1.7, seed, config.noise) - 0.5;
+        const distance = Math.sqrt(nx * nx + ny * ny) + noise * config.ecology.themeNoiseAmplitude;
+        if (distance > 1) continue;
+        const score = 1 - distance;
+        const index = y * grid.widthTiles + x;
+        if (score <= (influence[index] ?? 0)) continue;
+        influence[index] = score;
+        cells[index] = THEME_CODES[region.theme];
+      }
+    }
+  }
+  return { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions, cells };
 }
 
-function generateThemeRegion(
-  grid: TileCellGrid,
-  config: LayerOneMapConfig,
-  rng: SeededRng,
-  theme: EcologicalTheme,
-): ThemeRegion | null {
-  const margin = config.marginTiles + 4;
-  const minWidth = Math.floor(grid.widthTiles / 4);
-  const maxWidth = Math.floor(grid.widthTiles / 2);
-  const minHeight = Math.floor(grid.heightTiles / 4);
-  const maxHeight = Math.floor(grid.heightTiles / 2);
-  
-  const width = rng.rangeInclusive(minWidth, maxWidth);
-  const height = rng.rangeInclusive(minHeight, maxHeight);
-  
-  const x = rng.rangeInclusive(margin, grid.widthTiles - width - margin);
-  const y = rng.rangeInclusive(margin, grid.heightTiles - height - margin);
-  
-  return {
-    theme,
-    bounds: { xTiles: x, yTiles: y, widthTiles: width, heightTiles: height },
-  };
-}
-
-/**
- * 查询某格的主主题（取第一个覆盖该格的区域）。
- */
-export function getThemeAt(
-  distribution: ThemeDistribution,
-  xTiles: number,
-  yTiles: number,
-): EcologicalTheme | null {
+export function getThemeAt(distribution: ThemeDistribution, xTiles: number, yTiles: number): EcologicalTheme | null {
+  if (xTiles < 0 || yTiles < 0 || xTiles >= distribution.widthTiles || yTiles >= distribution.heightTiles) return null;
+  if (distribution.cells.length === distribution.widthTiles * distribution.heightTiles) {
+    const code = distribution.cells[yTiles * distribution.widthTiles + xTiles] ?? 255;
+    return THEMES[code ?? 255] ?? null;
+  }
   for (const region of distribution.regions) {
     const { bounds } = region;
-    if (
-      xTiles >= bounds.xTiles &&
-      xTiles < bounds.xTiles + bounds.widthTiles &&
-      yTiles >= bounds.yTiles &&
-      yTiles < bounds.yTiles + bounds.heightTiles
-    ) {
+    if (xTiles >= bounds.xTiles && xTiles < bounds.xTiles + bounds.widthTiles && yTiles >= bounds.yTiles && yTiles < bounds.yTiles + bounds.heightTiles) {
       return region.theme;
     }
   }
   return null;
 }
 
-/**
- * 获取主题的 tint 颜色（用于渲染）。
- */
 export function getThemeTint(theme: EcologicalTheme): number {
   switch (theme) {
-    case 'dark_rock':
-      return 0x444455; // 深灰蓝
-    case 'luminous_fungus':
-      return 0x3ED6B0; // 青绿荧光
-    case 'underground_water':
-      return 0x4488AA; // 蓝绿
+    case 'dark_rock': return 0x7d8496;
+    case 'luminous_fungus': return 0x78cfa4;
+    case 'underground_water': return 0x74a8bb;
   }
 }

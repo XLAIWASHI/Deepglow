@@ -1,6 +1,14 @@
 import type Phaser from 'phaser';
+import { animationKeyFor } from '../../assets/animations';
 import type { ArcadeBodyGeometry } from '../physics/arcadeBody';
 import { Damageable, type DamageResult } from './health';
+
+export interface CombatTargetAnimations {
+  idle?: string;
+  move?: string;
+  hurt?: string;
+  death?: string;
+}
 
 export interface CombatTargetOptions {
   id: string;
@@ -15,6 +23,7 @@ export interface CombatTargetOptions {
   respawnMs?: number | null;
   depth?: number;
   body?: ArcadeBodyGeometry;
+  animations?: CombatTargetAnimations;
   immovable?: boolean;
   onChange?: (target: CombatTarget) => void;
 }
@@ -38,7 +47,7 @@ export class CombatTarget {
   readonly id: string;
   readonly assetId: string;
   readonly maxHp: number;
-  readonly sprite: Phaser.Physics.Arcade.Image;
+  readonly sprite: Phaser.Physics.Arcade.Sprite;
 
   private readonly scene: Phaser.Scene;
   private readonly state: Damageable;
@@ -51,6 +60,8 @@ export class CombatTarget {
   private readonly initialX: number;
   private readonly initialY: number;
   private readonly onChange?: (target: CombatTarget) => void;
+  private readonly animations?: CombatTargetAnimations;
+  private moving = false;
   private flashTimer?: Phaser.Time.TimerEvent;
   private deathTimer?: Phaser.Time.TimerEvent;
   private respawnTimer?: Phaser.Time.TimerEvent;
@@ -68,9 +79,10 @@ export class CombatTarget {
     this.flashMs = options.flashMs ?? DEFAULT_FLASH_MS;
     this.respawnMs = options.respawnMs ?? null;
     this.onChange = options.onChange;
+    this.animations = options.animations;
 
     this.sprite = scene.physics.add
-      .image(options.x, options.y, options.texture)
+      .sprite(options.x, options.y, options.texture)
       .setOrigin(0.5, 1)
       .setDepth(options.depth ?? 8);
     const body = this.sprite.body;
@@ -99,6 +111,7 @@ export class CombatTarget {
         .setOrigin(0.5, 1)
         .setDepth((options.depth ?? 8) + LABEL_DEPTH_OFFSET);
     }
+    this.playAnimation(this.animations?.idle);
   }
 
   get hp(): number {
@@ -127,12 +140,22 @@ export class CombatTarget {
 
     this.flash();
     this.updateLabel();
+    const animationId = result.died ? this.animations?.death : this.animations?.hurt;
+    const animationKey = this.playAnimation(animationId);
     if (result.died) {
-      if (this.flashMs > 0) {
+      if (animationKey) {
+        this.sprite.once(`animationcomplete-${animationKey}`, () => this.hide());
+      } else if (this.flashMs > 0) {
         this.deathTimer = this.scene.time.delayedCall(this.flashMs, () => this.hide());
       } else {
         this.hide();
       }
+    } else if (animationKey) {
+      this.sprite.once(`animationcomplete-${animationKey}`, () => {
+        if (this.alive) {
+          this.playAnimation(this.moving ? this.animations?.move : this.animations?.idle);
+        }
+      });
     }
     this.onChange?.(this);
     return result;
@@ -146,6 +169,22 @@ export class CombatTarget {
     this.body.setVelocity(x, y);
   }
 
+  setMotion(vx: number, vy: number): void {
+    if (!this.alive) return;
+    if (Math.abs(vx) > 0.5) this.sprite.setFlipX(vx < 0);
+    const moving = Math.hypot(vx, vy) > 0.5;
+    if (moving === this.moving) {
+      const moveId = this.animations?.move;
+      const moveKey = moveId ? animationKeyFor(this.assetId, moveId) : null;
+      if (moving && moveKey && this.sprite.anims.currentAnim?.key === moveKey && !this.sprite.anims.isPlaying) {
+        this.playAnimation(moveId);
+      }
+      return;
+    }
+    this.moving = moving;
+    this.playAnimation(moving ? this.animations?.move : this.animations?.idle);
+  }
+
   syncLabel(): void {
     this.label?.setPosition(this.sprite.x, this.sprite.y + this.labelOffsetY);
   }
@@ -156,6 +195,7 @@ export class CombatTarget {
     this.deathTimer = undefined;
     this.body.setVelocity(0, 0);
     this.body.enable = false;
+    this.sprite.anims.stop();
     this.sprite.setActive(false).setVisible(false).clearTint();
     this.label?.setVisible(false);
     this.onChange?.(this);
@@ -177,6 +217,8 @@ export class CombatTarget {
     this.label?.setVisible(true);
     this.updateLabel();
     this.syncLabel();
+    this.moving = false;
+    this.playAnimation(this.animations?.idle);
     this.onChange?.(this);
   }
 
@@ -199,6 +241,16 @@ export class CombatTarget {
     this.respawnTimer?.remove(false);
     this.label?.destroy();
     this.sprite.destroy();
+  }
+
+  private playAnimation(animationId: string | undefined): string | null {
+    if (!animationId) return null;
+    const key = animationKeyFor(this.assetId, animationId);
+    if (!this.scene.anims.exists(key)) return null;
+    if (this.sprite.anims.currentAnim?.key !== key || !this.sprite.anims.isPlaying) {
+      this.sprite.play(key, true);
+    }
+    return key;
   }
 
   private flash(): void {
