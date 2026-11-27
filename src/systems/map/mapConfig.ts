@@ -185,7 +185,11 @@ export interface CaveRelaxationConfig {
 export interface EcologyConfig {
   readonly mossThreshold: number;
   readonly grassThreshold: number;
-  readonly beachWidthTiles: readonly [number, number];
+  // I29 / 设计 1.1 §8：水边直接接草/岩，不铺沙滩；旧 beachWidthTiles 已删除，只保留距水湿度场。
+  /** tbd / D42：湿度归一化距离尺度（格）；达到该距离后湿度为 0。 */
+  readonly waterDistanceScaleTiles: number;
+  /** tbd / D42：湿度对 coarse/fine 生态噪声的最大加权值。 */
+  readonly waterMoistureWeight: number;
   readonly themeRegionCount: readonly [number, number];
   readonly themeRadiusTiles: readonly [number, number];
   readonly themeNoiseAmplitude: number;
@@ -205,6 +209,48 @@ export interface ContentDensity {
 
 export interface EnemyDistribution {
   readonly enemyIds: readonly string[];
+}
+
+/**
+ * 检查点 4a（I28/I40/I10）：内容落位规则。全部为工程值（设计 1.1 §8「关键空间按玩家/敌人/Boss 碰撞体检查」），
+ * 登记在 docs/实现问题清单.md §6，可直接调参。
+ */
+export interface ContentPlacementConfig {
+  /**
+   * I40：出生安全腔——任何敌人（含桃金、支路遭遇、Boss 场遭遇）的出生格中心到玩家出生格中心的最小像素距离。
+   * 取值须 ≥ 全部敌人中最大的「索敌距离 + 敌人碰撞半径 + 玩家碰撞体半对角」，由测试按 enemies.json 实际数据校验。
+   */
+  readonly spawnEnemyExclusionPx: number;
+  /** 出生点周围留给玩家的空方块半径（格）；任何内容都不得落入。 */
+  readonly spawnClearanceTiles: number;
+  /** 体型落位半径（格，Chebyshev）：锚点为中心的 (2r+1)² 方块。由测试按碰撞体实际尺寸校验下限。 */
+  readonly footprintTiles: {
+    readonly enemy: number;
+    readonly boss: number;
+    readonly exit: number;
+    readonly prop: number;
+    readonly resource: number;
+    readonly decor: number;
+  };
+}
+
+export interface WeightedObjectSpec {
+  readonly objectId: string;
+  readonly weight: number;
+}
+
+/** I28：交互物（机关/可燃物/金属件）按面积与生态主题生成，取代旧「前六个遭遇点硬塞 formalProps」。 */
+export interface InteractableConfig {
+  /** 每 1000 格地图面积对应的交互物数量（只落在 hub/minor 探索腔，不进出生腔与 Boss 腔）。 */
+  readonly perThousandTiles: number;
+  /** 按落点所在生态主题选对象；不在任何主题内的格用 default。 */
+  readonly themePools: Readonly<Record<'dark_rock' | 'luminous_fungus' | 'underground_water' | 'default', readonly WeightedObjectSpec[]>>;
+}
+
+/** I24：桃金史莱姆每局一只，落在种子决定的可达支路末端（设计 1.1 §7）。 */
+export interface SpecialEnemyConfig {
+  readonly enemyId: string;
+  readonly encounterId: string;
 }
 
 /** 团块状腔体（大/中/小）的生长参数。 */
@@ -281,6 +327,9 @@ export interface LayerOneMapConfig {
   readonly caveRelaxation: CaveRelaxationConfig;
   readonly ecology: EcologyConfig;
   readonly enemies: EnemyDistribution;
+  readonly placement: ContentPlacementConfig;
+  readonly interactables: InteractableConfig;
+  readonly specialEnemy: SpecialEnemyConfig;
   readonly maxAttempts: number;
   readonly defaultSeed: number;
 }
@@ -462,7 +511,8 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   ecology: {
     mossThreshold: 0.18,
     grassThreshold: 0.36,
-    beachWidthTiles: [1, 2],
+    waterDistanceScaleTiles: 16,
+    waterMoistureWeight: 0.16,
     themeRegionCount: [3, 5],
     themeRadiusTiles: [18, 42],
     themeNoiseAmplitude: 0.22,
@@ -471,6 +521,46 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   },
   enemies: {
     enemyIds: ['glow_beetle', 'green_slime', 'burrowing_worm'],
+  },
+  placement: {
+    // 工程值：最大索敌 240px（发光甲虫/桃金）+ 敌人半径 8px + 玩家 12×12 碰撞体半对角 ≈8.5px = 256.5px，取 260px。
+    spawnEnemyExclusionPx: 260,
+    spawnClearanceTiles: 1,
+    // 工程值：敌人圆半径 8px → 1 格已够，取 1（3×3）避免卡进 1 格宽缝；Boss 64×64 → 2（5×5）；
+    // 出口 48×48 门＋玩家 → 1（3×3 且必须是地面）；弹簧 32×16 → 机关取 1；资源 16px → 0；
+    // 装饰 bone_pile/ancient_rubble 32×32 → 1（只用于跨类型避让，装饰本身不是实体，只检查锚点格可走）。
+    footprintTiles: { enemy: 1, boss: 2, exit: 1, prop: 1, resource: 0, decor: 1 },
+  },
+  interactables: {
+    // 工程值：256×144 → round(36.864×0.16)=6，与旧实现「6 个交互物」同量级，只是改为按面积/主题生成。
+    perThousandTiles: 0.16,
+    // 工程值：只沿用旧实现已在正式图出现的三类交互物（弹簧、可燃藤蔓、金属残骸），按主题调整权重。
+    themePools: {
+      dark_rock: [
+        { objectId: 'metal_scrap', weight: 2 },
+        { objectId: 'spring', weight: 2 },
+        { objectId: 'flammable_vine', weight: 1 },
+      ],
+      luminous_fungus: [
+        { objectId: 'flammable_vine', weight: 3 },
+        { objectId: 'spring', weight: 1 },
+        { objectId: 'metal_scrap', weight: 1 },
+      ],
+      underground_water: [
+        { objectId: 'spring', weight: 2 },
+        { objectId: 'metal_scrap', weight: 2 },
+        { objectId: 'flammable_vine', weight: 1 },
+      ],
+      default: [
+        { objectId: 'spring', weight: 1 },
+        { objectId: 'flammable_vine', weight: 1 },
+        { objectId: 'metal_scrap', weight: 1 },
+      ],
+    },
+  },
+  specialEnemy: {
+    enemyId: 'peach_slime',
+    encounterId: 'enc_peach_special',
   },
   maxAttempts: 24,
   defaultSeed: 20261123,
@@ -513,6 +603,11 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   validateCaveRelaxation(config.caveRelaxation);
   validateEcology(config.ecology);
   if (config.enemies.enemyIds.length === 0) throw new LayerOneMapConfigError('敌人分布缺少 enemyIds');
+  validatePlacement(config.placement);
+  validateInteractables(config.interactables);
+  if (config.specialEnemy.enemyId.trim() === '' || config.specialEnemy.encounterId.trim() === '') {
+    throw new LayerOneMapConfigError('specialEnemy 缺少 enemyId/encounterId');
+  }
   validateCaveGrowth(config.caveGrowth);
 }
 
@@ -743,7 +838,12 @@ function validateEcology(ecology: EcologyConfig): void {
   if (ecology.mossThreshold < 0 || ecology.mossThreshold >= ecology.grassThreshold || ecology.grassThreshold > 1) {
     throw new LayerOneMapConfigError('生态阈值必须满足 0 <= mossThreshold < grassThreshold <= 1');
   }
-  requireSizeRange(ecology.beachWidthTiles, 'ecology.beachWidthTiles');
+  if (!Number.isFinite(ecology.waterDistanceScaleTiles) || ecology.waterDistanceScaleTiles <= 0) {
+    throw new LayerOneMapConfigError('waterDistanceScaleTiles 必须为正');
+  }
+  if (ecology.waterMoistureWeight < 0 || ecology.waterMoistureWeight > 1) {
+    throw new LayerOneMapConfigError('waterMoistureWeight 必须在 0..1');
+  }
   requireCountRange(ecology.themeRegionCount, 'ecology.themeRegionCount');
   if (ecology.themeRegionCount[0] < 1) throw new LayerOneMapConfigError('themeRegionCount 下限至少 1');
   requireSizeRange(ecology.themeRadiusTiles, 'ecology.themeRadiusTiles');
@@ -752,6 +852,37 @@ function validateEcology(ecology: EcologyConfig): void {
   }
   requireSizeRange(ecology.decorClusterRadiusTiles, 'ecology.decorClusterRadiusTiles');
   requireSizeRange(ecology.decorClusterSize, 'ecology.decorClusterSize');
+}
+
+function validatePlacement(placement: ContentPlacementConfig): void {
+  if (!Number.isFinite(placement.spawnEnemyExclusionPx) || placement.spawnEnemyExclusionPx < 0) {
+    throw new LayerOneMapConfigError(`placement.spawnEnemyExclusionPx 必须是非负数：${placement.spawnEnemyExclusionPx}`);
+  }
+  const integers: Array<[string, number]> = [
+    ['spawnClearanceTiles', placement.spawnClearanceTiles],
+    ...Object.entries(placement.footprintTiles).map(([key, value]): [string, number] => [`footprintTiles.${key}`, value]),
+  ];
+  for (const [label, value] of integers) {
+    if (!Number.isInteger(value) || value < 0 || value > 4) {
+      throw new LayerOneMapConfigError(`placement.${label} 必须是 0..4 的整数：${value}`);
+    }
+  }
+}
+
+function validateInteractables(interactables: InteractableConfig): void {
+  if (!Number.isFinite(interactables.perThousandTiles) || interactables.perThousandTiles < 0) {
+    throw new LayerOneMapConfigError(`interactables.perThousandTiles 不能为负：${interactables.perThousandTiles}`);
+  }
+  for (const [theme, pool] of Object.entries(interactables.themePools)) {
+    if (pool.length === 0 || !pool.some((entry) => entry.weight > 0)) {
+      throw new LayerOneMapConfigError(`interactables.themePools.${theme} 至少需要一个正权重对象`);
+    }
+    for (const entry of pool) {
+      if (entry.objectId.trim() === '' || !Number.isFinite(entry.weight) || entry.weight < 0) {
+        throw new LayerOneMapConfigError(`interactables.themePools.${theme} 含非法条目：${entry.objectId}`);
+      }
+    }
+  }
 }
 
 function validateCaveGrowth(growth: CaveGrowthConfig): void {

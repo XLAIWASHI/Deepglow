@@ -115,6 +115,7 @@ export class PlayerController {
     this.actionAnimation = `${DIRECTIONAL_ATTACK_ASSET_ID}:attack_pose_${this.facing}`;
     this.currentAnimation = this.actionAnimation;
     const duration = this.sprite.scene.anims.get(key).duration;
+    // I01 复核：攻击姿态时长走场景 Clock（随慢动作 35%、暂停不推进），与世界时间同倍率。
     this.actionTimer = this.sprite.scene.time.delayedCall(Math.max(1, duration), () => this.finishAction(serial));
   }
 

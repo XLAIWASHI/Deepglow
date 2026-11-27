@@ -342,22 +342,26 @@ describe('球/弹簧链', () => {
     expect(payloadBudget(ITEM_CATALOG.get('bowling_ball')?.payload).radiusPx).toBe(16);
   });
 
-  it('落地由 R20 结算，且冲量随垂直速度增加', () => {
+  it('落地由 R20 结算，冲量 = 质量 × |竖直速度|（设计 §6.1）', () => {
     const { world } = createFixtures();
     const airborne: InteractionEntity = {
       ...itemEntity('bowling_ball'),
       states: { motion: 'airborne' },
     };
-    const soft = world.resolveLanding(airborne, 10, -20);
-    const hard = world.resolveLanding(airborne, 30, -120);
+    const soft = world.resolveLanding(airborne, -20);
+    const hard = world.resolveLanding(airborne, -120);
     expect(soft?.designRuleId).toBe('R20');
     expect(soft?.ruleIds).toEqual(['r20_resolve_landing']);
-    expect(soft?.impulse).toBeCloseTo(4);
-    expect(hard?.impulse).toBeCloseTo(18);
-    expect(hard?.impulse).toBeGreaterThan(soft?.impulse ?? 0);
-    expect(landingImpulse(30, -120)).toBeCloseTo(18);
-    expect(landingImpulse(30, 120)).toBeCloseTo(6);
-    expect(world.resolveLanding(itemEntity('bowling_ball'), 30, -120)).toBeNull();
+    // 保龄球 mass=4。
+    expect(soft?.impulse).toBeCloseTo(80);
+    expect(hard?.impulse).toBeCloseTo(480);
+    expect(landingImpulse(4, -120)).toBeCloseTo(480);
+    expect(landingImpulse(4, 120)).toBeCloseTo(480);
+    expect(landingImpulse(4, 0)).toBe(0);
+    // 炸弹 mass=2、弹簧竖直初速 120：2×120=240 > impact_threshold 180（rules R15 注释的建议口径）。
+    const bomb = ITEM_CATALOG.get('bomb') as ItemDefinition;
+    expect(landingImpulse(bomb.physical.mass, -120)).toBeGreaterThan(bomb.physical.impact_threshold);
+    expect(world.resolveLanding(itemEntity('bowling_ball'), -120)).toBeNull();
   });
 
   it('第 9 节 28 条可执行；R25 留 tbd', () => {
@@ -402,6 +406,45 @@ describe('第 9 节：水火油风与状态', () => {
     expect(steam.ruleIds).toContain('r29_steam_damage');
     expect(steam.effects[0]?.damage).toBeGreaterThan(0);
     expect(steam.effects[0]?.statuses).toContain('scalded');
+  });
+
+  it('I02：蒸汽冷却按固定步长结算，30/60/144FPS 一秒后热量一致', () => {
+    const steamAfterOneSecond = (fps: number): { initial: number; after: number } => {
+      const { world } = createFixtures();
+      world.releasePayload(itemEntity('fire_bottle', VINE_CENTER.x, VINE_CENTER.y), 'projectile_hit', VINE_CENTER, 0);
+      world.releasePayload(itemEntity('water_bottle', VINE_CENTER.x, VINE_CENTER.y), 'projectile_hit', VINE_CENTER, 100);
+      expect(world.steamClouds).toHaveLength(1);
+      const initial = world.steamClouds[0]?.heat ?? Number.NaN;
+      for (let frame = 1; frame <= fps; frame += 1) world.steamTick([], 100 + (1000 * frame) / fps);
+      return { initial, after: world.steamClouds[0]?.heat ?? Number.NaN };
+    };
+    const at60 = steamAfterOneSecond(60);
+    expect(steamAfterOneSecond(30).after).toBeCloseTo(at60.after, 9);
+    expect(steamAfterOneSecond(144).after).toBeCloseTo(at60.after, 9);
+    expect(at60.initial - at60.after).toBeCloseTo(
+      Math.min(at60.initial, INTERACTION_PLACEHOLDERS.steamCoolingPerSecond),
+      6,
+    );
+  });
+
+  it('I04：水熄火不扣油；湿与油在选择器中共存', () => {
+    const { world } = createFixtures();
+    const vine = world.objectState('flammable_vine');
+    vine.oilAmount = 20;
+    world.releasePayload(itemEntity('fire_bottle', VINE_CENTER.x, VINE_CENTER.y), 'projectile_hit', VINE_CENTER, 0);
+    const oilBefore = vine.oilAmount;
+    expect(oilBefore).toBeGreaterThan(0);
+    for (let shot = 0; shot < 3; shot += 1) {
+      world.releasePayload(itemEntity('water_bottle', VINE_CENTER.x, VINE_CENTER.y), 'projectile_hit', VINE_CENTER, 100 + shot * 50);
+    }
+    expect(vine.wetness).toBeGreaterThan(0);
+    expect(vine.oilAmount).toBe(oilBefore);
+
+    const entity = objectInteractionEntity(vine);
+    expect(entity.tags).toEqual(expect.arrayContaining(['wet', 'oiled']));
+    expect(matchesSelector({ states: [{ channel: 'coating', is: 'wet' }] }, entity)).toBe(true);
+    expect(matchesSelector({ states: [{ channel: 'coating', is: 'oiled' }] }, entity)).toBe(true);
+    expect(matchesSelector({ not_states: ['wet'] }, entity)).toBe(false);
   });
 
   it('冰瓶冻结活体与油瓶覆盖地表', () => {
@@ -490,6 +533,17 @@ describe('第 9 节：水火油风与状态', () => {
     expect(boosted.effects[0]?.impulse).toBeCloseTo(
       (normal.effects[0]?.impulse ?? 0) * 3,
     );
+  });
+
+  it('R13 contact_tick 解析冰面/油面摩擦倍率', () => {
+    const ball = itemEntity('bowling_ball', 0, 0);
+    const oil = actorInteractionEntity('surface-oil', 0, 0, { tags: ['oil'] });
+    const effect = resolveActorRuleEffects('contact_tick', oil, ball, { frictionMultiplier: 0.35 });
+    expect(effect.designRuleIds).toContain('R13');
+    expect(effect.frictionMultiplier).toBeCloseTo(0.35);
+
+    const ground = actorInteractionEntity('surface-ground', 0, 0, { tags: ['ground'] });
+    expect(resolveActorRuleEffects('contact_tick', ground, ball).designRuleIds).not.toContain('R13');
   });
 
   it('黄桃 consume 触发 R26 transformed', () => {

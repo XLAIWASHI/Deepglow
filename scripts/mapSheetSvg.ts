@@ -36,7 +36,7 @@ const COLORS = {
   wall: '#241a12',
   floor: '#6b5541',
   rock: '#6b5541',
-  sand: '#c9b77d',
+  // I29：正式图不再生成沙滩地表；这里不再给 sand 配色，出现即按普通地面画（并在统计行里报出数量）。
   moss: '#527848',
   grass: '#78a94e',
   deep: '#1d4f6b',
@@ -48,6 +48,9 @@ const COLORS = {
   object: '#e8dcc0',
   encounter: '#ff8ad4',
   resource: '#8ad4ff',
+  exit: '#ffe066',
+  peach: '#ffc35a',
+  prop: '#c48bff',
   spine: '#f2a65e',
   branch: '#5ecf7f',
   branchTip: '#ff5e5e',
@@ -75,7 +78,9 @@ for (const seed of seeds) {
       const surface = biomeSurfaceAt(result.surface, runStart, y);
       const color =
         runChar === '~' ? COLORS.deep : runChar === '=' ? COLORS.shallow :
-        runChar === '.' ? COLORS[surface && surface !== 'water' && surface !== 'wall' ? surface : 'floor'] : null;
+        runChar === '.'
+          ? COLORS[surface === 'rock' || surface === 'moss' || surface === 'grass' ? surface : 'floor']
+          : null;
       if (color) {
         parts.push(
           `<rect x="${runStart * svgTile}" y="${y * svgTile}" width="${(endX - runStart) * svgTile}" height="${svgTile}" fill="${color}"/>`,
@@ -181,8 +186,13 @@ for (const seed of seeds) {
   }
   dot(result.spawn.xTiles, result.spawn.yTiles, COLORS.supply, svgTile * 1.4);
   dot(result.bossGate.xTiles, result.bossGate.yTiles, COLORS.boss, svgTile * 1.4);
-  dot(result.supplyChest.xTiles, result.supplyChest.yTiles, COLORS.supply, svgTile);
-  dot(result.healPoint.xTiles, result.healPoint.yTiles, COLORS.supply, svgTile);
+  dot(result.bossSpawn.xTiles, result.bossSpawn.yTiles, COLORS.boss, svgTile * 2);
+  // I10：Boss 死后出口（Boss 腔内安全格）；I24：桃金（支路末端）；I28：交互物。
+  dot(result.exit.xTiles, result.exit.yTiles, COLORS.exit, svgTile * 1.4);
+  if (result.specialEncounter) {
+    dot(result.specialEncounter.x_tiles, result.specialEncounter.y_tiles, COLORS.peach, svgTile * 1.6);
+  }
+  for (const prop of result.props) dot(prop.point.xTiles, prop.point.yTiles, COLORS.prop, svgTile);
   for (const point of result.resourcePoints) dot(point.xTiles, point.yTiles, COLORS.resource, svgTile);
   for (const encounter of result.encounters) dot(encounter.x_tiles, encounter.y_tiles, COLORS.encounter, svgTile);
   for (const placement of result.level.object_placements) {
@@ -210,9 +220,12 @@ for (const seed of seeds) {
       ` (${((result.reachableTiles / Math.max(1, result.counts.walkableTiles)) * 100).toFixed(1)}%)` +
       ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}\n` +
       `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}\n` +
+      `  exit (${result.exit.xTiles},${result.exit.yTiles}) boss (${result.bossSpawn.xTiles},${result.bossSpawn.yTiles})` +
+      ` peach ${result.specialEncounter ? `(${result.specialEncounter.x_tiles},${result.specialEncounter.y_tiles}) ${result.specialEncounter.placement}` : 'none'}` +
+      ` props ${result.props.map((prop) => prop.objectId).join('/')}\n` +
       `  hydrology: lakes ${result.hydrology.lakes.length} water ${(result.hydrology.waterRatio * 100).toFixed(1)}%` +
       ` waterways ${result.hydrology.waterways.length} bridges ${result.hydrology.bridges.length} icePoints ${result.hydrology.icePoints.length}\n` +
-      `  ecology: sand ${result.surface.counts.sand} moss ${result.surface.counts.moss}` +
+      `  ecology: moss ${result.surface.counts.moss} sand(应为0) ${result.surface.counts.sand}` +
       ` grass ${result.surface.counts.grass} themes ${result.themes.regions.length} clusters ${result.surface.decorClusters.length}`,
   );
 }

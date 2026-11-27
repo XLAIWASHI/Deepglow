@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { generateLayerOneMap } from '../src/systems/map/layerOneGenerator';
 import { FIRST_LAYER_MAP_CONFIG } from '../src/systems/map/mapConfig';
 import { CELL_DEEP_WATER, CELL_FLOOR, CELL_SHALLOW_WATER, CELL_WALL, TileCellGrid } from '../src/systems/map/caveCarver';
-import { generateHydrology, placeMainLake } from '../src/systems/map/hydrology';
+import { generateHydrology, expandShallowRing, reinforceShoreline, waterTileBudget } from '../src/systems/map/hydrology';
 import { SeededRng } from '../src/systems/map/seededRandom';
+import { distToWater, WATER_DISTANCE_UNREACHABLE } from '../src/systems/map/connectivity';
+import type { LayerOneMapConfig } from '../src/systems/map/mapConfig';
 
 function floorGrid(): TileCellGrid {
   const grid = new TileCellGrid(256, 144, CELL_FLOOR);
@@ -31,6 +33,40 @@ function countIn(grid: TileCellGrid, bounds: { xTiles: number; yTiles: number; w
   return { deep, shallow, water: deep + shallow };
 }
 
+describe('多源距水场', () => {
+  it('4 邻域距离正确，墙体、不可达区域与越界返回 sentinel', () => {
+    const source = {
+      widthTiles: 5,
+      heightTiles: 3,
+      isWalkable: (x: number, y: number) => x >= 0 && y >= 0 && x < 5 && y < 3 && x !== 2,
+    };
+    const field = distToWater(source, [{ xTiles: 1, yTiles: 1 }]);
+    expect(field.distances).toHaveLength(15);
+    expect(field.distanceAt(1, 1)).toBe(0);
+    expect(field.distanceAt(0, 1)).toBe(1);
+    expect(field.distanceAt(1, 0)).toBe(1);
+    expect(field.distanceAt(0, 0)).toBe(2);
+    expect(field.distanceAt(2, 1)).toBe(WATER_DISTANCE_UNREACHABLE);
+    expect(field.distanceAt(3, 1)).toBe(WATER_DISTANCE_UNREACHABLE);
+    expect(field.distanceAt(-1, 0)).toBe(WATER_DISTANCE_UNREACHABLE);
+    expect(field.distanceAt(5, 0)).toBe(WATER_DISTANCE_UNREACHABLE);
+    expect(field.distanceAt(1.5, 1)).toBe(WATER_DISTANCE_UNREACHABLE);
+  });
+
+  it('多源取最小值，重复/越界水源被忽略，无水时全不可达', () => {
+    const source = { widthTiles: 4, heightTiles: 1, isWalkable: () => true };
+    const field = distToWater(source, [
+      { xTiles: 0, yTiles: 0 },
+      { xTiles: 3, yTiles: 0 },
+      { xTiles: 3, yTiles: 0 },
+      { xTiles: 99, yTiles: 0 },
+    ]);
+    expect(Array.from(field.distances)).toEqual([0, 1, 1, 0]);
+    const empty = distToWater(source, []);
+    expect(Array.from(empty.distances)).toEqual(Array(4).fill(WATER_DISTANCE_UNREACHABLE));
+  });
+});
+
 describe('D38 自然水系', () => {
   it('生成配置数量的中型湖，边界留在实心边内', () => {
     const grid = floorGrid();
@@ -55,6 +91,85 @@ describe('D38 自然水系', () => {
       const result = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(seed));
       expect(result.waterRatio).toBeLessThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.maxWaterRatio);
     }
+  });
+
+  it('低预算时按实际新增水格放弃候选，waterRatio 与最终网格严格一致', () => {
+    let waterways = 0;
+    for (const maxWaterRatio of [0.01, 0.05]) {
+      const config: LayerOneMapConfig = {
+        ...FIRST_LAYER_MAP_CONFIG,
+        lakes: {
+          hydrology: {
+            ...FIRST_LAYER_MAP_CONFIG.lakes.hydrology,
+            maxWaterRatio,
+          },
+        },
+      };
+      for (const seed of [1, 42, 99]) {
+        const grid = floorGrid();
+        const result = generateHydrology(grid, config, new SeededRng(seed));
+        const water = grid.counts().shallowWaterTiles + grid.counts().deepWaterTiles;
+        expect(water).toBeLessThanOrEqual(waterTileBudget(config));
+        expect(result.waterRatio).toBe(water / (grid.widthTiles * grid.heightTiles));
+        waterways += result.waterways.length;
+      }
+    }
+    expect(waterways).toBeGreaterThan(0);
+  });
+
+  it('定宽环扩张严格只有距离 1..width，超预算时整批回滚', () => {
+    const grid = new TileCellGrid(9, 9, CELL_FLOOR);
+    grid.setCell(4, 4, CELL_SHALLOW_WATER);
+    const bounds = { xTiles: 0, yTiles: 0, widthTiles: 9, heightTiles: 9 };
+    const before = grid.toRows({ wall: '#', floor: '.', deepWater: '~', shallowWater: '=' });
+    expect(expandShallowRing(grid, bounds, 2, [], 5)).toBe(false);
+    expect(grid.toRows({ wall: '#', floor: '.', deepWater: '~', shallowWater: '=' })).toEqual(before);
+
+    expect(expandShallowRing(grid, bounds, 2, [], 13)).toBe(true);
+    expect(grid.counts().shallowWaterTiles).toBe(13);
+    for (let y = 0; y < grid.heightTiles; y += 1) {
+      for (let x = 0; x < grid.widthTiles; x += 1) {
+        const distance = Math.abs(x - 4) + Math.abs(y - 4);
+        expect(grid.cellAt(x, y)).toBe(distance <= 2 ? CELL_SHALLOW_WATER : CELL_FLOOR);
+      }
+    }
+  });
+
+  it('reinforceShoreline 使用固定宽度 BFS，不会被扫描顺序链式放大', () => {
+    const config: LayerOneMapConfig = {
+      ...FIRST_LAYER_MAP_CONFIG,
+      widthTiles: 9,
+      heightTiles: 9,
+      marginTiles: 1,
+      lakes: { hydrology: { ...FIRST_LAYER_MAP_CONFIG.lakes.hydrology, shallowRingTiles: [1, 1] } },
+    };
+    const grid = new TileCellGrid(9, 9, CELL_FLOOR);
+    grid.setCell(4, 4, CELL_SHALLOW_WATER);
+    expect(reinforceShoreline(grid, config)).toBe(true);
+    expect(grid.counts().shallowWaterTiles).toBe(5);
+    expect(grid.cellAt(6, 4)).toBe(CELL_FLOOR);
+    expect(grid.cellAt(5, 5)).toBe(CELL_FLOOR);
+  });
+
+  it('reinforceShoreline 的真实候选超预算时不留部分岸线', () => {
+    const config: LayerOneMapConfig = {
+      ...FIRST_LAYER_MAP_CONFIG,
+      widthTiles: 7,
+      heightTiles: 7,
+      marginTiles: 1,
+      lakes: {
+        hydrology: {
+          ...FIRST_LAYER_MAP_CONFIG.lakes.hydrology,
+          maxWaterRatio: 0.2,
+          shallowRingTiles: [2, 2],
+        },
+      },
+    };
+    const grid = new TileCellGrid(7, 7, CELL_FLOOR);
+    grid.setCell(3, 3, CELL_SHALLOW_WATER);
+    expect(reinforceShoreline(grid, config)).toBe(false);
+    expect(grid.counts().shallowWaterTiles).toBe(1);
+    expect(grid.counts().floorTiles).toBe(48);
   });
 
   it('湖形不是实心矩形，全部水域都是可行走浅水', () => {
@@ -106,17 +221,24 @@ describe('D38 自然水系', () => {
   });
 
   it('同 seed 逐格复现，不同 seed 湖形不同', () => {
-    const a = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
-    const b = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
-    const c = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(99));
+    const gridA = floorGrid();
+    const gridB = floorGrid();
+    const gridC = floorGrid();
+    const a = generateHydrology(gridA, FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
+    const b = generateHydrology(gridB, FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
+    const c = generateHydrology(gridC, FIRST_LAYER_MAP_CONFIG, new SeededRng(99));
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+    expect(gridB.toRows({ wall: '#', floor: '.', deepWater: '~', shallowWater: '=' })).toEqual(
+      gridA.toRows({ wall: '#', floor: '.', deepWater: '~', shallowWater: '=' }),
+    );
     expect(JSON.stringify(a.lakes)).not.toBe(JSON.stringify(c.lakes));
   });
 
-  it('placeMainLake 返回首个噪声湖包围盒', () => {
-    const lake = placeMainLake(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
-    expect(lake).not.toBeNull();
-    expect(lake?.widthTiles).toBeGreaterThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.lakeWidthTiles[0]);
+  it('mainLake 为首个噪声湖包围盒（原 placeMainLake 兼容包装已于检查点 5 删除，I33）', () => {
+    const result = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(42));
+    expect(result.mainLake).not.toBeNull();
+    expect(result.mainLake).toEqual(result.lakes[0]?.bounds);
+    expect(result.mainLake?.widthTiles).toBeGreaterThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.lakeWidthTiles[0]);
   });
 
   it('正式地图水域受控且全部可行走格可达', () => {
@@ -125,6 +247,10 @@ describe('D38 自然水系', () => {
       expect(result.usedFallback).toBe(false);
       expect(result.hydrology.lakes.length).toBeGreaterThanOrEqual(2);
       expect(result.hydrology.waterRatio).toBeLessThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.maxWaterRatio);
+      expect(result.hydrology.waterRatio).toBe(
+        (result.counts.shallowWaterTiles + result.counts.deepWaterTiles) /
+          (FIRST_LAYER_MAP_CONFIG.widthTiles * FIRST_LAYER_MAP_CONFIG.heightTiles),
+      );
       expect(result.counts.deepWaterTiles).toBe(0);
       expect(result.hydrology.bridges).toHaveLength(0);
       expect(result.hydrology.icePoints).toHaveLength(0);

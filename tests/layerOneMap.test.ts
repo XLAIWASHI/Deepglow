@@ -3,7 +3,7 @@ import caveData from '../src/data/levels/cave.json';
 import terrainData from '../src/data/gameplay/terrain.json';
 import type { TerrainFile } from '../src/types/gameplay';
 import type { LevelFile } from '../src/types/level';
-import { countReachable, reachableMask, validateConnectivity } from '../src/systems/map/connectivity';
+import { countReachable, distToWater, reachableMask, validateConnectivity, WATER_DISTANCE_UNREACHABLE } from '../src/systems/map/connectivity';
 import {
   FIRST_LAYER_MAP_CONFIG,
   LayerOneMapConfigError,
@@ -167,6 +167,10 @@ describe('第一层地图配置', () => {
     expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, mossThreshold: CONFIG.ecology.grassThreshold } }))).toThrow(LayerOneMapConfigError);
     expect(() => withConfig({ ecology: { ...CONFIG.ecology, decorClusterSize: [4, 2] } })).not.toThrow();
     expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, decorClusterSize: [4, 2] } }))).toThrow(LayerOneMapConfigError);
+    expect(() => withConfig({ ecology: { ...CONFIG.ecology, waterDistanceScaleTiles: 0 } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, waterDistanceScaleTiles: 0 } }))).toThrow(LayerOneMapConfigError);
+    expect(() => withConfig({ ecology: { ...CONFIG.ecology, waterMoistureWeight: 1.1 } })).not.toThrow();
+    expect(() => validateLayerOneMapConfig(withConfig({ ecology: { ...CONFIG.ecology, waterMoistureWeight: 1.1 } }))).toThrow(LayerOneMapConfigError);
   });
 
   it('非法节点布局被拒绝：缺角色、间距不大于半径、抖动越界', () => {
@@ -379,16 +383,26 @@ describe('第一层地图生成：多 seed 验收', () => {
     expect(countReachable(reachableMask(runtimeGrid(result), result.level.spawn.x_tiles, result.level.spawn.y_tiles))).toBe(
       result.reachableTiles,
     );
+    const waterSources: Array<{ xTiles: number; yTiles: number }> = [];
+    result.level.rows.forEach((row, yTiles) => {
+      Array.from(row).forEach((cell, xTiles) => {
+        if (cell === '=') waterSources.push({ xTiles, yTiles });
+      });
+    });
+    expect(waterSources.length).toBeGreaterThan(0);
+    const expectedDistance = distToWater(runtimeGrid(result), waterSources);
+    expect(result.distToWater.distances).toEqual(expectedDistance.distances);
+    for (const point of waterSources) expect(result.distToWater.distanceAt(point.xTiles, point.yTiles)).toBe(0);
   });
 
   it.each(SEEDS)('种子 %i 的出生点可达 Boss 场入口、每个节点中心与全部点位', (seed) => {
     const result = generateLayerOneMap(CONFIG, seed);
     const grid = runtimeGrid(result);
     const required = [
-      { label: '补给点', ...result.supplyChest },
-      { label: '治疗点', ...result.healPoint },
       { label: 'Boss 场入口', ...result.bossGate },
       ...result.nodes.map((node) => ({ label: `节点 ${node.id}`, ...node.center })),
+      ...result.branchTips.map((point, index) => ({ label: `支路末端 ${index + 1}`, ...point })),
+      ...result.tipContents.map((content, index) => ({ label: `支路内容 ${index + 1}`, ...content.point })),
       ...result.resourcePoints.map((point, index) => ({ label: `资源点 ${index + 1}`, ...point })),
       ...result.encounters.map((enc, index) => ({
         label: `遭遇点 ${index + 1}`,
@@ -433,7 +447,11 @@ describe('第一层地图生成：多 seed 验收', () => {
     expect(result.level.object_placements.filter((p) => p.instance_id.startsWith('decor_branch_'))).toHaveLength(
       tipDecorCount,
     );
-    expect(result.level.object_placements.some((p) => p.instance_id === 'supply_chest')).toBe(true);
+    // I13：正式设计 1.1 删除地图补给点/补给箱/治疗点。
+    expect(result.level.object_placements.some((p) => p.definition_id === 'supply_station')).toBe(false);
+    expect(result.level.supply_points).toEqual([]);
+    expect('supplyChest' in result).toBe(false);
+    expect('healPoint' in result).toBe(false);
     for (const encounter of ambientEncounters) {
       expect(CONFIG.enemies.enemyIds).toContain(encounter.enemy_ids[0]);
       expect(encounter.repeatable).toBe(false);
@@ -450,8 +468,6 @@ describe('第一层地图生成：多 seed 验收', () => {
     const grid = runtimeGrid(result);
     const points = [
       result.spawn,
-      result.supplyChest,
-      result.healPoint,
       result.bossGate,
       ...result.resourcePoints,
     ];
@@ -501,9 +517,13 @@ describe('第一层地图生成：确定性与回退', () => {
       expect(b.level.object_placements).toEqual(a.level.object_placements);
       expect(b.nodes).toEqual(a.nodes);
       expect(b.routes).toEqual(a.routes);
+      expect(b.hydrology).toEqual(a.hydrology);
+      expect(b.distToWater.distances).toEqual(a.distToWater.distances);
+      expect(b.surface).toEqual(a.surface);
       expect(b.seed).toBe(seed);
     }
-  });
+    // I51：7 个 seed 各生成两次，正常全量 2.5–3.7s，watch 并发重跑时超过默认 5s；放宽到 20s（不改断言）。
+  }, 20_000);
 
   it('不同 seed 的节点集合、拓扑与地形都不同', () => {
     const results = SEEDS.map((seed) => generateLayerOneMap(CONFIG, seed));
@@ -524,6 +544,8 @@ describe('第一层地图生成：确定性与回退', () => {
     expect(fallback.failures).toEqual([]);
     expect(fallback.encounters).toHaveLength(layerOneEnemyTarget(CONFIG));
     expect(fallback.reachableTiles).toBe(fallback.counts.walkableTiles);
+    expect(fallback.distToWater.distances).toHaveLength(CONFIG.widthTiles * CONFIG.heightTiles);
+    expect(fallback.distToWater.distances.every((value) => value === WATER_DISTANCE_UNREACHABLE)).toBe(true);
 
     // 回退布局与种子无关：换 seed 也得到同一张固定图。
     const other = generateLayerOneMap(CONFIG, 99, { maxAttempts: 0 });
@@ -533,8 +555,6 @@ describe('第一层地图生成：确定性与回退', () => {
       runtimeGrid(fallback),
       { label: '出生点', ...fallback.spawn },
       [
-        { label: '补给点', ...fallback.supplyChest },
-        { label: '治疗点', ...fallback.healPoint },
         { label: 'Boss 场入口', ...fallback.bossGate },
       ],
     );
@@ -578,7 +598,6 @@ describe('第一层地图生成：尺寸跟随配置', () => {
     expect(
       validateConnectivity(grid, { label: '出生点', ...result.spawn }, [
         { label: 'Boss 场入口', ...result.bossGate },
-        { label: '补给点', ...result.supplyChest },
       ]).failures,
     ).toEqual([]);
   });

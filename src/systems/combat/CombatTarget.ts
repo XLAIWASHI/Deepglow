@@ -43,7 +43,13 @@ export interface CombatTargetSnapshot {
 const DEFAULT_FLASH_MS = 80;
 const LABEL_DEPTH_OFFSET = 5;
 
-/** 训练靶/敌人的通用受伤、死亡、显隐与可选复活组件。 */
+/**
+ * 训练靶/敌人的通用受伤、死亡、显隐与可选复活组件。
+ *
+ * I01 复核：受击闪白、死亡隐藏、训练靶复活都走场景 Clock 的 delayedCall。它只靠 TimerEvent 的
+ * delta 推进——GameScene 慢动作时 `time.timeScale` 同步为 35%，场景暂停时 Clock 不推进，
+ * 恢复不补算——与 worldNow 同一倍率，因此不改为手动计时；这里不读 `Clock.now` 做到期比较。
+ */
 export class CombatTarget {
   readonly id: string;
   readonly assetId: string;

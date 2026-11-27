@@ -11,6 +11,7 @@ import {
   SPRITE_SHEET_ALLOWED_IDS,
 } from './enums';
 import { validateAssetPath } from './pathRules';
+import { ICON_REUSE, SUPPLEMENTARY_ITEMS_LABEL } from './supplementaryItems';
 import { EXPECTED_STATE_IDS, normalizeRuleEvents, runtimeRuleId } from './xlsxMap';
 import type { AssetsFileName, GameplayFileName, InteractionFileName, LevelFileName } from './dataFiles';
 import type { ValidationIssue } from '../types/common';
@@ -48,6 +49,25 @@ export interface DataBundle {
 export interface ValidateOptions {
   strictAssets: boolean;
   assetExists: (relativePath: string) => boolean;
+  /**
+   * I31：源码补充道具定义（src/config/supplementaryItems.ts）。传入时按 items 规则校验，并视为已登记道具；
+   * gameplay/items.json 已含同 ID（data:build 迁移后）时要求逐字段一致。真实数据入口（validate:data、数据契约测试）必须传。
+   */
+  supplementaryItems?: readonly object[];
+}
+
+/** 键序无关的稳定序列化，用于比较补充定义与生成 JSON 是否一致。 */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .filter((key) => record[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
 }
 
 type Rec = Record<string, unknown>;
@@ -469,6 +489,8 @@ export class Validator {
     this.collectId(gameplay.get('terrain'), this.terrainIds);
     this.collectId(gameplay.get('forms'), this.formIds);
     this.collectId(gameplay.get('rewards'), this.rewardIds);
+    const supplementary = this.supplementaryItemsFile(gameplay.get('items'));
+    this.collectId(supplementary, this.itemIds);
 
     this.checkAttributes(interaction.get('attributes'));
     this.checkStates(interaction.get('states'));
@@ -478,8 +500,9 @@ export class Validator {
     this.checkAssetEntries(assets);
     this.checkTerrainGameplay(gameplay.get('terrain'), assets);
     this.checkItems(gameplay.get('items'));
+    this.checkItems(supplementary);
     this.checkWeapons(gameplay.get('weapons'));
-    this.checkIconCoverage(gameplay.get('items'), gameplay.get('weapons'), assets);
+    this.checkIconCoverage(gameplay.get('items'), gameplay.get('weapons'), assets, supplementary);
     this.checkPlayer(gameplay.get('player'), assets);
     this.checkEnemies(gameplay.get('enemies'), assets);
     this.checkBosses(gameplay.get('bosses'), assets);
@@ -489,6 +512,42 @@ export class Validator {
 
     this.checkLevels(levels);
     return this.report;
+  }
+
+  /**
+   * 补充定义中 JSON 还没有的条目组成一个虚拟文件（label 指向源码），交给与 JSON 相同的 items 校验；
+   * JSON 已有同 ID 时只做一致性比对，不重复校验。
+   */
+  private supplementaryItemsFile(items: ParsedFile | undefined): ParsedFile | undefined {
+    const raw = this.options.supplementaryItems;
+    if (!raw || raw.length === 0) return undefined;
+    const jsonById = new Map<string, Rec>();
+    for (const entry of items?.entries ?? []) {
+      const id = strOf(entry['id']);
+      if (id) jsonById.set(id, entry);
+    }
+    const entries: Rec[] = [];
+    raw.forEach((value, index) => {
+      const entry = asRec(JSON.parse(JSON.stringify(value)) as unknown);
+      if (!entry) {
+        this.report.error(SUPPLEMENTARY_ITEMS_LABEL, `$.entries[${index}]`, '必须是对象');
+        return;
+      }
+      const id = strOf(entry['id']);
+      const existing = id ? jsonById.get(id) : undefined;
+      if (existing) {
+        if (canonicalJson(existing) !== canonicalJson(entry)) {
+          this.report.error(
+            SUPPLEMENTARY_ITEMS_LABEL,
+            `$.entries[${index}]`,
+            `补充定义 ${String(id)} 与 src/data/gameplay/items.json 中的同 ID 条目不一致（需运行 data:build 重新生成并审 diff）`,
+          );
+        }
+        return;
+      }
+      entries.push(entry);
+    });
+    return entries.length > 0 ? { label: SUPPLEMENTARY_ITEMS_LABEL, entries } : undefined;
   }
 
   private collectId(file: ParsedFile | undefined, sink: Set<string>): void {
@@ -1702,11 +1761,12 @@ export class Validator {
     items: ParsedFile | undefined,
     weapons: ParsedFile | undefined,
     assets: Map<AssetsFileName, ParsedFile>,
+    supplementary?: ParsedFile,
   ): void {
     const file = assets.get('items');
     if (!file) return;
     const definitions: Array<{ label: string; path: string; entry: Rec }> = [];
-    for (const source of [items, weapons]) {
+    for (const source of [items, weapons, supplementary]) {
       if (!source) continue;
       source.entries.forEach((entry, index) => {
         definitions.push({ label: source.label, path: `$.entries[${index}]`, entry });
@@ -1724,6 +1784,17 @@ export class Validator {
       const id = strOf(definition.entry['id']);
       if (!id) continue;
       ownerOfIcon.add(id);
+      const reused = ICON_REUSE[id];
+      if (reused !== undefined) {
+        // 复用既有真实素材作图标（不新造 PNG）：豁免 `${id}_icon` 约定，但必须声明一致且素材存在。
+        const declaredReuse = strOf(definition.entry['icon_asset_id']);
+        if (declaredReuse !== reused) {
+          this.report.error(definition.label, `${definition.path}.icon_asset_id`, `复用图标应为 ${reused}，实际 ${String(declaredReuse)}`);
+        } else if (!this.assetIds.has(reused)) {
+          this.report.error(definition.label, `${definition.path}.icon_asset_id`, `复用图标素材不存在：${reused}`);
+        }
+        continue;
+      }
       const expected = `${id}_icon`;
       if (!iconIds.has(expected)) {
         this.report.error(file.label, `${definition.path}.id`, `缺少图标素材：${expected}`);
@@ -1989,7 +2060,17 @@ export class Validator {
           return;
         }
         for (const key of Object.keys(attack)) {
-          if (!['id', 'name', 'damage', 'impulse', 'radius_px'].includes(key)) {
+          if (![
+            'id',
+            'name',
+            'animation_id',
+            'damage',
+            'impulse',
+            'radius_px',
+            'windup_ms',
+            'active_ms',
+            'recovery_ms',
+          ].includes(key)) {
             this.report.error(file.label, `${path}.attacks[${attackIndex}].${key}`, '未声明字段');
           }
         }
@@ -2003,7 +2084,7 @@ export class Validator {
           return;
         }
         for (const key of Object.keys(phase)) {
-          if (!['id', 'trigger', 'attack_ids'].includes(key)) {
+          if (!['id', 'trigger', 'trigger_hp_ratio', 'time_multiplier', 'attack_ids'].includes(key)) {
             this.report.error(file.label, `${path}.phases[${phaseIndex}].${key}`, '未声明字段');
           }
         }

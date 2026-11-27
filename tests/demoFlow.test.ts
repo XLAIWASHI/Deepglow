@@ -5,6 +5,7 @@ import {
   DEMO_REWARD_IDS,
   DEMO_TIMING_CONFIG,
 } from '../src/game/progression/demoConfig';
+import { RECIPES } from '../src/game/progression/economyConfig';
 import { RunProgress } from '../src/game/progression/RunProgress';
 import { SimulationClock } from '../src/systems/time/SimulationClock';
 
@@ -14,12 +15,14 @@ describe('D41 DemoFlow', () => {
     expect(new DemoFlow(42).snapshot()).toEqual({ mode: 'title', seed: 42 });
   });
 
-  it('标题可进入教学，跳过教学沿用当前种子', () => {
+  it('标题可进入教学；教学不能直接转正式图（设计 §2.1，I49）', () => {
     const flow = new DemoFlow();
     flow.startTutorial(42);
     expect(flow.snapshot()).toEqual({ mode: 'tutorial', seed: 42 });
-    flow.skipTutorial();
-    expect(flow.snapshot()).toEqual({ mode: 'layer_one', seed: 42 });
+    flow.startLayerOne(777);
+    expect(flow.snapshot()).toEqual({ mode: 'tutorial', seed: 42 });
+    expect('skipTutorial' in flow).toBe(false);
+    expect('completeTutorial' in flow).toBe(false);
   });
 
   it('标题可单独进入正式图并重置种子', () => {
@@ -28,10 +31,12 @@ describe('D41 DemoFlow', () => {
     expect(flow.snapshot()).toEqual({ mode: 'layer_one', seed: 777 });
   });
 
-  it('完成教学使用新种子进入正式图', () => {
+  it('教学完成回标题后，再从标题以新种子开始正式图', () => {
     const flow = new DemoFlow();
     flow.startTutorial(42);
-    flow.completeTutorial(777);
+    flow.returnToTitle();
+    expect(flow.snapshot()).toEqual({ mode: 'title', seed: 42 });
+    flow.startLayerOne(777);
     expect(flow.snapshot()).toEqual({ mode: 'layer_one', seed: 777 });
   });
 
@@ -44,20 +49,12 @@ describe('D41 DemoFlow', () => {
     }
   });
 
-  it('拒绝从结算模式启动正式图', () => {
-    const flow = new DemoFlow(1);
-    flow.mode = 'settlement';
-    flow.startLayerOne(99);
-    expect(flow.snapshot()).toEqual({ mode: 'settlement', seed: 1 });
-  });
-
-  it('跳过和完成教学在非教学模式均无效', () => {
-    for (const mode of ['title', 'layer_one', 'settlement'] as const) {
-      const flow = new DemoFlow(7);
+  it('只有标题能启动正式图（教学/正式图/结算均拒绝）', () => {
+    for (const mode of ['tutorial', 'layer_one', 'settlement'] as const) {
+      const flow = new DemoFlow(1);
       flow.mode = mode;
-      flow.skipTutorial();
-      flow.completeTutorial(99);
-      expect(flow.snapshot()).toEqual({ mode, seed: 7 });
+      flow.startLayerOne(99);
+      expect(flow.snapshot()).toEqual({ mode, seed: 1 });
     }
   });
 
@@ -111,11 +108,15 @@ describe('D41 DemoFlow', () => {
     expect(flow.snapshot()).toEqual({ mode: 'layer_one', seed: 7 });
   });
 
-  it('完整闭环可回到标题并再次开始', () => {
+  it('完整闭环：标题→教学→标题→正式图→结算→标题→再次开始', () => {
     const flow = new DemoFlow();
     flow.startTutorial(42);
-    flow.completeTutorial(777);
     flow.openSettlement();
+    expect(flow.mode).toBe('tutorial');
+    flow.returnToTitle();
+    flow.startLayerOne(777);
+    flow.openSettlement();
+    expect(flow.mode).toBe('settlement');
     flow.returnToTitle();
     flow.startLayerOne(888);
     expect(flow.snapshot()).toEqual({ mode: 'layer_one', seed: 888 });
@@ -123,7 +124,7 @@ describe('D41 DemoFlow', () => {
 });
 
 describe('D41 集中配置', () => {
-  it('锁定点数、补给、制作与时间占位值', () => {
+  it('锁定点数、制作与时间工程值；I13 后不再有补给点数/补给物品', () => {
     expect(DEMO_PROGRESSION_CONFIG).toEqual({
       killPoints: {
         glow_beetle: 12,
@@ -133,25 +134,24 @@ describe('D41 集中配置', () => {
         boss_skeleton: 150,
       },
       resourcePoints: 5,
-      supplyPoints: 20,
-      supplyItems: [
-        { itemId: 'fire_bottle', quantity: 2 },
-        { itemId: 'ice_bottle', quantity: 2 },
-        { itemId: 'bomb', quantity: 2 },
-      ],
-      recipes: [
-        { id: 'craft_fire', itemId: 'fire_bottle', quantity: 3, cost: 15 },
-        { id: 'craft_ice', itemId: 'ice_bottle', quantity: 3, cost: 15 },
-        { id: 'craft_bomb', itemId: 'bomb', quantity: 2, cost: 25 },
-        { id: 'craft_ball', itemId: 'bowling_ball', quantity: 1, cost: 20 },
-        { id: 'craft_magnet', itemId: 'magnet', quantity: 1, cost: 18 },
-      ],
+      recipes: RECIPES,
     });
+    expect('supplyPoints' in DEMO_PROGRESSION_CONFIG).toBe(false);
+    expect('supplyItems' in DEMO_PROGRESSION_CONFIG).toBe(false);
+    // 旧五条配方数值保持不变，新增配方追加在后。
+    expect(DEMO_PROGRESSION_CONFIG.recipes.slice(0, 5)).toEqual([
+      { id: 'craft_fire', itemId: 'fire_bottle', quantity: 3, cost: 15 },
+      { id: 'craft_ice', itemId: 'ice_bottle', quantity: 3, cost: 15 },
+      { id: 'craft_bomb', itemId: 'bomb', quantity: 2, cost: 25 },
+      { id: 'craft_ball', itemId: 'bowling_ball', quantity: 1, cost: 20 },
+      { id: 'craft_magnet', itemId: 'magnet', quantity: 1, cost: 18 },
+    ]);
+    // I17：两段式右键废弃旧「按住 220ms / 最长 1.2s」参数，只保留设计已定的 35%。
     expect(DEMO_TIMING_CONFIG).toEqual({
       restartHoldMs: 1000,
       rightClickSlowMotionScale: 0.35,
-      rightClickMaxHoldMs: 1200,
     });
+    expect(Object.keys(DEMO_TIMING_CONFIG)).not.toContain('rightClickMaxHoldMs');
   });
 });
 
@@ -161,7 +161,6 @@ describe('D41 RunProgress', () => {
       points: 0,
       kills: 0,
       resources: 0,
-      supplyOpened: false,
       bossDefeated: false,
       exitActive: false,
       claimedRewards: [],
@@ -199,27 +198,11 @@ describe('D41 RunProgress', () => {
     expect(progress.points).toBe(10);
   });
 
-  it('补给每局只发放一次点数和物品', () => {
+  it('I13：地图补给已删除，进度里不再有补给开启门控或补给点数入口', () => {
     const progress = new RunProgress();
-    expect(progress.openSupplyOnce()).toEqual({
-      opened: true,
-      points: 20,
-      items: [
-        { itemId: 'fire_bottle', quantity: 2 },
-        { itemId: 'ice_bottle', quantity: 2 },
-        { itemId: 'bomb', quantity: 2 },
-      ],
-    });
-    expect(progress.openSupplyOnce()).toEqual({ opened: false, points: 0, items: [] });
-    expect(progress.supplyOpened).toBe(true);
-    expect(progress.points).toBe(20);
-  });
-
-  it('补给返回的物品副本不能改写配置', () => {
-    const first = new RunProgress().openSupplyOnce();
-    first.items[0]!.quantity = 99;
-    expect(DEMO_PROGRESSION_CONFIG.supplyItems[0]?.quantity).toBe(2);
-    expect(new RunProgress().openSupplyOnce().items[0]?.quantity).toBe(2);
+    expect('openSupplyOnce' in progress).toBe(false);
+    expect('supplyOpened' in progress).toBe(false);
+    expect(Object.keys(progress.snapshot())).not.toContain('supplyOpened');
   });
 
   it('奖励只可领取一次，未知与空 ID 均拒绝', () => {
@@ -333,7 +316,6 @@ describe('D41 RunProgress', () => {
   it('快照包含全部标量与独立的一次性记录副本', () => {
     const progress = new RunProgress();
     progress.collectResource();
-    progress.openSupplyOnce();
     progress.claimReward(DEMO_REWARD_IDS[0]!);
     progress.points = 15;
     progress.craft('craft_fire');
@@ -344,7 +326,6 @@ describe('D41 RunProgress', () => {
       points: 150,
       kills: 1,
       resources: 1,
-      supplyOpened: true,
       bossDefeated: true,
       exitActive: true,
       claimedRewards: [DEMO_REWARD_IDS[0]],
@@ -359,14 +340,12 @@ describe('D41 RunProgress', () => {
     progress.points = 100;
     progress.kills = 4;
     progress.resources = 3;
-    progress.openSupplyOnce();
     progress.claimReward(DEMO_REWARD_IDS[0]!);
     progress.craft('craft_ball');
     progress.defeatBoss();
     progress.activateExit();
     progress.reset();
     expect(progress.snapshot()).toEqual(new RunProgress().snapshot());
-    expect(progress.openSupplyOnce().opened).toBe(true);
     expect(progress.claimReward(DEMO_REWARD_IDS[0]!)).toBe(true);
     expect(progress.defeatBoss()).toBe(150);
   });

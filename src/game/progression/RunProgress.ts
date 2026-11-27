@@ -1,17 +1,5 @@
 import { DEMO_PROGRESSION_CONFIG, DEMO_REWARD_IDS } from './demoConfig';
 
-export interface DemoSupplyItem {
-  itemId: string;
-  quantity: number;
-}
-
-export interface SupplyResult {
-  opened: boolean;
-  /** 本次实际发放的点数；已开过时固定为 0。 */
-  points: number;
-  items: readonly DemoSupplyItem[];
-}
-
 export interface CraftResult {
   ok: boolean;
   reason?: 'unknown_recipe' | 'insufficient_points';
@@ -25,7 +13,6 @@ export interface RunProgressSnapshot {
   points: number;
   kills: number;
   resources: number;
-  supplyOpened: boolean;
   bossDefeated: boolean;
   exitActive: boolean;
   claimedRewards: string[];
@@ -40,7 +27,6 @@ export class RunProgress {
   points = 0;
   kills = 0;
   resources = 0;
-  supplyOpened = false;
   bossDefeated = false;
   exitActive = false;
 
@@ -64,7 +50,6 @@ export class RunProgress {
     this.points = 0;
     this.kills = 0;
     this.resources = 0;
-    this.supplyOpened = false;
     this.bossDefeated = false;
     this.exitActive = false;
     this.claimedRewardIds.clear();
@@ -89,18 +74,6 @@ export class RunProgress {
     this.resources += 1;
     this.points += DEMO_PROGRESSION_CONFIG.resourcePoints;
     return DEMO_PROGRESSION_CONFIG.resourcePoints;
-  }
-
-  openSupplyOnce(): SupplyResult {
-    if (this.supplyOpened) return { opened: false, points: 0, items: [] };
-
-    this.supplyOpened = true;
-    this.points += DEMO_PROGRESSION_CONFIG.supplyPoints;
-    return {
-      opened: true,
-      points: DEMO_PROGRESSION_CONFIG.supplyPoints,
-      items: DEMO_PROGRESSION_CONFIG.supplyItems.map((item) => ({ ...item })),
-    };
   }
 
   claimReward(rewardId: string): boolean {
@@ -147,7 +120,6 @@ export class RunProgress {
       points: this.points,
       kills: this.kills,
       resources: this.resources,
-      supplyOpened: this.supplyOpened,
       bossDefeated: this.bossDefeated,
       exitActive: this.exitActive,
       claimedRewards: [...this.claimedRewardIds],

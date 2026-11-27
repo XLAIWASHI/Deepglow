@@ -22,24 +22,28 @@ function customInventory(overrides: Partial<ConstructorParameters<typeof Invento
 }
 
 describe('默认库存', () => {
-  it('六快捷格、2 武器槽、初始快捷格为空', () => {
+  it('六快捷格、2 武器槽；I35：初始道具按固定顺序填入空快捷格，同种只占一格', () => {
     const inventory = createDefaultInventory();
     expect(inventory.slotCount).toBe(6);
     expect(inventory.weaponSlotCount).toBe(2);
     expect(inventory.slots).toHaveLength(6);
-    expect(inventory.slots).toEqual([null, null, null, null, null, null]);
+    expect(inventory.slots).toEqual(['fire_bottle', 'ice_bottle', 'bomb', 'bowling_ball', null, null]);
+    expect(new Set(inventory.slots.filter((slot) => slot !== null)).size).toBe(4);
     expect(inventory.selectedSlotIndex).toBe(0);
   });
 
-  it('初始持有燃烧瓶与保龄球，各 1 个', () => {
+  it('I13：初始库存 = 原默认（火瓶×1、球×1）＋原补给箱（火瓶×2、冰瓶×2、炸弹×2），不重复发放', () => {
     const inventory = createDefaultInventory();
-    expect(INITIAL_ITEM_IDS).toEqual(['fire_bottle', 'bowling_ball']);
+    expect(INITIAL_ITEM_IDS).toEqual(['fire_bottle', 'ice_bottle', 'bomb', 'bowling_ball']);
     expect(inventory.ownedItems).toEqual([
-      { itemId: 'fire_bottle', quantity: 1 },
+      { itemId: 'fire_bottle', quantity: 3 },
+      { itemId: 'ice_bottle', quantity: 2 },
+      { itemId: 'bomb', quantity: 2 },
       { itemId: 'bowling_ball', quantity: 1 },
     ]);
-    expect(inventory.quantityOf('fire_bottle')).toBe(1);
-    expect(inventory.quantityOf('bowling_ball')).toBe(1);
+    expect(inventory.quantityOf('healing_tonic')).toBe(0);
+    // 每次新建都是独立实例，数量不会因多次创建累加。
+    expect(createDefaultInventory().quantityOf('fire_bottle')).toBe(3);
   });
 
   it('初始持有手枪与刀，当前为手枪', () => {
@@ -101,6 +105,38 @@ describe('快捷格分配', () => {
       reason: 'item_not_owned',
     });
     expect(inventory.slots).toEqual([null, null]);
+  });
+});
+
+describe('autoSlot：获得道具只填空快捷格（设计 1.1 §3.2）', () => {
+  it('已在快捷格返回原槽；否则放第一个空槽；满格时留在背包且不替换', () => {
+    const inventory = customInventory();
+    expect(inventory.autoSlot('fire_bottle')).toBe(0);
+    expect(inventory.autoSlot('fire_bottle')).toBe(0);
+    expect(inventory.autoSlot('bowling_ball')).toBe(1);
+    inventory.grantItem('ice_bottle', 2);
+    expect(inventory.autoSlot('ice_bottle')).toBe(-1);
+    expect(inventory.slots).toEqual(['fire_bottle', 'bowling_ball']);
+    expect(inventory.quantityOf('ice_bottle')).toBe(2);
+  });
+
+  it('未拥有或不可进快捷格的物品不会被自动/手动放入', () => {
+    const inventory = customInventory({ isSlottable: (itemId) => itemId !== 'healing_tonic' });
+    expect(inventory.autoSlot('ice_bottle')).toBe(-1);
+    inventory.grantItem('healing_tonic', 1);
+    expect(inventory.autoSlot('healing_tonic')).toBe(-1);
+    expect(inventory.assignItemToSlot('healing_tonic', 0)).toEqual({ ok: false, reason: 'item_not_slottable' });
+    inventory.assignItemToSlot('fire_bottle', 0);
+    expect(inventory.replaceItemInSlot('healing_tonic', 0)).toEqual({ ok: false, reason: 'item_not_slottable' });
+    expect(inventory.slots).toEqual(['fire_bottle', null]);
+  });
+
+  it('默认库存里回血药剂不可进快捷格', () => {
+    const inventory = createDefaultInventory();
+    inventory.grantItem('healing_tonic', 1);
+    expect(inventory.isSlottable('healing_tonic')).toBe(false);
+    expect(inventory.autoSlot('healing_tonic')).toBe(-1);
+    expect(inventory.isSlottable('magnet')).toBe(true);
   });
 });
 

@@ -11,7 +11,14 @@ import {
   TUTORIAL_HINT_FADE_MS,
   TUTORIAL_HINT_HOLD_MS,
   tutorialHintAlpha,
+  useHealingFromInventory,
 } from '../src/game/ui/demoHud';
+import {
+  HEALING_CONFIG,
+  HEALING_ITEM_ID,
+  NORMAL_ITEM_IDS,
+  stackLimitOf,
+} from '../src/game/progression/economyConfig';
 import {
   DEMO_PROGRESSION_CONFIG,
   DEMO_TIMING_CONFIG,
@@ -26,10 +33,11 @@ function activeRun(): RunState {
 const itemName = (itemId: string): string => itemId;
 
 describe('Demo HUD 纯逻辑', () => {
-  it('点数、Boss 和制作配方循环均使用集中配置', () => {
-    expect(DEMO_PROGRESSION_CONFIG.recipes).toHaveLength(5);
-    expect(cycleRecipeIndex(0, -1)).toBe(4);
-    expect(cycleRecipeIndex(4, 1)).toBe(0);
+  it('点数、Boss 和制作配方循环均使用集中配置（12 种普通道具＋回血药剂 = 13 条）', () => {
+    const count = DEMO_PROGRESSION_CONFIG.recipes.length;
+    expect(count).toBe(NORMAL_ITEM_IDS.length + 1);
+    expect(cycleRecipeIndex(0, -1)).toBe(count - 1);
+    expect(cycleRecipeIndex(count - 1, 1)).toBe(0);
     expect(cycleRecipeIndex(2, 1)).toBe(3);
   });
 
@@ -95,7 +103,7 @@ describe('背包制作接线', () => {
       ok: false, message: '只能在背包打开时制作',
     });
     expect(run.progress.points).toBe(50);
-    expect(run.inventory.quantityOf('fire_bottle')).toBe(1);
+    expect(run.inventory.quantityOf('fire_bottle')).toBe(3);
     expect(run.progress.crafted).toEqual({});
   });
 
@@ -121,7 +129,7 @@ describe('背包制作接线', () => {
       ok: false, message: '点数不足',
     });
     expect(run.progress.points).toBe(14);
-    expect(run.inventory.quantityOf('fire_bottle')).toBe(1);
+    expect(run.inventory.quantityOf('fire_bottle')).toBe(3);
     expect(run.progress.crafted).toEqual({});
   });
 
@@ -140,21 +148,84 @@ describe('背包制作接线', () => {
     const result = craftFromInventory(run, 'craft_fire', true, itemName);
     expect(result).toEqual({
       ok: true,
-      message: '制作成功：fire_bottle x3 · 剩余点数 25',
+      message: '制作成功：fire_bottle x3 · 快捷格 1 · 剩余点数 25',
+      slotIndex: 0,
     });
     expect(run.progress.points).toBe(25);
     expect(run.progress.crafted).toEqual({ craft_fire: 1 });
-    expect(run.inventory.quantityOf('fire_bottle')).toBe(4);
+    expect(run.inventory.quantityOf('fire_bottle')).toBe(6);
   });
 
-  it('五项配置配方均可制作，新物品通过现有发放接口进入背包', () => {
+  it('I14：普通道具全清单都有配方且都能制作；新物品只填空快捷格，满格后只进背包', () => {
     const run = activeRun();
     run.progress.points = DEMO_PROGRESSION_CONFIG.recipes.reduce((sum, recipe) => sum + recipe.cost, 0);
+    const recipeItems = DEMO_PROGRESSION_CONFIG.recipes.map((recipe) => recipe.itemId);
+    for (const itemId of NORMAL_ITEM_IDS) expect(recipeItems).toContain(itemId);
+    expect(recipeItems).not.toContain('yellow_peach');
     for (const recipe of DEMO_PROGRESSION_CONFIG.recipes) {
-      expect(craftFromInventory(run, recipe.id, true, itemName).ok).toBe(true);
-      expect(run.inventory.quantityOf(recipe.itemId)).toBeGreaterThanOrEqual(recipe.quantity);
+      const before = run.inventory.quantityOf(recipe.itemId);
+      expect(craftFromInventory(run, recipe.id, true, itemName).ok, recipe.id).toBe(true);
+      expect(run.inventory.quantityOf(recipe.itemId)).toBe(before + recipe.quantity);
       expect(run.progress.crafted[recipe.id]).toBe(1);
     }
     expect(run.progress.points).toBe(0);
+    // 开局 4 格已占，再制作的新道具依次填剩下 2 个空格；之后不替换已有道具。
+    expect(run.inventory.slots).toEqual(['fire_bottle', 'ice_bottle', 'bomb', 'bowling_ball', 'magnet', 'water_bottle']);
+    // 回血药剂只在背包，永远不进快捷格。
+    expect(run.inventory.slotIndexOf(HEALING_ITEM_ID)).toBe(-1);
+    expect(run.inventory.quantityOf(HEALING_ITEM_ID)).toBe(1);
+  });
+
+  it('库存上限：制作会超出上限时失败，不扣点、不发物', () => {
+    const run = activeRun();
+    const limit = stackLimitOf(HEALING_ITEM_ID);
+    run.inventory.grantItem(HEALING_ITEM_ID, limit);
+    run.progress.points = 100;
+    const result = craftFromInventory(run, 'craft_healing', true, itemName);
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('上限');
+    expect(run.progress.points).toBe(100);
+    expect(run.inventory.quantityOf(HEALING_ITEM_ID)).toBe(limit);
+    expect(run.progress.crafted).toEqual({});
+  });
+});
+
+describe('背包回血（I15）', () => {
+  it('制作回血药剂扣点发物；受伤后在背包使用，扣一个并回复，不超过最大生命', () => {
+    const run = activeRun();
+    run.progress.points = 20;
+    expect(craftFromInventory(run, 'craft_healing', true, itemName).ok).toBe(true);
+    expect(run.progress.points).toBe(0);
+    expect(run.inventory.quantityOf(HEALING_ITEM_ID)).toBe(1);
+
+    run.health.tryDamage(45, 0);
+    expect(run.health.hp).toBe(55);
+    const healed = useHealingFromInventory(run, true);
+    expect(healed).toMatchObject({ ok: true, healed: HEALING_CONFIG.healHp, hpBefore: 55, hpAfter: 55 + HEALING_CONFIG.healHp });
+    expect(run.health.hp).toBe(85);
+    expect(run.inventory.quantityOf(HEALING_ITEM_ID)).toBe(0);
+
+    // 回复量被最大生命截断。
+    run.inventory.grantItem(HEALING_ITEM_ID, 1);
+    expect(useHealingFromInventory(run, true)).toMatchObject({ ok: true, healed: 15, hpAfter: 100 });
+    expect(run.health.hp).toBe(run.health.maxHp);
+  });
+
+  it('满血、没有药剂、背包未打开或已死亡时都不消耗', () => {
+    const run = activeRun();
+    expect(useHealingFromInventory(run, true)).toMatchObject({ ok: false, healed: 0 });
+    run.inventory.grantItem(HEALING_ITEM_ID, 2);
+    expect(useHealingFromInventory(run, true)).toMatchObject({ ok: false, message: '生命已满，未使用' });
+    run.health.tryDamage(10, 0);
+    expect(useHealingFromInventory(run, false)).toMatchObject({ ok: false, message: '只能在背包打开时使用' });
+    expect(run.inventory.quantityOf(HEALING_ITEM_ID)).toBe(2);
+    expect(run.health.hp).toBe(90);
+
+    const dead = activeRun();
+    dead.inventory.grantItem(HEALING_ITEM_ID, 1);
+    dead.health.tryDamage(dead.health.maxHp, 0);
+    expect(useHealingFromInventory(dead, true).ok).toBe(false);
+    expect(dead.inventory.quantityOf(HEALING_ITEM_ID)).toBe(1);
+    expect(dead.health.hp).toBe(0);
   });
 });

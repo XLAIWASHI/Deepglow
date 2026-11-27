@@ -6,6 +6,21 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DATA_FILE_MANIFEST } from '../src/config/dataFiles';
 import { Validator } from '../src/config/validate';
+import {
+  generatedObjectIds,
+  generatedRewardIds,
+  removedIdsStillGenerated,
+  withSupplementaryItems,
+} from '../src/config/buildFromDesign';
+import {
+  HEALING_ITEM_ID,
+  ICON_REUSE,
+  REMOVED_OBJECT_IDS,
+  REMOVED_REWARD_IDS,
+  SUPPLEMENTARY_ITEM_DEFINITIONS,
+  SUPPLEMENTARY_ITEMS_LABEL,
+} from '../src/config/supplementaryItems';
+import { ITEM_CATALOG } from '../src/game/inventory/defaultInventory';
 import { EXPECTED_STATE_IDS } from '../src/config/xlsxMap';
 import { absoluteDataPath, assetExists, loadDataBundle } from '../scripts/lib/loadDataBundle';
 import {
@@ -37,6 +52,13 @@ function assetPathsOf(entry: Rec): string[] {
   return [];
 }
 
+/**
+ * I31 两态精确计数：迁移前 = 当前入库 JSON（13 道具、23 对象含 supply_station、2 奖励含通用补给）；
+ * 迁移后 = 用户运行 data:dump / data:build 后的生成结果（14 道具含回血药剂、22 对象、1 奖励）。
+ * 以 items.json 是否含回血药剂判定，并在下方断言三份文件不能处于混合态。
+ */
+const MIGRATED = readJson('src/data/gameplay/items.json').entries.some((entry) => entry['id'] === HEALING_ITEM_ID);
+
 const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
   'src/data/assets/player.json': 7,
   'src/data/assets/enemies.json': 5,
@@ -50,14 +72,14 @@ const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
   'src/data/assets/backgrounds.json': 6,
   'src/data/assets/ui.json': 15,
   'src/data/gameplay/player.json': 1,
-  'src/data/gameplay/items.json': 13,
+  'src/data/gameplay/items.json': MIGRATED ? 14 : 13,
   'src/data/gameplay/weapons.json': 2,
   'src/data/gameplay/enemies.json': 4,
   'src/data/gameplay/bosses.json': 1,
-  'src/data/gameplay/objects.json': 23,
+  'src/data/gameplay/objects.json': MIGRATED ? 22 : 23,
   'src/data/gameplay/terrain.json': 4,
   'src/data/gameplay/forms.json': 1,
-  'src/data/gameplay/rewards.json': 2,
+  'src/data/gameplay/rewards.json': MIGRATED ? 1 : 2,
   'src/data/interaction/attributes.json': 39,
   'src/data/interaction/states.json': 16,
   'src/data/interaction/rules.json': 29,
@@ -99,7 +121,11 @@ describe('27 个配置文件落盘', () => {
     const expectedMissing = referencedPaths.filter((path) => !assetExists(path)).length;
     expect(referencedPaths.length).toBeGreaterThan(0);
 
-    const validator = new Validator(bundle, { strictAssets: false, assetExists });
+    const validator = new Validator(bundle, {
+      strictAssets: false,
+      assetExists,
+      supplementaryItems: SUPPLEMENTARY_ITEM_DEFINITIONS,
+    });
     const report = validator.run();
     expect(report.errors).toEqual([]);
     expect(validator.missingAssets).toBe(expectedMissing);
@@ -113,7 +139,11 @@ describe('27 个配置文件落盘', () => {
       expect(warning.message).toContain('未登记动画');
     }
 
-    const strict = new Validator(bundle, { strictAssets: true, assetExists }).run();
+    const strict = new Validator(bundle, {
+      strictAssets: true,
+      assetExists,
+      supplementaryItems: SUPPLEMENTARY_ITEM_DEFINITIONS,
+    }).run();
     expect(strict.errors).toHaveLength(expectedMissing);
     expect(
       strict.warnings.filter((issue) => issue.message.includes('素材文件缺失')),
@@ -319,14 +349,88 @@ describe('状态与素材骨架', () => {
     expect((vine?.['tbd_refs'] as unknown[]).map(String)).toContain('D23');
   });
 
-  it('通用补给不引用 R25；黄桃唯一掉落必须引用 r25_unique_special_drop', () => {
+  it('黄桃唯一掉落必须引用 r25_unique_special_drop；旧通用补给（若尚未迁移）不引用 R25', () => {
     const rewards = readJson('src/data/gameplay/rewards.json').entries;
     const supply = rewards.find((entry) => entry['id'] === 'supply_exchange_generic');
     const peach = rewards.find((entry) => entry['id'] === 'yellow_peach_special_drop');
-    expect(supply).toBeDefined();
-    expect(supply?.['related_rule_id']).toBeUndefined();
+    if (MIGRATED) {
+      expect(supply).toBeUndefined();
+    } else {
+      expect(supply).toBeDefined();
+      expect(supply?.['related_rule_id']).toBeUndefined();
+    }
     expect(peach).toBeDefined();
     expect(peach?.['related_rule_id']).toBe('r25_unique_special_drop');
+  });
+});
+
+describe('I31 数据迁移：补充定义、生成器与运行时一致', () => {
+  it('三份生成文件不能处于混合态（要么全是迁移前，要么全是 data:build 之后）', () => {
+    const objects = readJson('src/data/gameplay/objects.json').entries.map((entry) => entry['id']);
+    const rewards = readJson('src/data/gameplay/rewards.json').entries.map((entry) => entry['id']);
+    for (const id of REMOVED_OBJECT_IDS) expect(objects.includes(id), id).toBe(!MIGRATED);
+    for (const id of REMOVED_REWARD_IDS) expect(rewards.includes(id), id).toBe(!MIGRATED);
+  });
+
+  it('运行时道具目录 = JSON 道具 + 补充定义，共 14 条，回血药剂与源码定义逐字段一致', () => {
+    const json = readJson('src/data/gameplay/items.json').entries;
+    expect(ITEM_CATALOG.size).toBe(14);
+    expect([...ITEM_CATALOG.keys()].slice(0, 13)).toEqual(json.slice(0, 13).map((entry) => entry['id']));
+    const healing = SUPPLEMENTARY_ITEM_DEFINITIONS.find((entry) => entry.id === HEALING_ITEM_ID);
+    expect(healing).toBeDefined();
+    expect(JSON.parse(JSON.stringify(ITEM_CATALOG.get(HEALING_ITEM_ID)))).toEqual(JSON.parse(JSON.stringify(healing)));
+    expect(healing?.tags).toContain('backpack_only');
+    expect(ICON_REUSE[HEALING_ITEM_ID]).toBe('effect_heal');
+  });
+
+  it('生成器：13 条 Excel 道具行之后追加补充定义得到 14 条；ID 冲突直接报错', () => {
+    const excelRows = readJson('src/data/gameplay/items.json').entries.filter((entry) => entry['id'] !== HEALING_ITEM_ID);
+    expect(excelRows).toHaveLength(13);
+    const combined = withSupplementaryItems(excelRows);
+    expect(combined).toHaveLength(14);
+    expect(combined.at(-1)?.['id']).toBe(HEALING_ITEM_ID);
+    expect(combined.slice(0, 13)).toEqual(excelRows);
+    expect(() => withSupplementaryItems([...excelRows, { id: HEALING_ITEM_ID }])).toThrow('重复');
+  });
+
+  it('生成器不再输出补给点对象与通用补给奖励（I13）', () => {
+    expect(generatedObjectIds()).toHaveLength(22);
+    expect(generatedObjectIds()).not.toContain('supply_station');
+    expect(generatedRewardIds()).toEqual(['yellow_peach_special_drop']);
+    expect(removedIdsStillGenerated()).toEqual([]);
+  });
+
+  it('补充定义在 validate 中按道具规则校验：复用图标被放行，篡改或与 JSON 不一致会报错', () => {
+    const { bundle } = loadDataBundle();
+    const tampered = SUPPLEMENTARY_ITEM_DEFINITIONS.map((entry) => ({ ...entry, icon_asset_id: 'healing_tonic_icon' }));
+    const tamperedReport = new Validator(bundle, {
+      strictAssets: false,
+      assetExists,
+      supplementaryItems: tampered,
+    }).run();
+    expect(tamperedReport.errors.some((issue) => issue.file === SUPPLEMENTARY_ITEMS_LABEL && issue.path.includes('icon_asset_id'))).toBe(true);
+
+    // 模拟「JSON 已含同 ID 但内容漂移」：要求逐字段一致。
+    const items = bundle.gameplay.items as { schema_version: number; entries: Rec[] };
+    const drifted = {
+      ...bundle,
+      gameplay: {
+        ...bundle.gameplay,
+        items: {
+          ...items,
+          entries: [
+            ...items.entries.filter((entry) => entry['id'] !== HEALING_ITEM_ID),
+            { ...JSON.parse(JSON.stringify(SUPPLEMENTARY_ITEM_DEFINITIONS[0])), name: '漂移名称' },
+          ],
+        },
+      },
+    };
+    const driftReport = new Validator(drifted, {
+      strictAssets: false,
+      assetExists,
+      supplementaryItems: SUPPLEMENTARY_ITEM_DEFINITIONS,
+    }).run();
+    expect(driftReport.errors.some((issue) => issue.file === SUPPLEMENTARY_ITEMS_LABEL && issue.message.includes('不一致'))).toBe(true);
   });
 });
 

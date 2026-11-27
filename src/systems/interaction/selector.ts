@@ -10,6 +10,11 @@ export interface InteractionEntity {
   capabilities: Capabilities;
   attributes: Readonly<Record<string, RuntimeAttributeValue>>;
   states: Readonly<Partial<Record<StateChannel, string>>>;
+  /**
+   * 同一通道可同时成立的状态（I04：wet 与 oiled 共存）。`states` 仍保留每通道的主状态以兼容旧读取；
+   * 选择器把两者合并判断，规则无需改写。
+   */
+  stackedStates?: Readonly<Partial<Record<StateChannel, readonly string[]>>>;
   position: { readonly x: number; readonly y: number };
   payload?: Readonly<Record<string, number | boolean>>;
 }
@@ -41,13 +46,18 @@ function matchesCapabilities(selector: RuleSelector, entity: InteractionEntity):
 function matchesStates(selector: RuleSelector, entity: InteractionEntity): boolean {
   if (!selector.states) return true;
   return selector.states.every(
-    (condition) => entity.states[condition.channel] === condition.is,
+    (condition) =>
+      entity.states[condition.channel] === condition.is ||
+      (entity.stackedStates?.[condition.channel]?.includes(condition.is) ?? false),
   );
 }
 
 function matchesNotStates(selector: RuleSelector, entity: InteractionEntity): boolean {
   if (!selector.not_states) return true;
-  const active = new Set(Object.values(entity.states));
+  const active = new Set<string>(Object.values(entity.states));
+  for (const values of Object.values(entity.stackedStates ?? {})) {
+    for (const value of values ?? []) active.add(value);
+  }
   return selector.not_states.every((stateId) => !active.has(stateId));
 }
 

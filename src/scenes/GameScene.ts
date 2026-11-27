@@ -4,11 +4,36 @@ import { animationKeyFor } from '../assets/animations';
 import { PlayerController } from '../entities/player/PlayerController';
 import { resolveActiveMap, type ActiveMap } from '../game/activeMap';
 import { BACKGROUND_COLOR } from '../game/config';
-import { isDebugEnabled } from '../game/debug';
+import { isDebugEnabled, isDebugOverlayEnabled } from '../game/debug';
 import { MAP_MARKER_DEPTH } from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
-import { DEMO_TIMING_CONFIG } from '../game/progression/demoConfig';
+import { DROP_CONFIG, stackLimitOf, type DropSource } from '../game/progression/economyConfig';
+import { SPECIAL_DROPS } from '../game/progression/specialDrop';
+import { PEACH_FORM } from '../game/progression/peachForm';
+import { PEACH_FORM_VISUAL } from '../game/progression/demoConfig';
+import {
+  TUTORIAL_CONFIG,
+  TutorialCourse,
+  emptyTutorialCounters,
+  tutorialResupply,
+  type TutorialCounters,
+  type TutorialSnapshot,
+} from '../game/tutorial/tutorialCourse';
+import { LootRoller, pickDropTile, tileKey, type TileCoord } from '../game/progression/loot';
+import {
+  selectInteractionTarget,
+  type InteractionCandidate,
+  type InteractionSelection,
+} from '../game/interaction/interactionTarget';
+import {
+  AIM_CANCEL_EVENT,
+  AimPreparation,
+  aimEntryRejection,
+  aimModeOf,
+  type AimCancelReason,
+  type AimLock,
+} from '../game/interaction/aimPreparation';
 import { cameraBoundsFor, CHARACTER_SCALE, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
 import {
   AttackCooldown,
@@ -19,9 +44,34 @@ import {
   normalizeAimVector,
   type Vector2,
 } from '../systems/combat/attack';
+import { activeActorStatuses, type ActorStatusTimestamps } from '../systems/combat/actorStatus';
+import {
+  resistanceProfile,
+  resistedDamage,
+  resolveStatusApplication,
+  type ResistanceProfile,
+} from '../systems/combat/resistance';
 import { CombatTarget } from '../systems/combat/CombatTarget';
-import { BossBrain, type BossAttack } from '../systems/combat/bossBrain';
-import { EnemyBrain, type FormalEnemyId } from '../systems/combat/enemyBehaviors';
+import {
+  BossBrain,
+  bossCombatConfigFromDefinition,
+  type BossAttack,
+  type BossCombatConfig,
+} from '../systems/combat/bossBrain';
+import { EnemyBrain, type EnemyBrainSnapshot, type FormalEnemyId } from '../systems/combat/enemyBehaviors';
+import {
+  bossHitCoverage,
+  bossHitOpensAtMs,
+  describeBossShape,
+  lockBossAttackShape,
+  pointInBossShape,
+  type BossAttackShape,
+  type BossAttackTiming,
+} from '../systems/combat/bossAttackShapes';
+import { FireHazardGate, type HazardActor } from '../systems/combat/environmentHazard';
+import { enemyHitDecision, type EnemyHitSource } from '../systems/combat/enemyHitGate';
+import { ENEMY_BEHAVIOR_CONFIG } from '../systems/combat/combatConfig';
+import { EnemyNavigator } from '../systems/combat/enemyNavigation';
 import {
   directionalEffectRotation,
   muzzlePoint,
@@ -38,13 +88,41 @@ import { InputMap } from '../systems/input/InputMap';
 import { AudioDirector } from '../systems/audio/AudioDirector';
 import {
   INTERACTION_PLACEHOLDERS,
-  effectiveImpulse,
+  effectiveMass,
+  impactImpulse,
+  normalApproachSpeed,
   payloadBudget,
   rollingStep,
-  surfaceHeatTransfer,
 } from '../systems/interaction/calculators';
-import { heightAtRest, launchHeight, stepHeight, type HeightState } from '../systems/interaction/height';
-import { matchingRules } from '../systems/interaction/ruleEngine';
+import { heightAtRest, launchHeight, stepHeightWithImpact, type HeightState } from '../systems/interaction/height';
+import {
+  ACTOR_PUSH_CONFIG,
+  AIM_CONFIG,
+  AIM_VISUALS,
+  BALL_CONFIG,
+  GRAPPLE_CONFIG,
+  LAUNCHER_CONFIG,
+  MAGNET_CONFIG,
+  REPULSION_CONFIG,
+} from '../systems/interaction/gadgetConfig';
+import {
+  PLACEMENT_REASON_TEXT,
+  placementCells,
+  validatePlacement,
+  type PlacementResult,
+  type PlacementTerrain,
+  type PlacementTile,
+} from '../systems/interaction/placement';
+import { LauncherContactGate, deflectLauncherAngle, isLauncherPayload, launcherDirection } from '../systems/interaction/launcher';
+import {
+  GRAPPLE_REASON_TEXT,
+  resolveGrapple,
+  type GrappleBodyBox,
+  type GrappleCandidate,
+  type GrappleResult,
+} from '../systems/interaction/grapple';
+import { magnetActive, magnetPullStep } from '../systems/interaction/magnetism';
+import { matchingRules, ruleLimit } from '../systems/interaction/ruleEngine';
 import type { InteractionEntity } from '../systems/interaction/selector';
 import { SurfaceGrid, type SurfaceChange } from '../systems/interaction/surfaceGrid';
 import {
@@ -57,6 +135,9 @@ import {
   type ObjectPlacement,
 } from '../systems/interaction/world';
 import { TerrainGrid } from '../systems/map/TerrainGrid';
+import { hasPixelLineOfSight, raycastWalls } from '../systems/map/lineOfSight';
+import { getThemeAt, type EcologicalTheme } from '../systems/map/themeDistribution';
+import type { WalkabilitySource } from '../systems/map/connectivity';
 import { visibleChunkIndices, visibleWorldRect, type ChunkRect } from '../systems/map/terrainChunks';
 import { arcadeBodyGeometry } from '../systems/physics/arcadeBody';
 import playerData from '../data/gameplay/player.json';
@@ -65,6 +146,7 @@ import bossesData from '../data/gameplay/bosses.json';
 import objectsData from '../data/gameplay/objects.json';
 import terrainData from '../data/gameplay/terrain.json';
 import type {
+  BossDefinition,
   BossFile,
   EnemyDefinition,
   EnemyFile,
@@ -135,19 +217,23 @@ const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
 const ENEMY_DEPTH = 9;
-const FORMAL_ENEMY_STATS: Readonly<Record<FormalEnemyId, { hp: number; speed: number; touchDamage: number; aggroRangePx: number }>> = {
-  glow_beetle: { hp: 30, speed: 52, touchDamage: 3, aggroRangePx: 240 },
-  green_slime: { hp: 24, speed: 38, touchDamage: 2, aggroRangePx: 200 },
-  burrowing_worm: { hp: 36, speed: 44, touchDamage: 3, aggroRangePx: 220 },
-  peach_slime: { hp: 70, speed: 42, touchDamage: 4, aggroRangePx: 240 },
-};
-const DEMO_BOSS_MAX_HP = 360;
-const DEMO_BOSS_TOUCH_DAMAGE = 8;
 const DEMO_BOSS_AGGRO_RANGE_PX = 280;
-const DEMO_SUPPLY_INTERACT_PX = 42;
 const DEMO_RESOURCE_INTERACT_PX = 28;
 const DEMO_EXIT_INTERACT_PX = 30;
-const DEMO_RIGHT_HOLD_SLOW_MS = 220;
+/** I30：区域提示名（设计 §8 三个生态主题；Boss 腔另标）。程序文字，外观待用户确认。 */
+const REGION_NAMES: Readonly<Record<EcologicalTheme, string>> = {
+  dark_rock: '岩窟',
+  luminous_fungus: '荧光菌林',
+  underground_water: '地下水域',
+};
+/** I26：只把玩家附近的敌人行为写进 registry（验收读数），避免每帧序列化全图敌人。 */
+const ENEMY_BEHAVIOR_REPORT_PX = 360;
+/** I14：掉落物的 E 拾取半径与显示上限（工程值）；掉落物没有碰撞体，不会堵路。 */
+const LOOT_PICKUP_RADIUS_PX = 30;
+const LOOT_DISPLAY_MAX_PX = 16;
+/** I16：E 提示键帽画在目标上方的偏移（世界像素）。 */
+const INTERACT_MARKER_OFFSET_Y = 20;
+const INTERACT_MARKER_DEPTH = 40;
 /**
  * 特效动画键：交付清单里每张特效表只登记一条动画，这里按素材 id 取第一条，
  * 不把 `muzzle_flash` 这类动画名硬编码进场景。单帧图（弹丸、钩头）不在表内。
@@ -190,7 +276,6 @@ const THROW_SPAWN_OFFSET_Y = -8;
 const AREA_BURST_FADE_MS = 420;
 const ICE_OVERLAY_DEPTH = 2;
 const OIL_OVERLAY_DEPTH = 3;
-const PLACE_DISTANCE_PX = 28;
 /** 捡回落地道具的距离：比交互半径宽一点，32×32 的角色不用精确踩在道具上。 */
 const PICKUP_RADIUS_PX = 30;
 /** 磁铁按扔出去处理：落地停住后才开始周期吸附（工程占位，等 P 系列定案）。 */
@@ -203,19 +288,9 @@ const ITEM_RETURN_OFFSET_Y = 6;
 /** 抓钩绳索/钩头的表现时长：纯视觉，不影响拉拽判定。 */
 const TETHER_ROPE_MS = 260;
 const TETHER_HOOK_SIZE_PX = 16;
-const LAUNCHER_INTERACT_PX = 52;
 const BOMB_FUSE_MS = 90;
 const BOMB_BLAST_RADIUS = 48;
 const BOMB_BLAST_IMPULSE = 360;
-const MAGNET_INTERVAL_MS = 500;
-/** D26：磁铁放置当帧立即结算一次，倍率为工程占位。 */
-const MAGNET_PLACEMENT_BOOST = 3;
-const MAGNET_CAPTURE_PX = INTERACTION_PLACEHOLDERS.captureRadiusPx;
-const REPULSION_RADIUS = 64;
-/** D26：球-球碰撞的对冷却与动量传递系数，均为工程占位。 */
-const ITEM_PAIR_COLLISION_MS = 120;
-const ITEM_COLLISION_TRANSFER = 0.5;
-const TETHER_RANGE_PX = 192;
 const DEBUG_SUPPLY = [
   { itemId: 'fire_bottle', count: 3 },
   { itemId: 'ice_bottle', count: 3 },
@@ -242,22 +317,43 @@ interface ItemRuntime {
   direction: Vector2;
   height: HeightState;
   gravity: number;
-  groundY: number;
+  /** I06：渲染前临时加在 sprite.y 上的显示高度偏移（像素）；物理与逻辑始终读地面 XY。 */
+  displayOffsetPx: number;
+  /** I07：被爆炸连锁触发时的链深度，受 R16 max_chain 限制。 */
+  chainDepth: number;
   placed: boolean;
   /** 扔出去的设备：滚动停止后才转为 placed（磁铁落地才开始吸）。 */
   settleToPlace: boolean;
   armed: boolean;
   triggered: boolean;
   captured: boolean;
-  restSinceMs: number | null;
+  /** I21：捕获该道具的磁铁实例 id（磁铁到期/被回收时释放）。 */
+  capturedBy: string | null;
   /** 停在墙里/深水里的道具开始计时的时刻（超时后搬回玩家脚边）。 */
   strandedSinceMs: number | null;
-  nextAttractMs: number;
+  /** 圆形 body 半径（像素）：投射器接触、子弹扫掠、抓钩命中都用它。 */
+  radiusPx: number;
+  /** I21：磁铁停稳开始吸引的世界时刻（寿命从此计）；null = 尚未开始。 */
+  attractStartedAtMs: number | null;
+  /** I21：磁铁寿命已到、已释放捕获物（只处理一次）。 */
+  magnetSpent: boolean;
+  /** I21：在磁场内的截止世界时刻；期间不按停滚阈值归零、不提前停稳。 */
+  magnetizedUntilMs: number;
+  /** I19：被抓钩拉向的目标点与截止世界时刻。 */
+  pull: { target: Vector2; untilMs: number } | null;
+  /** I20：撞墙反弹次数（验收读数）。 */
+  wallBounces: number;
   angle: number;
-  loadedItemId: string | null;
-  lastFireMs: number;
   surfaceHeat: number;
+  /**
+   * I39：玩家亲手投出的道具在离开出手点前不与投掷者结算碰撞。出手点在玩家身体内，
+   * 只要瞄准带一点朝向脚点的分量，旧逻辑就把它判成「撞上玩家」并反向冲量，球当场停在脚边。
+   */
+  ownerGrace: boolean;
 }
+
+/** I39：出手点到「已离开投掷者身体」的距离（像素，工程值，略大于玩家 12px 脚部碰撞体）。 */
+const THROW_OWNER_GRACE_PX = 16;
 
 interface EnemyStatusRuntime {
   frozenUntilMs: number;
@@ -278,6 +374,14 @@ function requireEnemy(id: string): EnemyDefinition {
   const enemy = ENEMY_FILE.entries.find((entry) => entry.id === id);
   if (!enemy) throw new Error(`gameplay/enemies.json 缺少 ${id}`);
   return enemy;
+}
+
+function enemyParam(enemy: EnemyDefinition, key: string): number {
+  const value = enemy.behavior.params[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`敌人 ${enemy.id} 缺少合法 behavior.params.${key}`);
+  }
+  return value;
 }
 
 function requireRange(weapon: WeaponDefinition): number {
@@ -312,21 +416,62 @@ interface EnemyRuntime {
   definition: EnemyDefinition;
   target: CombatTarget;
   brain?: EnemyBrain;
+  navigator?: EnemyNavigator;
   action?: string;
+  contactDamage: boolean;
+  /** I26：本帧行为脑给出的阶段快照（预警表现与受击窗口）。 */
+  behavior?: EnemyBrainSnapshot;
+  /** I26：false 时（蠕虫地下/出土预警）任何来源的伤害都不结算。 */
+  hittable?: boolean;
 }
 
 interface ResourceRuntime {
   id: string;
   sprite: Phaser.GameObjects.Image;
+  /** 逻辑位置（精灵有上下浮动动画，交互距离按固定点算）。 */
+  x: number;
+  y: number;
   collected: boolean;
+}
+
+/** I14：地上的普通道具掉落（停稳可拾取态）；不进物理组、不参与规则，只能 E 拾取。 */
+interface LootRuntime {
+  id: string;
+  itemId: string;
+  quantity: number;
+  source: DropSource;
+  sprite: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  tile: TileCoord;
 }
 
 interface BossRuntime {
   target: CombatTarget;
+  definition: BossDefinition;
+  combatConfig: BossCombatConfig;
   brain: BossBrain;
   lastAttack: BossAttack | null;
   lastState: string;
   phase: 1 | 2;
+  /** I27：每次进入预警 +1；同一次出手最多命中玩家一次（hitSerial === attackSerial 即已命中）。 */
+  attackSerial: number;
+  hitSerial: number;
+  /** I27：预警开始时锁定的判定形状；绘制与判定共用。 */
+  shape: BossAttackShape | null;
+}
+
+/** I17：预备中每帧/第二次右键共用的复查结果。 */
+interface AimEvaluation {
+  readonly valid: boolean;
+  readonly reason: string | null;
+  readonly pointer: Vector2;
+  readonly aim: Vector2 | null;
+  readonly line: { readonly from: Vector2; readonly to: Vector2 } | null;
+  readonly endMark: Vector2 | null;
+  readonly cells: readonly { readonly tile: PlacementTile; readonly hover: boolean; readonly valid: boolean }[] | null;
+  readonly placement: PlacementResult | null;
+  readonly grapple: GrappleResult | null;
 }
 
 /** Day-1 场景：移动/碰撞/库存 HUD + 手枪/刀攻击 + 训练靶 + 3 个基础 AI 敌人。 */
@@ -355,10 +500,26 @@ export class GameScene extends Phaser.Scene {
   private activeMap?: ActiveMap;
   private boss?: BossRuntime;
   private resourceRuntimes: ResourceRuntime[] = [];
+  private loots: LootRuntime[] = [];
+  private lootRoller?: LootRoller;
+  private lootSequence = 0;
+  private interactMarker?: Phaser.GameObjects.Container;
+  private interactPromptKey = '';
+  private fieldItemsKey = '';
   private exitSprite?: Phaser.GameObjects.Image;
   private bossEffects?: Phaser.GameObjects.Graphics;
-  private rightHeld = false;
-  private rightHeldMs = 0;
+  /** I17：两段式右键预备；预备期间世界统一 35%，指示层实时绘制。 */
+  private readonly aim = new AimPreparation();
+  private aimGraphics?: Phaser.GameObjects.Graphics;
+  private aimLabel?: Phaser.GameObjects.Text;
+  private aimKey = '';
+  /** I18：投射器接触去重/冷却。 */
+  private readonly launcherGate = new LauncherContactGate();
+  private launcherGraphics?: Phaser.GameObjects.Graphics;
+  /** I19：抓钩把玩家拉向墙前安全点。 */
+  private playerPull: { target: Vector2; untilMs: number; startedAtMs: number } | null = null;
+  /** I23：墙体视线/射线查询源（岩墙不可透；深水不挡视线）。 */
+  private wallSource?: WalkabilitySource;
   private slowMotion = false;
   private chunkRects: readonly ChunkRect[] = [];
   private chunkObjects: readonly (readonly Phaser.GameObjects.GameObject[])[] = [];
@@ -383,11 +544,15 @@ export class GameScene extends Phaser.Scene {
   private lastTether: object | null = null;
   private lastLauncher: object | null = null;
   private lastStatus: object | null = null;
+  /** I48：被「不可受击窗口」拦下的命中次数（验收读取 scene.lastBlockedHit）。 */
+  private blockedEnemyHits = 0;
   private lastContact: object | null = null;
   private lastItemCollision: object | null = null;
   private enemyStatuses = new Map<string, EnemyStatusRuntime>();
   private transformed = false;
   private steamGraphics?: Phaser.GameObjects.Graphics;
+  /** I06：空中道具的地面投影（显示高度与地面 XY 分离后的可读性提示）。 */
+  private itemShadowGraphics?: Phaser.GameObjects.Graphics;
   private readonly steamGate = new ContactAttackGate();
   private readonly itemContactGate = new ContactAttackGate();
   private playerFrozenUntilMs = 0;
@@ -396,10 +561,34 @@ export class GameScene extends Phaser.Scene {
   private playerKnockbackUntilMs = 0;
   private playerKnockbackX = 0;
   private playerKnockbackY = 0;
+  /** I11：独立教学（复用 cave_test 几何，固定对象/步骤/补给/出口）。 */
+  private tutorialMode = false;
+  private tutorialCourse?: TutorialCourse;
+  private tutorialSnapshot?: TutorialSnapshot;
+  private tutorialCounters: TutorialCounters = emptyTutorialCounters();
+  private tutorialKey = '';
+  private tutorialSpawn: Vector2 = { x: 0, y: 0 };
+  /** 因打开背包而暂停：恢复时记一次「开关背包」（教学步骤）。 */
+  private pausedForInventory = false;
+  /** I27：火区对活体的持续火焰伤害（Boss 场环境优势）。 */
+  private readonly fireHazard = new FireHazardGate();
+  /** I26：敌人预警的程序化提示层（视觉占位，待用户确认）。 */
+  private enemyTelegraphs?: Phaser.GameObjects.Graphics;
+  /** I30：目标/区域提示变化时才写 registry。 */
+  private guidanceKey = '';
 
   constructor(runState: RunState) {
     super(GAME_SCENE_KEY);
     this.runState = runState;
+  }
+
+  /**
+   * I01：世界时间统一读模拟时钟。Phaser `Clock.now` 不随 timeScale 缩放，也会在暂停期间继续前进，
+   * 不能用于冷却、状态到期或机关计时。模拟时钟只在本场景 update 中推进：暂停不走、页面隐藏不走、
+   * 慢动作按 35% 走；每局 create 时归零。
+   */
+  private get worldNow(): number {
+    return this.runState.simulation.elapsedMs;
   }
 
   create(): void {
@@ -408,16 +597,41 @@ export class GameScene extends Phaser.Scene {
     this.audio.setMusic(this.runState.flow.mode === 'tutorial' ? 'tutorial' : 'layer_one');
     const activeMap = resolveActiveMap(this.runState);
     this.activeMap = activeMap;
+    // I12：记下本局实际地图种子（含调试 ?seed=），重开时据此保证换到另一张图。
+    this.runState.recordActiveMapSeed(activeMap.seed);
     this.sandboxMode = activeMap.source === 'cave_test';
+    // I11：教学模式与开发沙盒共用 cave_test 几何，但对象、补给、步骤与出口各自独立；教学状态不带入正式局。
+    this.tutorialMode = this.runState.flow.mode === 'tutorial';
+    this.tutorialCourse = this.tutorialMode ? new TutorialCourse() : undefined;
+    this.tutorialSnapshot = this.tutorialCourse?.snapshot();
+    this.tutorialCounters = emptyTutorialCounters();
+    this.tutorialKey = '';
+    this.pausedForInventory = false;
+    this.fireHazard.reset();
+    this.enemyTelegraphs = undefined;
+    this.guidanceKey = '';
     this.boss = undefined;
     this.resourceRuntimes = [];
+    this.loots = [];
+    this.lootSequence = 0;
+    // 掉落随机流由本局地图种子派生：同 seed、同事件顺序可复现（I14）。
+    this.lootRoller = new LootRoller(activeMap.seed);
+    this.interactMarker = undefined;
+    this.interactPromptKey = '';
+    this.fieldItemsKey = '';
     this.exitSprite = undefined;
     this.bossEffects = undefined;
-    this.rightHeld = false;
-    this.rightHeldMs = 0;
+    this.aim.cancel('restart');
+    this.aimGraphics = undefined;
+    this.aimLabel = undefined;
+    this.aimKey = '';
+    this.launcherGate.reset();
+    this.launcherGraphics = undefined;
+    this.playerPull = null;
     this.slowMotion = false;
     this.runState.simulation.reset();
     this.time.timeScale = 1;
+    this.tweens.timeScale = 1;
     this.physics.world.timeScale = 1;
     const level = activeMap.level;
     const player = requirePlayer();
@@ -457,6 +671,7 @@ export class GameScene extends Phaser.Scene {
     const { count: terrainTiles, blockers } = terrainLayer;
     const spawnX = (level.spawn.x_tiles + 0.5) * TILE_SIZE;
     const spawnY = (level.spawn.y_tiles + 0.5) * TILE_SIZE;
+    this.tutorialSpawn = { x: spawnX, y: spawnY };
     if (!grid.isWalkable(level.spawn.x_tiles, level.spawn.y_tiles)) {
       throw new Error(`出生点不可行走：(${level.spawn.x_tiles},${level.spawn.y_tiles})`);
     }
@@ -480,11 +695,31 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(playerSprite, blockers);
     this.events.on(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
     this.events.on(Phaser.Scenes.Events.RESUME, this.handleSceneResume, this);
+    // I06：物理/逻辑全程读地面 XY；伪高度只在渲染前临时偏移 sprite.y，下一帧物理前复原。
+    this.events.on(Phaser.Scenes.Events.PRE_UPDATE, this.restoreItemGroundPositions, this);
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.applyItemDisplayHeights, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
+    this.game.events.on(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
     this.input.mouse?.disableContextMenu();
     this.createCombat(blockers, factory);
+    this.enemyTelegraphs = this.add.graphics().setDepth(ENEMY_DEPTH - 1);
     this.createInteractions(grid, factory, level, blockers);
     this.grantDebugSupply();
+    this.createInteractMarker();
+    this.createAimIndicator();
+    this.registry.set('scene.aim', { active: false });
+    this.registry.set('scene.lastAimReject', null);
+    this.registry.set('scene.lastAimCancel', null);
+    this.registry.set('scene.lastAimConfirm', null);
+    this.registry.set('scene.lastWallBounce', null);
+    this.registry.set('scene.lastWeaponPush', null);
+    this.registry.set('scene.lastRotation', null);
+    this.registry.set('scene.loot', []);
+    this.registry.set('scene.lastDrop', null);
+    this.registry.set('scene.lastPickup', null);
+    this.registry.set('scene.lastInteract', null);
+    this.registry.set('scene.interactPrompt', null);
+    this.registry.set('scene.fieldItems', {});
 
     const bounds = cameraBoundsFor(grid.widthTiles, grid.heightTiles);
     this.physics.world.setBounds(0, 0, bounds.width, bounds.height);
@@ -515,9 +750,18 @@ export class GameScene extends Phaser.Scene {
     });
     this.registry.set('scene.playerBody', bodyGeometry);
     this.registry.set('scene.playerAnimation', animationKeyFor(player.asset_id, 'idle'));
-    this.registry.set('scene.tutorialHint', this.runState.flow.mode === 'tutorial'
-      ? '教学：WASD 移动，左键攻击，右键使用道具，Tab 打开背包/制作，E 开补给箱或拾取。按 N 可跳过教学。'
-      : null);
+    this.registry.set('scene.tutorialHint', null);
+    this.registry.set('scene.tutorial', null);
+    this.registry.set('scene.tutorialComplete', null);
+    this.registry.set('scene.lastTutorialSupply', null);
+    this.registry.set('scene.objective', null);
+    this.registry.set('scene.region', null);
+    this.registry.set('scene.bossAttack', null);
+    this.registry.set('scene.lastBossHit', null);
+    this.registry.set('scene.lastFireHazard', null);
+    this.registry.set('scene.enemyBehaviors', []);
+    this.updateTutorial();
+    this.updateGuidance();
     this.registry.set('scene.slowMotion', false);
   }
 
@@ -561,9 +805,9 @@ export class GameScene extends Phaser.Scene {
         this.handleProjectileTarget(projectile as Phaser.Physics.Arcade.Image, target);
       });
     }
+    // I17/I37：两段式右键只看 pointerdown（第一次进入预备、第二次确认），不依赖 mouseup；
+    // 真实鼠标在画布外松开或 window 级 mouseup 丢失都不会残留慢动作。
     this.input.on(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
-    this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
-    this.input.on('gameout', this.handlePointerUp, this);
 
     this.registry.set('scene.lastAttack', null);
     this.registry.set('scene.projectiles', 0);
@@ -637,7 +881,7 @@ export class GameScene extends Phaser.Scene {
         onChange,
       });
       target.sprite.setScale(CHARACTER_SCALE);
-      const runtime: EnemyRuntime = { config, definition, target };
+      const runtime: EnemyRuntime = { config, definition, target, contactDamage: true };
       this.physics.add.collider(target.sprite, blockers);
       this.physics.add.overlap(
         player,
@@ -658,44 +902,35 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const layerOne = this.activeMap?.layerOne;
     if (!layerOne) return;
-    const peachNode = layerOne.nodes.find((node) => node.role === 'hub');
-    const encounters = peachNode
-      ? [...layerOne.encounters, {
-          encounter_id: 'enc_peach_special',
-          enemy_ids: ['peach_slime'],
-          x_tiles: peachNode.center.xTiles,
-          y_tiles: peachNode.center.yTiles,
-          repeatable: false,
-        }]
+    // I24：桃金史莱姆每局一只，由生成器放在种子决定的可达支路末端（不再放第一个 hub 中心）。
+    const encounters = layerOne.specialEncounter
+      ? [...layerOne.encounters, layerOne.specialEncounter]
       : layerOne.encounters;
     for (const encounter of encounters) {
       for (const enemyId of encounter.enemy_ids) {
         const formalId = enemyId as FormalEnemyId;
-        if (!(formalId in FORMAL_ENEMY_STATS)) continue;
-        const definition = requireEnemy(formalId === 'peach_slime' ? 'green_slime' : formalId);
-        const stats = FORMAL_ENEMY_STATS[formalId];
-        const base = ENEMY_PLACEHOLDERS[0];
-        if (!base) continue;
+        const definition = requireEnemy(formalId);
+        const renderDefinition = formalId === 'peach_slime' ? requireEnemy('green_slime') : definition;
         const config: EnemyPlaceholderConfig = {
-          ...base,
           id: formalId,
-          maxHp: stats.hp,
-          speed: stats.speed,
-          touchDamage: stats.touchDamage,
-          aggroRangePx: stats.aggroRangePx,
+          maxHp: definition.stats.hp,
+          speed: definition.stats.speed,
+          touchDamage: definition.stats.touch_damage,
+          aggroRangePx: enemyParam(definition, 'aggro_range_px'),
+          attackIntervalMs: enemyParam(definition, 'contact_interval_ms'),
           spawnTile: { x: encounter.x_tiles, y: encounter.y_tiles },
         };
         const bodyRaw = arcadeBodyGeometry(
-          factory.anchorOf(definition.asset_id),
-          factory.frameSizeOf(definition.asset_id),
-          definition.collision,
+          factory.anchorOf(renderDefinition.asset_id),
+          factory.frameSizeOf(renderDefinition.asset_id),
+          renderDefinition.collision,
         );
         const target = new CombatTarget(this, {
           id: `${encounter.encounter_id}:${formalId}`,
-          texture: definition.asset_id,
+          texture: renderDefinition.asset_id,
           x: (encounter.x_tiles + 0.5) * TILE_SIZE,
           y: (encounter.y_tiles + 0.5) * TILE_SIZE,
-          maxHp: stats.hp,
+          maxHp: definition.stats.hp,
           label: formalId === 'peach_slime' ? '桃金史莱姆' : definition.name,
           baseTint: formalId === 'peach_slime' ? 0xffc35a : undefined,
           body: {
@@ -711,7 +946,10 @@ export class GameScene extends Phaser.Scene {
         target.sprite.setScale(CHARACTER_SCALE);
         const brain = new EnemyBrain(formalId, config.speed);
         brain.reset(target.x, target.y);
-        const runtime: EnemyRuntime = { config, definition, target, brain };
+        const navigator = this.grid
+          ? new EnemyNavigator(this.grid, { repathIntervalMs: enemyParam(definition, 'repath_interval_ms') })
+          : undefined;
+        const runtime: EnemyRuntime = { config, definition, target, brain, navigator, contactDamage: false };
         this.enemies.push(runtime);
         this.physics.add.collider(target.sprite, blockers);
         this.physics.add.overlap(player, target.sprite, () => this.handleEnemyContact(runtime));
@@ -726,23 +964,40 @@ export class GameScene extends Phaser.Scene {
       factory.frameSizeOf(bossDefinition.asset_id),
       bossDefinition.collision,
     );
+    // I28：Boss 落点由生成器按 Boss 碰撞体（5×5）检查，通常就是腔体中心。
+    const bossSpawn = layerOne.bossSpawn ?? bossNode.center;
     const bossTarget = new CombatTarget(this, {
       id: 'boss_ancient_skeleton',
       texture: bossDefinition.asset_id,
-      x: (bossNode.center.xTiles + 0.5) * TILE_SIZE,
-      y: (bossNode.center.yTiles + 0.5) * TILE_SIZE,
-      maxHp: DEMO_BOSS_MAX_HP,
+      x: (bossSpawn.xTiles + 0.5) * TILE_SIZE,
+      y: (bossSpawn.yTiles + 0.5) * TILE_SIZE,
+      maxHp: bossDefinition.stats.hp,
       body: bossBodyRaw,
       animations: { idle: 'idle', move: 'walk', hurt: 'hurt', death: 'death' },
       depth: 12,
       immovable: true,
       onChange,
     });
-    const brain = new BossBrain();
-    this.boss = { target: bossTarget, brain, lastAttack: null, lastState: 'idle', phase: 1 };
+    const combatConfig = bossCombatConfigFromDefinition(bossDefinition);
+    const brain = new BossBrain(combatConfig);
+    this.boss = {
+      target: bossTarget,
+      definition: bossDefinition,
+      combatConfig,
+      brain,
+      lastAttack: null,
+      lastState: 'idle',
+      phase: 1,
+      attackSerial: 0,
+      hitSerial: 0,
+      shape: null,
+    };
     this.physics.add.collider(bossTarget.sprite, blockers);
     this.physics.add.overlap(player, bossTarget.sprite, () => {
-      if (this.boss?.target.alive) this.damagePlayer(DEMO_BOSS_TOUCH_DAMAGE);
+      if (!this.boss?.target.alive) return;
+      if (this.worldNow >= this.statusOf(bossTarget.id).frozenUntilMs) {
+        this.damagePlayer(this.boss.definition.stats.touch_damage);
+      }
     });
     this.bossEffects = this.add.graphics().setDepth(8);
 
@@ -750,17 +1005,14 @@ export class GameScene extends Phaser.Scene {
       const sprite = this.add
         .image((point.xTiles + 0.5) * TILE_SIZE, (point.yTiles + 0.5) * TILE_SIZE, 'resource_crystal_shard')
         .setDepth(7);
+      const baseX = sprite.x;
+      const baseY = sprite.y;
       this.tweens.add({ targets: sprite, y: sprite.y - 3, yoyo: true, repeat: -1, duration: 900, delay: index * 70 });
-      return { id: `resource-${index + 1}`, sprite, collected: false };
+      return { id: `resource-${index + 1}`, sprite, x: baseX, y: baseY, collected: false };
     });
     this.registry.set('scene.resources', this.resourceRuntimes.length);
     this.registry.set('scene.boss', bossTarget.snapshot());
     this.registry.set('scene.exitActive', false);
-    this.registry.set('scene.supply', {
-      opened: this.runState.progress.supplyOpened,
-      firstOpen: false,
-      points: this.runState.progress.points,
-    });
   }
 
   private createInteractions(
@@ -772,17 +1024,15 @@ export class GameScene extends Phaser.Scene {
     const surface = new SurfaceGrid(grid);
     this.surfaceGrid = surface;
     // 沙盒物体（藤蔓/弹簧/水池/发射器）属于 cave_test 的交互回归用例，
-    // 正式第一层的物体一律来自生成的 object_placements（补给站 + 装饰点）。
-    const placements = this.sandboxMode
-      ? [...SANDBOX_OBJECT_PLACEMENTS]
-      : this.levelObjectPlacements(level, OBJECT_FILE.entries);
-    if (!this.sandboxMode && this.activeMap?.layerOne) {
-      const formalProps = ['spring', 'flammable_vine', 'metal_scrap', 'spring', 'flammable_vine', 'metal_scrap'];
-      this.activeMap.layerOne.encounters.slice(0, formalProps.length).forEach((encounter, index) => {
-        const definitionId = formalProps[index];
-        if (definitionId) placements.push({ objectId: definitionId, x: encounter.x_tiles, y: encounter.y_tiles });
-      });
-    }
+    // 正式第一层的物体一律来自生成的 object_placements（装饰点；I13 起不再有补给站）。
+    // I28：正式图的交互物（弹簧/可燃藤蔓/金属残骸）由生成器按面积与生态主题写进 object_placements（prop_），
+    // 已按体型、安全区与跨类型占用落位；不再在前六个遭遇点硬塞 formalProps。
+    // I11：教学只放固定的教学对象（藤蔓/弹簧）；开发沙盒仍用 D23/D25 回归物体。
+    const placements = this.tutorialMode
+      ? TUTORIAL_CONFIG.objects.map((entry) => ({ objectId: entry.objectId, x: entry.x, y: entry.y }))
+      : this.sandboxMode
+        ? [...SANDBOX_OBJECT_PLACEMENTS]
+        : this.levelObjectPlacements(level, OBJECT_FILE.entries);
     const world = new InteractionWorld(
       OBJECT_FILE.entries,
       placements,
@@ -790,9 +1040,19 @@ export class GameScene extends Phaser.Scene {
       TILE_SIZE,
     );
     this.interactionWorld = world;
+    // I05：风束等区域效果按真实岩墙截断、不隔墙生效（深水不挡风）。
+    const wallSource = {
+      widthTiles: grid.widthTiles,
+      heightTiles: grid.heightTiles,
+      isWalkable: (x: number, y: number) => grid.inBounds(x, y) && grid.terrainIdAt(x, y) !== 'wall',
+    };
+    world.setLineClearQuery((from, to) => hasPixelLineOfSight(wallSource, from, to));
+    this.wallSource = wallSource;
+    this.launcherGraphics = this.add.graphics().setDepth(PLACED_DEPTH + 1);
     this.surfaceGraphics = this.add.graphics().setDepth(ICE_OVERLAY_DEPTH);
     this.oilGraphics = this.add.graphics().setDepth(OIL_OVERLAY_DEPTH);
     this.steamGraphics = this.add.graphics().setDepth(PLACED_DEPTH + 1);
+    this.itemShadowGraphics = this.add.graphics().setDepth(PLACED_DEPTH - 1);
 
     for (const state of world.objects) {
       const anchor = factory.anchorOf(state.definition.asset_id);
@@ -809,7 +1069,9 @@ export class GameScene extends Phaser.Scene {
     this.itemGroup = items;
     const playerSprite = this.playerSprite;
     if (!playerSprite) throw new Error('创建交互前缺少玩家精灵');
-    this.physics.add.overlap(items, playerSprite, (itemSprite) => {
+    // Arcade 对「组 vs 单个精灵」的 overlap 回调参数顺序是 (精灵, 组内成员)：第二个参数才是道具。
+    // 旧代码取第一个参数，道具撞玩家/敌人的结算从未执行（I07 浏览器实测发现）。
+    this.physics.add.overlap(items, playerSprite, (_player, itemSprite) => {
       this.handleItemPlayer(itemSprite as Phaser.Physics.Arcade.Image);
     });
     // 投掷物必须真的被墙挡住：光靠每帧采样球心所在格，球会停在墙体内部（看起来像穿墙）。
@@ -834,7 +1096,7 @@ export class GameScene extends Phaser.Scene {
       });
     }
     for (const target of this.targets) {
-      this.physics.add.overlap(items, target.sprite, (itemSprite) => {
+      this.physics.add.overlap(items, target.sprite, (_targetSprite, itemSprite) => {
         this.handleItemTarget(itemSprite as Phaser.Physics.Arcade.Image, target);
       });
     }
@@ -842,13 +1104,24 @@ export class GameScene extends Phaser.Scene {
     const keyboard = this.input.keyboard;
     if (keyboard) {
       keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
-      keyboard.on('keydown-E', this.handleLoadKey, this);
+      keyboard.on('keydown-E', this.handleInteractKey, this);
     }
 
     if (!this.sandboxMode && this.activeMap?.layerOne) {
-      const gate = this.activeMap.layerOne.bossGate;
+      // I10 / §13#8：出口在 Boss 战区域内的安全格（生成器按 3×3 地面、可达、避开 Boss 落点选出），不再固定用 bossGate。
+      const gate = this.activeMap.layerOne.exit;
       this.exitSprite = this.add
         .image((gate.xTiles + 0.5) * TILE_SIZE, (gate.yTiles + 0.5) * TILE_SIZE, 'object_layer_gate')
+        .setOrigin(0.5, 1)
+        .setDepth(6)
+        .setVisible(false);
+    }
+
+    if (this.tutorialMode) {
+      // I11：教学出口（复用出口素材），全部前置步骤完成后才显示、才可 E。
+      const exitTile = TUTORIAL_CONFIG.exitTile;
+      this.exitSprite = this.add
+        .image((exitTile.x + 0.5) * TILE_SIZE, (exitTile.y + 0.5) * TILE_SIZE, 'object_layer_gate')
         .setOrigin(0.5, 1)
         .setDepth(6)
         .setVisible(false);
@@ -870,6 +1143,8 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.lastContact', null);
     this.registry.set('scene.lastItemCollision', null);
     this.registry.set('scene.transformed', false);
+    this.registry.set('scene.form', { active: false });
+    this.registry.set('scene.lastSpecialDrop', null);
     this.registry.set('scene.springLaunches', 0);
     this.syncInteractionState();
   }
@@ -902,7 +1177,8 @@ export class GameScene extends Phaser.Scene {
 
   /** D23 调试补给：只在 DEV / ?debug=1 发放，不改默认库存与正式关卡。 */
   private grantDebugSupply(): void {
-    const enabled = isDebugEnabled() && this.sandboxMode;
+    // I11：教学不依赖 debug 补给（设计 §2.1），只在开发沙盒发放。
+    const enabled = isDebugEnabled() && this.sandboxMode && !this.tutorialMode;
     const granted: Array<{ itemId: string; count: number }> = [];
     if (enabled) {
       for (const supply of DEBUG_SUPPLY) {
@@ -960,13 +1236,18 @@ export class GameScene extends Phaser.Scene {
       if (distanceSq > THROW_HIT_RADIUS * THROW_HIT_RADIUS) continue;
       const tags = other.definition.tags;
       if (fragile) {
+        // 瓶子撞到场上道具即破碎；是否点燃附近炸弹由 burstItem 按载荷是否为热源（R14）统一判定，
+        // 不再把任意瓶子（水/冰/风/油）都当作热源。
         this.burstItem(runtime, 'projectile_hit', { x: other.sprite.x, y: other.sprite.y });
-        if (tags.includes('detonatable')) this.activateBomb(other, 'heat_source');
         return true;
       }
-      if (tags.includes('detonatable') && other.armed) {
-        this.activateBomb(other, 'impact_source');
-        return true;
+      // I07：撞击炸弹按法向冲量 J=(1+e)·m_eff·vn 与 impact_threshold 比较（R15），不再无条件引爆；
+      // 未达门槛时继续走普通碰撞推动。
+      if (tags.includes('detonatable') && other.armed && !other.triggered) {
+        const impact = this.itemImpact(runtime, other);
+        if (impact && this.maybeTriggerBomb(other, impact.impulse, this.collisionEntity(runtime), 'collision')) {
+          return true;
+        }
       }
       if (springable && tags.includes('spring')) {
         return this.handleSpringContact(
@@ -980,14 +1261,63 @@ export class GameScene extends Phaser.Scene {
     return this.tryItemCollision(runtime, current);
   }
 
-  /** R11：投出/滚动的球也能撞动其它道具，包括已经滚停的球（D26）。 */
+  /**
+   * I07 / 设计 §6.1：运动道具对另一个实体的接触冲击。
+   * vn 为接触前法线相对接近速度（分离或擦过为 0），m_eff 为有效质量（固定/锚定目标用运动体质量），
+   * J=(1+e)·m_eff·vn 为法向冲量；伤害另由能量 0.5·m_eff·vn² 经门槛与上限换算（规则 collision_damage）。
+   */
+  private impactBetween(
+    moving: ItemRuntime,
+    targetPosition: Vector2,
+    targetVelocity: Vector2,
+    targetMass: number | null,
+    targetRestitution = 0,
+  ): { normal: Vector2; approachSpeed: number; effectiveMass: number; impulse: number } | null {
+    const body = moving.sprite.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) return null;
+    const normal =
+      normalizeAimVector(targetPosition.x - moving.sprite.x, targetPosition.y - moving.sprite.y) ??
+      normalizeAimVector(body.velocity.x, body.velocity.y) ??
+      moving.direction;
+    const approachSpeed = normalApproachSpeed(
+      { x: body.velocity.x - targetVelocity.x, y: body.velocity.y - targetVelocity.y },
+      normal,
+    );
+    const mEff = effectiveMass(moving.definition.physical.mass, targetMass);
+    const restitution = Math.min(
+      moving.definition.physical.restitution,
+      targetMass === null ? moving.definition.physical.restitution : targetRestitution,
+    );
+    return {
+      normal,
+      approachSpeed,
+      effectiveMass: mEff,
+      impulse: impactImpulse(mEff, approachSpeed, restitution),
+    };
+  }
+
+  private itemImpact(moving: ItemRuntime, other: ItemRuntime): ReturnType<GameScene['impactBetween']> {
+    const otherBody = other.sprite.body as Phaser.Physics.Arcade.Body | null;
+    const anchored = other.definition.physical.anchored;
+    return this.impactBetween(
+      moving,
+      { x: other.sprite.x, y: other.sprite.y },
+      { x: otherBody?.velocity.x ?? 0, y: otherBody?.velocity.y ?? 0 },
+      anchored ? null : other.definition.physical.mass,
+      other.definition.physical.restitution,
+    );
+  }
+
+  /** R11：投出/滚动的球也能撞动其它道具，包括已经滚停的球（D26）。I07：按 §6.1 冲击模型与接触对去重结算。 */
   private tryItemCollision(runtime: ItemRuntime, current: Vector2): boolean {
     if (this.isFragile(runtime.definition)) return false;
     const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
-    if (!body || body.velocity.length() < INTERACTION_PLACEHOLDERS.rollingStopSpeed) {
+    const world = this.interactionWorld;
+    if (!body || !world || body.velocity.length() < INTERACTION_PLACEHOLDERS.rollingStopSpeed) {
       return false;
     }
-    const source = this.runtimeEntity(runtime);
+    // I21：斥力球碰撞不触发斥力，与保龄球一样按 R11 碰撞反弹（collisionEntity 去掉 repulsion_source）。
+    const source = this.collisionEntity(runtime);
     for (const other of this.itemRuntimes) {
       if (other === runtime || other.captured) continue;
       const distanceSq = distanceSquaredToSegment(
@@ -999,47 +1329,36 @@ export class GameScene extends Phaser.Scene {
       if (distanceSq > THROW_HIT_RADIUS * THROW_HIT_RADIUS) continue;
       const target = this.runtimeEntity(other);
       const rules = matchingRules('collision', source, target);
-      // 斥力球的碰撞由自身触发路径处理，避免在这里重复结算 R21。
-      if (
-        !rules.some((rule) => rule.design_rule_id === 'R11') ||
-        rules.some((rule) => rule.design_rule_id === 'R21')
-      ) {
-        continue;
-      }
-      const pairKey =
-        runtime.id < other.id ? `${runtime.id}|${other.id}` : `${other.id}|${runtime.id}`;
-      if (!this.itemPairGate.tryStart(pairKey, this.time.now, ITEM_PAIR_COLLISION_MS)) {
-        return true;
-      }
-      const otherBody = other.sprite.body as Phaser.Physics.Arcade.Body | null;
-      const relativeX = body.velocity.x - (otherBody?.velocity.x ?? 0);
-      const relativeY = body.velocity.y - (otherBody?.velocity.y ?? 0);
-      const relativeSpeed = Math.hypot(relativeX, relativeY);
-      if (relativeSpeed < INTERACTION_PLACEHOLDERS.rollingStopSpeed) return true;
-      const direction =
-        normalizeAimVector(
-          other.sprite.x - runtime.sprite.x,
-          other.sprite.y - runtime.sprite.y,
-        ) ?? runtime.direction;
-      const mass = Math.max(0.0001, runtime.definition.physical.mass);
-      const impulse = relativeSpeed * mass * ITEM_COLLISION_TRANSFER;
-      const effect = resolveActorRuleEffects('collision', source, target, {
-        mass,
-        speed: relativeSpeed,
-        impulse,
-        direction,
-      });
+      if (!rules.some((rule) => rule.design_rule_id === 'R11')) continue;
+      const impact = this.itemImpact(runtime, other);
+      // 分离/同向擦过：没有正面撞击。
+      if (!impact || impact.approachSpeed < INTERACTION_PLACEHOLDERS.rollingStopSpeed) return true;
+      const effect = resolveActorRuleEffects(
+        'collision',
+        source,
+        target,
+        {
+          mass: impact.effectiveMass,
+          speed: impact.approachSpeed,
+          impulse: impact.impulse,
+          direction: impact.normal,
+        },
+        { limiter: world.limiter, nowMs: this.worldNow },
+      );
+      // 接触对冷却内（R11 contact_pair_cooldown）不重复结算。
       if (effect.ruleIds.length === 0) return true;
       this.applyActorEffects([effect]);
-      body.velocity.x -= (direction.x * effect.impulse) / mass;
-      body.velocity.y -= (direction.y * effect.impulse) / mass;
+      const mass = Math.max(0.0001, runtime.definition.physical.mass);
+      body.velocity.x -= (impact.normal.x * effect.impulse) / mass;
+      body.velocity.y -= (impact.normal.y * effect.impulse) / mass;
       this.lastItemCollision = {
-        at: this.time.now,
+        at: this.worldNow,
         sourceId: runtime.id,
         targetId: other.id,
         sourceItemId: runtime.definition.id,
         targetItemId: other.definition.id,
-        relativeSpeed,
+        approachSpeed: impact.approachSpeed,
+        effectiveMass: impact.effectiveMass,
         impulse: effect.impulse,
         damage: effect.damage,
         ruleIds: effect.ruleIds,
@@ -1066,22 +1385,24 @@ export class GameScene extends Phaser.Scene {
     const entity = this.runtimeEntity(runtime);
     const result = world.springLaunchEntities(springEntity, entity, params);
     if (!result) return false;
-    if (!this.springGate.tryStart(springId, this.time.now, result.launch.retriggerMs)) {
+    // I22：重触发冷却按「弹簧 × 被弹道具」对象对计，不再按 springId 全局冷却（一个球弹起不挡另一个球）。
+    if (!this.springGate.tryStart(`${springId}|${runtime.id}`, this.worldNow, result.launch.retriggerMs)) {
       return false;
     }
 
     runtime.direction = { x: body.velocity.x / speed, y: body.velocity.y / speed };
     runtime.gravity = result.launch.gravity;
-    runtime.groundY = runtime.sprite.y;
     runtime.height = launchHeight(result.launch.verticalVelocity);
     // 保留来源水平速度：弹簧只补充伪高度，不把球钉在原地。
     this.springLaunches += 1;
+    if (runtime.definition.id === 'bowling_ball') this.tutorialCounters.ballSpringLaunches += 1;
     this.lastSpringLaunch = {
       objectId: springId,
       itemId: runtime.definition.id,
+      runtimeId: runtime.id,
       designRuleId: result.designRuleId,
       ruleIds: result.ruleIds,
-      at: this.time.now,
+      at: this.worldNow,
       verticalVelocity: result.launch.verticalVelocity,
       gravity: result.launch.gravity,
     };
@@ -1090,22 +1411,55 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private applyRollingFriction(runtime: ItemRuntime, deltaMs: number): void {
+  private surfaceEntityAt(x: number, y: number): InteractionEntity | null {
+    const surface = this.surfaceGrid;
+    if (!surface) return null;
+    const tile = { x: tileIndexOf(x), y: tileIndexOf(y) };
+    if (surface.iceAt(tile.x, tile.y)) {
+      return actorInteractionEntity('surface-ice', x, y, { tags: ['ice'] });
+    }
+    if (surface.oilAt(tile.x, tile.y)) {
+      return actorInteractionEntity('surface-oil', x, y, { tags: ['oil'] });
+    }
+    return null;
+  }
+
+  private applyRollingFriction(runtime: ItemRuntime, deltaMs: number, keepMoving = false): void {
     const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
     const surface = this.surfaceGrid;
     if (!body || !surface) return;
     const speed = body.velocity.length();
     if (speed <= 0) return;
-    const surfaceFriction = surface.frictionAt(
+    const baseFriction = surface.frictionAt(
       tileIndexOf(runtime.sprite.x),
       tileIndexOf(runtime.sprite.y),
     );
-    const next = rollingStep(
-      speed,
-      deltaMs,
-      runtime.definition.physical.friction,
-      surfaceFriction,
-    );
+    const surfaceEntity = this.surfaceEntityAt(runtime.sprite.x, runtime.sprite.y);
+    const contact = surfaceEntity
+      ? resolveActorRuleEffects('contact_tick', surfaceEntity, this.runtimeEntity(runtime), {
+          frictionMultiplier: baseFriction,
+        })
+      : null;
+    const surfaceFriction = contact?.frictionMultiplier ?? baseFriction;
+    if (contact?.designRuleIds.includes('R13')) {
+      this.registry.set('scene.lastContactTick', {
+        at: this.worldNow,
+        targetId: runtime.id,
+        surface: surfaceEntity?.tags[0] ?? null,
+        frictionMultiplier: surfaceFriction,
+        ruleIds: contact.ruleIds,
+        designRuleIds: contact.designRuleIds,
+      });
+    }
+    // 磁场内的道具从静止起步时速度很低，不能被停滚阈值直接归零（I21）；其余按摩擦耗散到阈值停稳（I20）。
+    const next = keepMoving
+      ? speed * Math.exp(-Math.max(0, runtime.definition.physical.friction) * Math.max(0, surfaceFriction) * (Math.max(0, deltaMs) / 1000))
+      : rollingStep(
+          speed,
+          deltaMs,
+          runtime.definition.physical.friction,
+          surfaceFriction,
+        );
     if (next <= 0) {
       runtime.sprite.setVelocity(0, 0);
       return;
@@ -1202,9 +1556,20 @@ export class GameScene extends Phaser.Scene {
       })),
       routes: layerOne.routes,
       spawn: layerOne.spawn,
-      supplyChest: layerOne.supplyChest,
-      healPoint: layerOne.healPoint,
       bossGate: layerOne.bossGate,
+      exit: layerOne.exit,
+      bossSpawn: layerOne.bossSpawn,
+      specialEncounter: layerOne.specialEncounter
+        ? {
+            id: layerOne.specialEncounter.encounter_id,
+            enemyIds: layerOne.specialEncounter.enemy_ids,
+            x: layerOne.specialEncounter.x_tiles,
+            y: layerOne.specialEncounter.y_tiles,
+            placement: layerOne.specialEncounter.placement,
+            tipIndex: layerOne.specialEncounter.tipIndex,
+          }
+        : null,
+      props: layerOne.props.map((prop) => ({ id: prop.instanceId, objectId: prop.objectId, ...prop.point, theme: prop.theme })),
       encounters: layerOne.encounters.length,
       resourcePoints: layerOne.resourcePoints.length,
       failures: layerOne.failures,
@@ -1231,18 +1596,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 地图生成的验收标记：出生点 / 补给箱 / 治疗点 / Boss 场入口用程序化 Graphics + Text 标出，
+   * 地图生成的验收标记：出生点 / Boss 场入口用程序化 Graphics + Text 标出（I13 已删除补给点/治疗点），
    * 供浏览器走位验证可达性；正式美术与消费逻辑属于后续模块，不新增 asset_id。
    * 终端已随 D29 废弃，出口在击败 Boss 后才生成，因此这里只标 Boss 场入口。
    */
   private drawLayerOneMarkers(layerOne: ActiveMap['layerOne']): void {
     this.mapMarkerTexts = [];
-    if (!layerOne) return;
+    // I29 / 设计 1.1 §9：开发地图点位/节点标签不得进入正常发布游玩，只在显式 ?debug=1 时画。
+    const enabled = layerOne !== null && isDebugOverlayEnabled();
+    this.registry.set('scene.debugMarkers', enabled);
+    if (!layerOne || !enabled) return;
     const markers: { label: string; xTiles: number; yTiles: number; color: number }[] = [
       { label: '出生点', xTiles: layerOne.spawn.xTiles, yTiles: layerOne.spawn.yTiles, color: 0x8ad3ff },
-      { label: '补给点', xTiles: layerOne.supplyChest.xTiles, yTiles: layerOne.supplyChest.yTiles, color: 0xffd166 },
-      { label: '治疗点', xTiles: layerOne.healPoint.xTiles, yTiles: layerOne.healPoint.yTiles, color: 0x7be495 },
       { label: 'Boss 场入口', xTiles: layerOne.bossGate.xTiles, yTiles: layerOne.bossGate.yTiles, color: 0xff6b6b },
+      { label: '出口（Boss 后）', xTiles: layerOne.exit.xTiles, yTiles: layerOne.exit.yTiles, color: 0xffe066 },
     ];
 
     const graphics = this.add.graphics().setDepth(MAP_MARKER_DEPTH);
@@ -1268,60 +1635,57 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateItems(deltaMs: number): void {
+    const dissipation = (INTERACTION_PLACEHOLDERS.carryHeatDissipationPerSecond * Math.max(0, deltaMs)) / 1000;
     for (const runtime of [...this.itemRuntimes]) {
       const sprite = runtime.sprite;
       if (!sprite.active) {
         this.dropItem(runtime);
         continue;
       }
+      // I03：携热物表面热按世界时间自然耗散，不能永燃。
+      if (runtime.surfaceHeat > 0) runtime.surfaceHeat = Math.max(0, runtime.surfaceHeat - dissipation);
+      if (runtime.pull) {
+        this.updateItemPull(runtime, deltaMs);
+        runtime.previous = { x: sprite.x, y: sprite.y };
+        continue;
+      }
       if (runtime.placed) {
-        if (runtime.definition.tags.includes('attraction_source')) this.updateMagnet(runtime);
+        if (runtime.definition.tags.includes('attraction_source')) this.updateMagnet(runtime, deltaMs);
         this.updateStrandedItem(runtime);
         continue;
       }
 
       if (runtime.height.airborne) {
+        // I06：伪高度只推进竖直分量；sprite/body 始终是地面 XY，由 Arcade 积分（不再改写 sprite.y）。
         const before = runtime.height;
-        const next = stepHeight(before, runtime.gravity, deltaMs);
-        if (next.airborne) {
-          runtime.height = next;
-          sprite.y = runtime.groundY - next.height;
+        const stepped = stepHeightWithImpact(before, runtime.gravity, deltaMs);
+        if (stepped.state.airborne) {
+          runtime.height = stepped.state;
         } else {
           const source: InteractionEntity = {
             ...this.runtimeEntity(runtime),
             states: { ...this.runtimeEntity(runtime).states, motion: 'airborne' },
           };
-          const landing =
-            this.interactionWorld?.resolveLanding(
-              source,
-              Math.max(0, before.height),
-              before.verticalVelocity,
-            ) ?? null;
-          const bounce = landing
-            ? effectiveImpulse(landing.impulse, runtime.definition.physical.mass)
-            : 0;
-          const body = sprite.body as Phaser.Physics.Arcade.Body | null;
-          const velocity = body?.velocity;
-          const currentSpeed = velocity?.length() ?? 0;
-          const direction =
-            velocity && currentSpeed > 0
-              ? { x: velocity.x / currentSpeed, y: velocity.y / currentSpeed }
-              : runtime.direction;
-          const total = currentSpeed + bounce;
-          const speed = total >= INTERACTION_PLACEHOLDERS.rollingStopSpeed ? total : 0;
-          sprite.y = runtime.groundY;
-          sprite.setVelocity(direction.x * speed, direction.y * speed);
+          const impactVelocity = stepped.impactVelocity ?? before.verticalVelocity;
+          // I07 / 设计 §6.1：落地冲量 = mass × |vz|（触地瞬间速度）。
+          const landing = this.interactionWorld?.resolveLanding(source, impactVelocity) ?? null;
           runtime.height = heightAtRest();
+          // 落地冲量是竖直方向的，不再加到水平速度上（旧实现会凭空加速）。
+          const speed = this.itemSpeed(sprite);
+          if (speed < INTERACTION_PLACEHOLDERS.rollingStopSpeed) sprite.setVelocity(0, 0);
           if (runtime.definition.tags.includes('detonatable') && runtime.armed) {
             this.maybeTriggerBomb(runtime, landing?.impulse ?? 0);
           }
           this.registry.set('scene.lastLanding', {
             itemId: runtime.definition.id,
-            at: this.time.now,
+            at: this.worldNow,
             designRuleId: landing?.designRuleId ?? null,
             ruleIds: landing?.ruleIds ?? [],
             impulse: landing?.impulse ?? 0,
+            impactVelocity,
             speed,
+            x: Math.round(sprite.x),
+            y: Math.round(sprite.y),
           });
         }
         runtime.previous = { x: sprite.x, y: sprite.y };
@@ -1330,6 +1694,12 @@ export class GameScene extends Phaser.Scene {
 
       if (runtime.captured) {
         sprite.setVelocity(0, 0);
+        runtime.previous = { x: sprite.x, y: sprite.y };
+        continue;
+      }
+
+      // I18：载荷接触投射器即自动装填并立即发射（同一实例、离开后才能再触发）。
+      if (this.tryLauncherContact(runtime)) {
         runtime.previous = { x: sprite.x, y: sprite.y };
         continue;
       }
@@ -1352,30 +1722,44 @@ export class GameScene extends Phaser.Scene {
           continue;
         }
       } else {
+        const magnetized = this.worldNow < runtime.magnetizedUntilMs;
         const stuckInWater =
           terrain === 'water' &&
           this.surfaceGrid?.isWalkable(tileIndexOf(current.x), tileIndexOf(current.y)) === false;
-        const outOfThrowRange =
-          runtime.rangePx > 0 && isBeyondRange(runtime.origin, current, runtime.rangePx);
         const stoppedRolling =
-          this.itemSpeed(sprite) <= INTERACTION_PLACEHOLDERS.rollingStopSpeed;
-        // 贴墙、陷进未结冰深水、滚出射程、速度归零四种情况一律「停下结算」：
-        // 保留型道具转成场上实例，斥力球进入停留计时（R21 除碰撞外的第二个触发入口）。
-        if (terrain === 'wall' || stuckInWater || outOfThrowRange || stoppedRolling) {
+          !magnetized && this.itemSpeed(sprite) <= INTERACTION_PLACEHOLDERS.rollingStopSpeed;
+        // I20：滚动类道具不再按投掷射程或第一次撞墙停下——撞墙由 Arcade 按反弹系数反弹，
+        // 摩擦耗散到停滚阈值才停稳；陷进墙格/未结冰深水按「停下」处理（之后由滞留计时搬回）。
+        if (terrain === 'wall' || stuckInWater || stoppedRolling) {
           sprite.setVelocity(0, 0);
-          if (this.settleItem(runtime, current)) {
-            runtime.previous = current;
+          // I21：斥力球碰撞不触发，停稳立即单次释放并消耗自身（取消旧 1–2 秒等待）。
+          if (runtime.definition.tags.includes('repulsion_source')) {
+            this.triggerRepulsion(runtime);
             continue;
           }
-          this.updateRepulsionRest(runtime);
+          this.settleItem(runtime, current);
           runtime.previous = current;
           continue;
         }
-        this.applyRollingFriction(runtime, deltaMs);
+        this.applyRollingFriction(runtime, deltaMs, magnetized);
       }
-      this.updateRepulsionRest(runtime);
       runtime.previous = current;
     }
+  }
+
+  /**
+   * 瞬时摆放物理体（发射点、拉拽终点、滞留搬回）：Arcade `Body.reset` 用精灵左上角而不含自定义 body 偏移，
+   * 在没有物理步的帧里 postUpdate 会把精灵按偏移差再挪几像素（实测玩家被抓钩拉到墙前后多走 3px）。
+   * 这里同步位置、prev/prevFrame 并清速度，摆放结果与目标点一致。
+   */
+  private teleportBody(sprite: Phaser.Physics.Arcade.Sprite | Phaser.Physics.Arcade.Image, x: number, y: number): void {
+    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
+    sprite.setPosition(x, y);
+    if (!body) return;
+    body.setVelocity(0, 0);
+    body.updateFromGameObject();
+    body.prev.copy(body.position);
+    body.prevFrame.copy(body.position);
   }
 
   private itemSpeed(sprite: Phaser.Physics.Arcade.Image): number {
@@ -1383,9 +1767,39 @@ export class GameScene extends Phaser.Scene {
     return body?.velocity.length() ?? 0;
   }
 
+  /** 设计 §5.3/§5.4/§6.1：固定机关（锚定物、已放置的弹簧与投射器）不受风/磁/斥力/武器推动。 */
+  private isFixedRuntime(runtime: ItemRuntime): boolean {
+    if (runtime.definition.physical.anchored) return true;
+    const tags = runtime.definition.tags;
+    return runtime.placed && (tags.includes('spring') || tags.includes('launcher'));
+  }
+
+  /** 停稳的可回收保留物被推动时重新进入滚动结算，摩擦耗散后再停稳（I38），避免无阻尼滑行。 */
+  private wakeItem(runtime: ItemRuntime): void {
+    if (!runtime.placed || runtime.captured || this.isFixedRuntime(runtime)) return;
+    if (runtime.definition.inventory.mode !== 'recoverable') return;
+    runtime.placed = false;
+    runtime.settleToPlace = true;
+    runtime.sprite.setDepth(THROW_DEPTH);
+    runtime.origin = { x: runtime.sprite.x, y: runtime.sprite.y };
+    runtime.previous = { x: runtime.sprite.x, y: runtime.sprite.y };
+  }
+
+  /** 统一的「给道具加速度增量」：固定机关与被磁铁锁住的道具不动；停稳物被唤醒。 */
+  private pushItem(runtime: ItemRuntime, dvx: number, dvy: number): boolean {
+    if (this.isFixedRuntime(runtime) || runtime.captured || runtime.pull) return false;
+    const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
+    if (!body || !Number.isFinite(dvx) || !Number.isFinite(dvy)) return false;
+    if (dvx === 0 && dvy === 0) return false;
+    body.velocity.x += dvx;
+    body.velocity.y += dvy;
+    this.wakeItem(runtime);
+    return true;
+  }
+
   /**
    * 保留型道具落地即转为「场上的一个实例」：停止推进、进入放置深度，之后可走近按 E 捡回。
-   * 返回 false 表示该道具不走这套流程（瓶子破碎、斥力球按停留计时起爆）。
+   * 返回 false 表示该道具不走这套流程（瓶子破碎、斥力球停稳即释放）。
    */
   private settleItem(runtime: ItemRuntime, at: Vector2): boolean {
     if (!runtime.settleToPlace) return false;
@@ -1395,14 +1809,19 @@ export class GameScene extends Phaser.Scene {
     runtime.strandedSinceMs = null;
     runtime.sprite.setVelocity(0, 0);
     runtime.sprite.setDepth(PLACED_DEPTH);
-    if (runtime.definition.tags.includes('attraction_source')) {
-      this.updateMagnet(runtime, { forceScale: MAGNET_PLACEMENT_BOOST, immediate: true });
+    this.launcherGate.rested(runtime.id);
+    // I21：磁铁停稳才开始吸引，寿命从首次停稳计（被投射器再发射后落地恢复吸引，不重置寿命）。
+    if (runtime.definition.tags.includes('attraction_source') && runtime.attractStartedAtMs === null) {
+      runtime.attractStartedAtMs = this.worldNow;
     }
     this.registry.set('scene.lastSettle', {
       itemId: runtime.definition.id,
-      at: this.time.now,
+      runtimeId: runtime.id,
+      at: this.worldNow,
       x: Math.round(at.x),
       y: Math.round(at.y),
+      wallBounces: runtime.wallBounces,
+      travelledPx: Math.round(Math.hypot(at.x - runtime.origin.x, at.y - runtime.origin.y)),
     });
     return true;
   }
@@ -1425,133 +1844,204 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (runtime.strandedSinceMs === null) {
-      runtime.strandedSinceMs = this.time.now;
+      runtime.strandedSinceMs = this.worldNow;
       return;
     }
-    if (this.time.now - runtime.strandedSinceMs < ITEM_STRANDED_MS) return;
+    if (this.worldNow - runtime.strandedSinceMs < ITEM_STRANDED_MS) return;
     const player = this.playerSprite;
     if (!player) return;
-    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
     const x = player.x + ITEM_RETURN_OFFSET_X;
     const y = player.y + ITEM_RETURN_OFFSET_Y;
-    body?.reset(x, y);
-    sprite.setVelocity(0, 0);
+    this.teleportBody(sprite, x, y);
     runtime.origin = { x, y };
     runtime.previous = { x, y };
     runtime.strandedSinceMs = null;
     this.registry.set('scene.lastStrandedReturn', {
       itemId: runtime.definition.id,
-      at: this.time.now,
+      at: this.worldNow,
       x: Math.round(x),
       y: Math.round(y),
     });
   }
 
-  private updateRepulsionRest(runtime: ItemRuntime): void {
-    if (!runtime.definition.tags.includes('repulsion_source') || runtime.triggered) return;
-    const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
-    if (!body) return;
-    if (body.velocity.length() > INTERACTION_PLACEHOLDERS.rollingStopSpeed) {
-      runtime.restSinceMs = null;
-      return;
-    }
-    if (runtime.restSinceMs === null) {
-      runtime.restSinceMs = this.time.now;
-      return;
-    }
-    if (this.time.now - runtime.restSinceMs >= INTERACTION_PLACEHOLDERS.repulsionRestMs) {
-      this.triggerRepulsion(runtime);
-    }
-  }
-
+  /**
+   * I21 / 设计 1.1 §5.5、§13#5：斥力球停稳立即释放一次径向斥力并消耗自身。
+   * 推可移动道具、敌人与玩家；固定机关与被磁铁锁住的道具不推；受墙体遮挡（world.repulsionAt）。
+   * 角色受推以短时速度叠加交给 Arcade，与墙体碰撞，不穿墙、不卡墙。
+   */
   private triggerRepulsion(runtime: ItemRuntime): void {
     const world = this.interactionWorld;
     if (!world || runtime.triggered) return;
     runtime.triggered = true;
     const center = { x: runtime.sprite.x, y: runtime.sprite.y };
     const source = this.runtimeEntity(runtime);
-    const impulse = Number(runtime.definition.payload?.radial_impulse ?? 0);
-    const result = world.repulsionAt(
-      source,
-      center,
-      REPULSION_RADIUS,
-      impulse,
-      this.actorEntities(runtime),
+    const impulse = Number(runtime.definition.payload?.radial_impulse ?? REPULSION_CONFIG.fallbackImpulse);
+    const fixedIds = new Set(
+      this.itemRuntimes.filter((item) => this.isFixedRuntime(item) || item.captured).map((item) => item.id),
     );
+    const actors = this.actorEntities(runtime).filter((actor) => !fixedIds.has(actor.id));
+    const result = world.repulsionAt(source, center, REPULSION_CONFIG.radiusPx, impulse, actors);
     this.applyActorEffects(result.effects);
-    this.spawnAreaBurst(center, REPULSION_RADIUS, runtime.definition);
+    this.spawnAreaBurst(center, REPULSION_CONFIG.radiusPx, runtime.definition);
     this.lastBlast = {
       itemId: runtime.definition.id,
+      runtimeId: runtime.id,
       kind: 'repulsion',
-      at: this.time.now,
+      at: this.worldNow,
+      center: { x: Math.round(center.x), y: Math.round(center.y) },
+      radiusPx: REPULSION_CONFIG.radiusPx,
       ruleIds: result.ruleIds,
       designRuleIds: result.designRuleIds,
       affected: result.effects.map((effect) => effect.targetId),
+      impulses: result.effects.map((effect) => ({ targetId: effect.targetId, impulse: Math.round(effect.impulse) })),
+      excludedFixed: [...fixedIds],
     };
     this.registry.set('scene.lastBlast', this.lastBlast);
     this.dropItem(runtime);
     this.syncInteractionState();
   }
 
-  private updateMagnet(
-    runtime: ItemRuntime,
-    options: { forceScale?: number; immediate?: boolean } = {},
-  ): void {
+  /**
+   * I21 / 设计 1.1 §5.5、§13#4：停稳的磁铁在半径内持续吸引**可移动道具**——
+   * 固定机关、角色（玩家/敌人/Boss）、空中与被拉拽中的道具排除；受墙体遮挡；按质量/距离/阻力（magnetPullStep）；
+   * 距中心够近即捕获（停止震荡、锁定，不自动收入背包）。寿命到期停止吸引、释放捕获物，磁铁留在原地可 E 回收。
+   */
+  private updateMagnet(runtime: ItemRuntime, deltaMs: number): void {
     const world = this.interactionWorld;
     if (!world) return;
-    if (!options.immediate && this.time.now < runtime.nextAttractMs) return;
-    runtime.nextAttractMs = this.time.now + MAGNET_INTERVAL_MS;
-    const radius = Number(runtime.definition.payload?.radius_px ?? 96);
+    if (runtime.attractStartedAtMs === null) runtime.attractStartedAtMs = this.worldNow;
+    if (!magnetActive(runtime.attractStartedAtMs, this.worldNow)) {
+      if (!runtime.magnetSpent) {
+        runtime.magnetSpent = true;
+        const released = this.releaseCaptured(runtime);
+        this.lastAttract = {
+          itemId: runtime.definition.id,
+          runtimeId: runtime.id,
+          at: this.worldNow,
+          expired: true,
+          released,
+        };
+        this.registry.set('scene.lastAttract', this.lastAttract);
+      }
+      return;
+    }
+    const radius = Number(runtime.definition.payload?.radius_px ?? MAGNET_CONFIG.fallbackRadiusPx);
+    const center = { x: runtime.sprite.x, y: runtime.sprite.y };
     const source = this.runtimeEntity(runtime);
-    const result = world.attractTick(
-      source,
-      { x: runtime.sprite.x, y: runtime.sprite.y },
-      radius,
-      this.actorEntities(runtime),
-      options.forceScale ?? 1,
-    );
-    this.applyActorEffects(result.effects);
-    for (const effect of result.effects) {
-      const target = this.itemRuntimes.find((entry) => entry.id === effect.targetId);
-      if (!target) continue;
-      const distance = Math.hypot(
-        target.sprite.x - runtime.sprite.x,
-        target.sprite.y - runtime.sprite.y,
-      );
-      if (distance <= MAGNET_CAPTURE_PX) {
-        const rules = matchingRules('near_center', source, this.runtimeEntity(target));
-        const canCapture = rules.some((rule) =>
-          rule.effects.some(
-            (entry) => entry.type === 'change_state' && entry.state_id === 'locked',
-          ),
+    const affected: string[] = [];
+    const captured: string[] = [];
+    const ruleIds = new Set<string>();
+    const designRuleIds = new Set<string>();
+    for (const target of this.itemRuntimes) {
+      if (target === runtime || !target.sprite.active) continue;
+      if (target.captured || target.pull || target.height.airborne || this.isFixedRuntime(target)) continue;
+      const distance = Math.hypot(target.sprite.x - center.x, target.sprite.y - center.y);
+      if (distance > radius) continue;
+      if (!this.isLineClear(center, target.sprite)) continue;
+      const entity = this.runtimeEntity(target);
+      const attractRules = matchingRules('area_tick', source, entity).filter((rule) => rule.design_rule_id === 'R17');
+      if (attractRules.length === 0) continue;
+      const body = target.sprite.body as Phaser.Physics.Arcade.Body | null;
+      if (!body) continue;
+      const step = magnetPullStep({
+        position: { x: target.sprite.x, y: target.sprite.y },
+        velocity: { x: body.velocity.x, y: body.velocity.y },
+        magnet: center,
+        radiusPx: radius,
+        mass: target.definition.physical.mass,
+        response: target.definition.physical.magnetic_response,
+        dtMs: deltaMs,
+      });
+      if (!step.inField) continue;
+      for (const rule of attractRules) {
+        ruleIds.add(rule.id);
+        designRuleIds.add(rule.design_rule_id);
+      }
+      if (step.captured) {
+        const captureRules = matchingRules('near_center', source, entity).filter((rule) =>
+          rule.effects.some((entry) => entry.type === 'change_state' && entry.state_id === 'locked'),
         );
-        if (canCapture) {
-          target.captured = true;
-          target.sprite.setVelocity(0, 0);
-          target.sprite.setPosition(runtime.sprite.x, runtime.sprite.y - 6);
+        if (captureRules.length > 0) {
+          for (const rule of captureRules) {
+            ruleIds.add(rule.id);
+            designRuleIds.add(rule.design_rule_id);
+          }
+          this.captureItem(target, runtime);
+          captured.push(target.id);
+          continue;
         }
       }
+      this.wakeItem(target);
+      body.velocity.x = step.velocity.x;
+      body.velocity.y = step.velocity.y;
+      target.magnetizedUntilMs = this.worldNow + Math.max(32, deltaMs * 3);
+      affected.push(target.id);
     }
+    if (affected.length === 0 && captured.length === 0) return;
     this.lastAttract = {
       itemId: runtime.definition.id,
-      at: this.time.now,
-      ruleIds: result.ruleIds,
-      designRuleIds: result.designRuleIds,
-      affected: result.effects.map((effect) => effect.targetId),
+      runtimeId: runtime.id,
+      at: this.worldNow,
+      radiusPx: radius,
+      remainingMs: Math.max(0, MAGNET_CONFIG.lifetimeMs - (this.worldNow - (runtime.attractStartedAtMs ?? this.worldNow))),
+      ruleIds: [...ruleIds],
+      designRuleIds: [...designRuleIds],
+      affected,
+      captured,
     };
     this.registry.set('scene.lastAttract', this.lastAttract);
   }
 
-  private maybeTriggerBomb(runtime: ItemRuntime, impactImpulse: number): void {
-    if (!runtime.armed || runtime.triggered) return;
+  /** 磁铁捕获：停在当前位置（已在捕获半径内）、清速度、锁定；转为场上停稳实例，可 E 回收。 */
+  private captureItem(target: ItemRuntime, magnet: ItemRuntime): void {
+    target.captured = true;
+    target.capturedBy = magnet.id;
+    target.sprite.setVelocity(0, 0);
+    target.placed = true;
+    target.settleToPlace = false;
+    target.magnetizedUntilMs = 0;
+    target.sprite.setDepth(PLACED_DEPTH);
+    this.launcherGate.rested(target.id);
+    this.registry.set('scene.lastCapture', {
+      magnetId: magnet.id,
+      targetId: target.id,
+      itemId: target.definition.id,
+      at: this.worldNow,
+      distance: Math.round(Math.hypot(target.sprite.x - magnet.sprite.x, target.sprite.y - magnet.sprite.y) * 10) / 10,
+    });
+  }
+
+  /** 磁铁到期或被回收：释放它捕获的道具（留在原地、仍为停稳可推动实例）。 */
+  private releaseCaptured(magnet: ItemRuntime): string[] {
+    const released: string[] = [];
+    for (const item of this.itemRuntimes) {
+      if (item.capturedBy !== magnet.id) continue;
+      item.captured = false;
+      item.capturedBy = null;
+      released.push(item.id);
+    }
+    return released;
+  }
+
+  /**
+   * R15：冲击触发只比较冲量与 impact_threshold（设计 §6.1）。落地用 mass×|vz|，碰撞用法向冲量 J；
+   * 不拿碰撞能量与门槛比较。返回是否触发。
+   */
+  private maybeTriggerBomb(
+    runtime: ItemRuntime,
+    impactImpulse: number,
+    impactSource?: InteractionEntity,
+    event: RuleEvent = 'landed',
+  ): boolean {
+    if (!runtime.armed || runtime.triggered) return false;
     const threshold = runtime.definition.physical.impact_threshold;
-    if (impactImpulse < threshold) return;
+    if (impactImpulse < threshold) return false;
     const target = this.placedEntity(runtime);
-    const source: InteractionEntity = {
+    const source: InteractionEntity = impactSource ?? {
       ...this.runtimeEntity(runtime),
       tags: [...new Set([...runtime.definition.tags, 'impact_source'])],
     };
-    const rules = matchingRules('landed', source, target);
+    const rules = matchingRules(event, source, target);
     if (
       rules.some((rule) =>
         rule.effects.some(
@@ -1560,14 +2050,16 @@ export class GameScene extends Phaser.Scene {
       )
     ) {
       this.triggerBomb(runtime);
+      return true;
     }
+    return false;
   }
 
   private activateBomb(bomb: ItemRuntime, sourceKind: 'heat_source' | 'impact_source'): void {
     if (!bomb.armed || bomb.triggered) return;
     const target = this.placedEntity(bomb);
     const sourceEntity = actorInteractionEntity(
-      `${sourceKind}-${this.time.now}`,
+      `${sourceKind}-${this.worldNow}`,
       bomb.sprite.x,
       bomb.sprite.y,
       { tags: [sourceKind, 'impact_source'] },
@@ -1618,21 +2110,27 @@ export class GameScene extends Phaser.Scene {
     this.spawnAreaBurst(center, BOMB_BLAST_RADIUS, bomb.definition);
     if (result.igniteTargets.length > 0) this.refreshSandboxVisuals();
     this.dropItem(bomb);
+    // I07：连锁受 R16 limits.max_chain 实际限制。
+    const maxChain = ruleLimit('R16', 'max_chain') ?? Number.POSITIVE_INFINITY;
     for (const other of [...this.itemRuntimes]) {
       if (
         other !== bomb &&
         other.definition.tags.includes('detonatable') &&
         other.armed &&
         !other.triggered &&
-        Math.hypot(other.sprite.x - center.x, other.sprite.y - center.y) <= BOMB_BLAST_RADIUS
+        bomb.chainDepth + 1 <= maxChain &&
+        Math.hypot(other.sprite.x - center.x, other.sprite.y - center.y) <= BOMB_BLAST_RADIUS &&
+        // I23：连锁同样不穿实心墙。
+        this.isLineClear(center, other.sprite)
       ) {
+        other.chainDepth = bomb.chainDepth + 1;
         this.triggerBomb(other);
       }
     }
     this.lastBlast = {
       itemId: bomb.definition.id,
       kind: 'bomb',
-      at: this.time.now,
+      at: this.worldNow,
       center: { x: Math.round(center.x), y: Math.round(center.y) },
       radiusPx: BOMB_BLAST_RADIUS,
       ruleIds: result.ruleIds,
@@ -1644,14 +2142,17 @@ export class GameScene extends Phaser.Scene {
     this.syncInteractionState();
   }
 
-  /** 只与岩墙格碰撞：深水交给落点采样处理，弹空中的道具可以掠过头顶的墙。 */
+  /**
+   * 只与岩墙格碰撞：深水交给落点采样处理。
+   * I06：空中道具同样受岩墙阻挡（墙是实心高墙，伪高度不允许越墙），不再对 airborne 一律放行。
+   */
   private canCollideWithBlocker(
     itemSprite: Phaser.Physics.Arcade.Image,
     blocker: Phaser.Physics.Arcade.Sprite,
   ): boolean {
     const runtime = this.runtimeOf(itemSprite);
     if (!runtime) return false;
-    if (runtime.height.airborne || runtime.captured) return false;
+    if (runtime.captured) return false;
     const grid = this.grid;
     if (!grid) return false;
     return grid.terrainIdAt(tileIndexOf(blocker.x), tileIndexOf(blocker.y)) === 'wall';
@@ -1671,12 +2172,21 @@ export class GameScene extends Phaser.Scene {
       this.burstItem(runtime, 'projectile_hit', { x: itemSprite.x, y: itemSprite.y });
       return;
     }
-    // R21 是「碰撞触发 + 停留触发」双入口：撞墙当帧直接起爆，否则球会一路滚回玩家脚边都不炸。
-    if (runtime.definition.tags.includes('repulsion_source')) {
-      this.triggerRepulsion(runtime);
-      return;
-    }
-    this.settleItem(runtime, { x: itemSprite.x, y: itemSprite.y });
+    // I20：撞墙由 Arcade 分离并按反弹系数（body.bounce = restitution，上限 BALL_CONFIG.maxWallRestitution）真实反弹，
+    // 不在第一次撞墙就停稳；摩擦耗散到停滚阈值后才停稳（updateItems）。空中道具同样只被挡回（I06）。
+    // I21：斥力球撞墙不触发（设计 1.1 §5.5），停稳才释放。
+    runtime.wallBounces += 1;
+    const body = itemSprite.body as Phaser.Physics.Arcade.Body | null;
+    this.registry.set('scene.lastWallBounce', {
+      itemId: runtime.definition.id,
+      runtimeId: runtime.id,
+      at: this.worldNow,
+      bounces: runtime.wallBounces,
+      speedAfter: Math.round(body?.velocity.length() ?? 0),
+      velocityAfter: { x: Math.round(body?.velocity.x ?? 0), y: Math.round(body?.velocity.y ?? 0) },
+      bounce: Math.round((body?.bounce.x ?? 0) * 100) / 100,
+      airborne: runtime.height.airborne,
+    });
   }
 
   private burstItem(runtime: ItemRuntime, event: RuleEvent, center: Vector2): void {
@@ -1691,11 +2201,20 @@ export class GameScene extends Phaser.Scene {
       entity,
       event,
       center,
-      this.time.now,
+      this.worldNow,
       this.playerTile(),
       actors,
+      // I05：风束沿原投掷方向释放。
+      { direction: runtime.direction },
     );
     this.applyActorEffects(result.actorEffects);
+    // I03：水与冷清除半径内携热物的表面热，不能永燃或复制热。
+    if (definition.tags.includes('water_source') || definition.tags.includes('cold_source')) {
+      const radius = payloadBudget(definition.payload).radiusPx;
+      for (const item of this.itemRuntimes) {
+        if (Math.hypot(item.sprite.x - center.x, item.sprite.y - center.y) <= radius) item.surfaceHeat = 0;
+      }
+    }
     this.spawnAreaBurst(center, payloadBudget(definition.payload).radiusPx, definition);
     if (this.isFragile(definition)) {
       this.spawnEffect(GLASS_SHATTER_TEXTURE, center, {
@@ -1722,7 +2241,7 @@ export class GameScene extends Phaser.Scene {
     this.lastPayload = {
       itemId: definition.id,
       event,
-      at: this.time.now,
+      at: this.worldNow,
       center: { x: Math.round(center.x), y: Math.round(center.y) },
       ruleIds: result.ruleIds,
       designRuleIds: result.designRuleIds,
@@ -1736,6 +2255,15 @@ export class GameScene extends Phaser.Scene {
       meltedTiles: result.iceChanges.filter((change) => change.state === 'melted').length,
       oilTiles: result.oilTiles.length,
       steamClouds: result.steamClouds.length,
+      steamHeat: result.steamClouds.map((cloud) => Math.round(cloud.heat * 10) / 10),
+      fireZones: result.fireZones.map((zone) => zone.id),
+      coldZones: result.coldZones.map((zone) => zone.id),
+      windBeams: result.windBeams.map((beam) => ({
+        id: beam.id,
+        lengthPx: Math.round(beam.lengthPx),
+        direction: { x: Math.round(beam.direction.x * 100) / 100, y: Math.round(beam.direction.y * 100) / 100 },
+      })),
+      extinguishedZones: result.extinguishedZones,
       actorEffects: result.actorEffects,
       windImpulse: result.windImpulse,
       destroySource: result.destroySource,
@@ -1748,6 +2276,28 @@ export class GameScene extends Phaser.Scene {
     const index = this.itemRuntimes.indexOf(runtime);
     if (index >= 0) this.itemRuntimes.splice(index, 1);
     if (runtime.sprite.active) runtime.sprite.destroy();
+    this.launcherGate.forget(runtime.id);
+    if (runtime.definition.tags.includes('attraction_source')) this.releaseCaptured(runtime);
+  }
+
+  /**
+   * I21 / 设计 1.1 §5.5：斥力球「碰撞不立即触发」，像保龄球一样按滚动物结算碰撞（R11/R15）。
+   * 生成的 rules.json 里 R21 仍挂在 collision 事件上（旧 Excel，I42），碰撞时去掉 repulsion_source、按 rolling_object 匹配，
+   * 避免碰撞时多结算一次径向斥力。
+   */
+  private collisionEntity(runtime: ItemRuntime): InteractionEntity {
+    const entity = this.runtimeEntity(runtime);
+    if (!runtime.definition.tags.includes('repulsion_source')) return entity;
+    return {
+      ...entity,
+      tags: [...new Set([...entity.tags.filter((tag) => tag !== 'repulsion_source'), 'rolling_object'])],
+    };
+  }
+
+  /** I23：两点之间是否没有岩墙（深水不挡）。 */
+  private isLineClear(from: Vector2, to: Vector2): boolean {
+    const source = this.wallSource;
+    return source ? hasPixelLineOfSight(source, { x: from.x, y: from.y }, { x: to.x, y: to.y }) : true;
   }
 
   private runtimeEntity(runtime: ItemRuntime, at?: Vector2): InteractionEntity {
@@ -1758,8 +2308,13 @@ export class GameScene extends Phaser.Scene {
     if (runtime.armed) states['lifecycle'] = 'armed';
     if (runtime.triggered) states['lifecycle'] = 'triggered';
     if (runtime.captured) states['device'] = 'locked';
+    // I03：rules.json 的 R02/R28 以 heat_carrier 标签选择携热物；把能力桥接成同名标签，规则才真正命中。
+    const tags = runtime.definition.capabilities.heat_carrier
+      ? [...new Set([...runtime.definition.tags, 'heat_carrier'])]
+      : runtime.definition.tags;
     return itemInteractionEntity(runtime.definition, x, y, runtime.definition.payload, {
       id: runtime.id,
+      tags,
       states,
       attributes: { 'elemental.surface_heat': runtime.surfaceHeat },
     });
@@ -1774,8 +2329,8 @@ export class GameScene extends Phaser.Scene {
     if (!player) return null;
     const states: Record<string, string> = {};
     if (this.transformed) states['form'] = 'transformed';
-    if (this.time.now < this.playerFrozenUntilMs) states['thermal'] = 'frozen';
-    if (this.time.now < this.playerSlowedUntilMs) states['movement_modifier'] = 'slowed';
+    if (this.worldNow < this.playerFrozenUntilMs) states['thermal'] = 'frozen';
+    if (this.worldNow < this.playerSlowedUntilMs) states['movement_modifier'] = 'slowed';
     return actorInteractionEntity('player', player.x, player.y, {
       tags: ['player', 'living', 'pushable'],
       capabilities: { pushable: true },
@@ -1794,8 +2349,8 @@ export class GameScene extends Phaser.Scene {
   private enemyEntity(enemy: EnemyRuntime): InteractionEntity {
     const status = this.statusOf(enemy.target.id);
     const states: Record<string, string> = {};
-    if (this.time.now < status.frozenUntilMs) states['thermal'] = 'frozen';
-    if (this.time.now < status.slowedUntilMs) states['movement_modifier'] = 'slowed';
+    if (this.worldNow < status.frozenUntilMs) states['thermal'] = 'frozen';
+    if (this.worldNow < status.slowedUntilMs) states['movement_modifier'] = 'slowed';
     return actorInteractionEntity(enemy.target.id, enemy.target.x, enemy.target.y, {
       tags: [...enemy.definition.tags, 'enemy', 'living', 'pushable'],
       capabilities: { pushable: true },
@@ -1841,84 +2396,117 @@ export class GameScene extends Phaser.Scene {
     return status;
   }
 
+  /** I05：目标的抗性档案（数据 resistance + 按标签的工程默认值）；伤害抗性与状态抗性分开。 */
+  private resistanceOf(targetId: string): ResistanceProfile {
+    if (targetId === 'player') {
+      const player = requirePlayer();
+      return resistanceProfile(player.resistance, ['player', ...player.tags]);
+    }
+    const enemy = this.enemies.find((entry) => entry.target.id === targetId);
+    if (enemy) return resistanceProfile(enemy.definition.resistance, enemy.definition.tags);
+    if (this.boss?.target.id === targetId) {
+      return resistanceProfile(this.boss.definition.resistance, this.boss.definition.tags);
+    }
+    return resistanceProfile(undefined, []);
+  }
+
+  /** 按状态抗性把规则状态换算成到期时间（冻结可因高抗冻转为短减速；免疫不施加）。scalded 只是反馈，时长固定。 */
+  private applyTimedStatuses(
+    current: ActorStatusTimestamps,
+    statuses: readonly string[],
+    profile: ResistanceProfile,
+    now: number,
+  ): ActorStatusTimestamps {
+    const next = { ...current };
+    const extend = (status: 'frozen' | 'slowed', durationMs: number): void => {
+      if (status === 'frozen') next.frozenUntilMs = Math.max(next.frozenUntilMs, now + durationMs);
+      else next.slowedUntilMs = Math.max(next.slowedUntilMs, now + durationMs);
+    };
+    if (statuses.includes('frozen')) {
+      const applied = resolveStatusApplication('frozen', INTERACTION_PLACEHOLDERS.frozenDurationMs, profile);
+      if (applied && applied.status !== 'scalded') extend(applied.status, applied.durationMs);
+    }
+    if (statuses.includes('slowed')) {
+      const applied = resolveStatusApplication('slowed', INTERACTION_PLACEHOLDERS.slowDurationMs, profile);
+      if (applied && applied.status !== 'scalded') extend(applied.status, applied.durationMs);
+    }
+    if (statuses.includes('scalded')) {
+      next.scaldedUntilMs = Math.max(next.scaldedUntilMs, now + INTERACTION_PLACEHOLDERS.scaldedDurationMs);
+    }
+    return next;
+  }
+
+  /** 规则伤害按类别乘伤害抗性；没有分类明细（旧路径）时按原值。 */
+  private resistedEffectDamage(effect: ActorRuleEffect, profile: ResistanceProfile): number {
+    if (effect.damage <= 0) return 0;
+    return Object.keys(effect.damageByKind).length > 0
+      ? resistedDamage(effect.damageByKind, profile)
+      : effect.damage;
+  }
+
   private applyActorEffects(effects: readonly ActorRuleEffect[]): void {
     if (effects.length === 0) return;
-    const now = this.time.now;
-    const report = effects.map((effect) => ({
-      targetId: effect.targetId,
-      ruleIds: effect.ruleIds,
-      designRuleIds: effect.designRuleIds,
-      damage: effect.damage,
-      impulse: effect.impulse,
-      statuses: effect.statuses,
-    }));
+    const now = this.worldNow;
+    const report: object[] = [];
     for (const effect of effects) {
+      const profile = this.resistanceOf(effect.targetId);
+      const damage = this.resistedEffectDamage(effect, profile);
+      report.push({
+        targetId: effect.targetId,
+        ruleIds: effect.ruleIds,
+        designRuleIds: effect.designRuleIds,
+        rawDamage: effect.damage,
+        damage,
+        impulse: effect.impulse,
+        statuses: effect.statuses,
+      });
       if (effect.targetId === 'player') {
-        if (effect.damage > 0) this.damagePlayer(effect.damage);
-        if (effect.statuses.includes('frozen')) {
-          this.playerFrozenUntilMs = Math.max(
-            this.playerFrozenUntilMs,
-            now + INTERACTION_PLACEHOLDERS.frozenDurationMs,
-          );
-        }
-        if (effect.statuses.includes('slowed')) {
-          this.playerSlowedUntilMs = Math.max(
-            this.playerSlowedUntilMs,
-            now + INTERACTION_PLACEHOLDERS.slowDurationMs,
-          );
-        }
-        if (effect.statuses.includes('scalded')) {
-          this.playerScaldedUntilMs = Math.max(
-            this.playerScaldedUntilMs,
-            now + INTERACTION_PLACEHOLDERS.scaldedDurationMs,
-          );
-        }
+        if (damage > 0) this.damagePlayer(damage);
+        const next = this.applyTimedStatuses(
+          {
+            frozenUntilMs: this.playerFrozenUntilMs,
+            slowedUntilMs: this.playerSlowedUntilMs,
+            scaldedUntilMs: this.playerScaldedUntilMs,
+          },
+          effect.statuses,
+          profile,
+          now,
+        );
+        this.playerFrozenUntilMs = next.frozenUntilMs;
+        this.playerSlowedUntilMs = next.slowedUntilMs;
+        this.playerScaldedUntilMs = next.scaldedUntilMs;
         if (effect.impulse > 0 && effect.direction) {
-          const speed = effect.impulse / 2;
+          const speed = effect.impulse / Math.max(1, requirePlayer().physical.mass);
           this.playerKnockbackX = effect.direction.x * speed;
           this.playerKnockbackY = effect.direction.y * speed;
-          this.playerKnockbackUntilMs = now + 180;
+          this.playerKnockbackUntilMs = now + ACTOR_PUSH_CONFIG.knockbackMs;
         }
         continue;
       }
       const target = this.targets.find((entry) => entry.id === effect.targetId && entry.alive);
-      if (target && effect.damage > 0) this.damageCombatTarget(target, effect.damage);
+      // I48：地下/出土预警中的蠕虫对规则效果（爆炸、瓶子、冲击、斥力、区域）整体免疫：不扣血、不上状态、不击退。
+      if (target && this.enemyHitBlocked(target, 'rule')) continue;
+      if (target && damage > 0) this.damageCombatTarget(target, damage, 'rule');
       const enemy = this.enemies.find((entry) => entry.target.id === effect.targetId);
-      if (enemy) {
+      const boss = this.boss?.target.id === effect.targetId ? this.boss : undefined;
+      if (enemy || boss) {
         const status = this.statusOf(effect.targetId);
-        if (effect.statuses.includes('frozen')) {
-          status.frozenUntilMs = Math.max(
-            status.frozenUntilMs,
-            now + INTERACTION_PLACEHOLDERS.frozenDurationMs,
-          );
-        }
-        if (effect.statuses.includes('slowed')) {
-          status.slowedUntilMs = Math.max(
-            status.slowedUntilMs,
-            now + INTERACTION_PLACEHOLDERS.slowDurationMs,
-          );
-        }
-        if (effect.statuses.includes('scalded')) {
-          status.scaldedUntilMs = Math.max(
-            status.scaldedUntilMs,
-            now + INTERACTION_PLACEHOLDERS.scaldedDurationMs,
-          );
-        }
+        Object.assign(status, this.applyTimedStatuses(status, effect.statuses, profile, now));
+        const mass = enemy ? enemy.definition.physical.mass : boss?.definition.physical.mass ?? 1;
         if (effect.impulse > 0 && effect.direction) {
-          const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
+          const speed = effect.impulse / Math.max(1, mass);
           status.knockbackX = effect.direction.x * speed;
           status.knockbackY = effect.direction.y * speed;
-          status.knockbackUntilMs = now + 180;
+          status.knockbackUntilMs = now + ACTOR_PUSH_CONFIG.knockbackMs;
         }
         continue;
       }
       const item = this.itemRuntimes.find((entry) => entry.id === effect.targetId);
       if (!item) continue;
-      const body = item.sprite.body as Phaser.Physics.Arcade.Body | null;
-      if (body && effect.impulse > 0 && effect.direction) {
+      // 设计 §6.1：固定机关（锚定物、已放置弹簧/投射器）与被磁铁锁住的道具不受力移动；停稳物被推后重新滚动再停稳。
+      if (effect.impulse > 0 && effect.direction) {
         const speed = effect.impulse / Math.max(1, item.definition.physical.mass);
-        body.velocity.x += effect.direction.x * speed;
-        body.velocity.y += effect.direction.y * speed;
+        this.pushItem(item, effect.direction.x * speed, effect.direction.y * speed);
       }
       if (effect.surfaceHeat > 0) {
         item.surfaceHeat = Math.min(100, item.surfaceHeat + effect.surfaceHeat);
@@ -1933,7 +2521,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateStatuses(): void {
-    const now = this.time.now;
+    const now = this.worldNow;
     const controller = this.playerController;
     if (controller) {
       const frozen = now < this.playerFrozenUntilMs;
@@ -1944,30 +2532,82 @@ export class GameScene extends Phaser.Scene {
       frozen: now < this.playerFrozenUntilMs,
       slowed: now < this.playerSlowedUntilMs,
       scalded: now < this.playerScaldedUntilMs,
+      statuses: activeActorStatuses(now, {
+        frozenUntilMs: this.playerFrozenUntilMs,
+        slowedUntilMs: this.playerSlowedUntilMs,
+        scaldedUntilMs: this.playerScaldedUntilMs,
+      }),
       transformed: this.transformed,
+    });
+    this.registry.set('scene.actorStatuses', {
+      enemies: this.enemies.filter((enemy) => enemy.target.alive).map((enemy) => ({
+        id: enemy.target.id,
+        statuses: activeActorStatuses(now, this.statusOf(enemy.target.id)),
+      })),
+      boss: this.boss?.target.alive
+        ? { id: this.boss.target.id, statuses: activeActorStatuses(now, this.statusOf(this.boss.target.id)) }
+        : null,
     });
   }
 
   private updateSteam(): void {
     const world = this.interactionWorld;
     if (!world) return;
-    const tick = world.steamTick(this.actorEntities(), this.time.now);
-    const gated = tick.effects.filter((effect) =>
-      this.steamGate.tryStart(
-        `steam:${effect.targetId}`,
-        this.time.now,
-        INTERACTION_PLACEHOLDERS.steamTickMs,
-      ),
-    );
+    // I07：R29 的每目标间隔已由世界内的规则 limiter（interval_ms）执行，这里不再二次门控。
+    const tick = world.steamTick(this.actorEntities(), this.worldNow);
+    const gated = tick.effects;
     this.applyActorEffects(gated);
     this.drawSteam();
     if (gated.length > 0) {
       this.registry.set('scene.lastSteam', {
-        at: this.time.now,
+        at: this.worldNow,
         ruleIds: [...new Set(tick.ruleIds)],
         designRuleIds: [...new Set(tick.designRuleIds)],
         targets: gated.map((effect) => effect.targetId),
         expired: tick.expired,
+      });
+    }
+  }
+
+  /**
+   * I03/I05：火区（燃料有限、固定 tick）、冷区（5 秒、后入减速）、风束（定向、限时）按世界时间推进。
+   * 全部读 worldNow：暂停不走，慢动作按 35% 走。
+   */
+  private updateAreaZones(): void {
+    const world = this.interactionWorld;
+    if (!world) return;
+    const now = this.worldNow;
+    const fire = world.fireTick(now);
+    if (fire.igniteTargets.length > 0) this.refreshSandboxVisuals();
+    // 火区是有效热源：区内已武装炸弹按 R14 被点燃引爆。
+    for (const zone of world.fireZones) {
+      for (const item of [...this.itemRuntimes]) {
+        if (!item.armed || item.triggered || !item.definition.tags.includes('detonatable')) continue;
+        if (Math.hypot(item.sprite.x - zone.x, item.sprite.y - zone.y) <= zone.radiusPx) {
+          this.activateBomb(item, 'heat_source');
+        }
+      }
+    }
+    this.updateFireHazard(now);
+    const actors = this.actorEntities();
+    const cold = world.coldTick(actors, now);
+    this.applyActorEffects(cold.effects);
+    if (cold.effects.length > 0) {
+      this.registry.set('scene.lastColdTick', {
+        at: now,
+        targets: cold.effects.map((effect) => effect.targetId),
+        designRuleIds: cold.designRuleIds,
+      });
+    }
+    const windSource = actorInteractionEntity('wind-beam', 0, 0, { tags: ['wind_source'] });
+    const wind = world.windTick(windSource, actors, now);
+    this.applyActorEffects(wind.effects);
+    if (fire.igniteTargets.length > 0 || fire.expired.length > 0 || fire.oilConsumed > 0) {
+      this.registry.set('scene.lastFireTick', {
+        at: now,
+        igniteTargets: fire.igniteTargets,
+        expired: fire.expired,
+        oilConsumed: Math.round(fire.oilConsumed * 100) / 100,
       });
     }
   }
@@ -1977,6 +2617,35 @@ export class GameScene extends Phaser.Scene {
     const world = this.interactionWorld;
     if (!graphics || !world) return;
     graphics.clear();
+    for (const zone of world.fireZones) {
+      graphics.fillStyle(0xff7a2f, 0.18 + 0.22 * Math.min(1, zone.fuel / 40));
+      graphics.fillCircle(zone.x, zone.y, zone.radiusPx);
+      graphics.lineStyle(1, 0xffb35c, 0.7);
+      graphics.strokeCircle(zone.x, zone.y, zone.radiusPx);
+    }
+    for (const zone of world.coldZones) {
+      graphics.fillStyle(0x9fdcff, 0.14);
+      graphics.fillCircle(zone.x, zone.y, zone.radiusPx);
+      graphics.lineStyle(1, 0xd9f3ff, 0.75);
+      graphics.strokeCircle(zone.x, zone.y, zone.radiusPx);
+    }
+    for (const beam of world.windBeams) {
+      const half = beam.widthPx / 2;
+      const nx = -beam.direction.y * half;
+      const ny = beam.direction.x * half;
+      const endX = beam.origin.x + beam.direction.x * beam.lengthPx;
+      const endY = beam.origin.y + beam.direction.y * beam.lengthPx;
+      graphics.fillStyle(0xe6fff4, 0.22);
+      graphics.fillPoints(
+        [
+          new Phaser.Math.Vector2(beam.origin.x + nx, beam.origin.y + ny),
+          new Phaser.Math.Vector2(endX + nx, endY + ny),
+          new Phaser.Math.Vector2(endX - nx, endY - ny),
+          new Phaser.Math.Vector2(beam.origin.x - nx, beam.origin.y - ny),
+        ],
+        true,
+      );
+    }
     for (const cloud of world.steamClouds) {
       graphics.fillStyle(0xdfe8ee, 0.3);
       graphics.fillCircle(cloud.x, cloud.y, cloud.radiusPx);
@@ -1985,191 +2654,493 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private nearestPlacedLauncher(maxDistance: number): ItemRuntime | null {
-    const player = this.playerSprite;
-    if (!player) return null;
-    let best: ItemRuntime | null = null;
-    let bestDistance = maxDistance;
+  /**
+   * I16：本帧所有「按 E 一定会生效（或给出明确反馈）」的交互候选；提示与按键执行共用这一份，
+   * 由纯函数 selectInteractionTarget 按「距脚点最近、同距出口优先」选出唯一目标（设计 1.1 §4）。
+   */
+  private interactionCandidates(): InteractionCandidate[] {
+    const candidates: InteractionCandidate[] = [];
+    const exit = this.exitSprite;
+    if (!this.sandboxMode && exit?.visible && this.runState.progress.canEnterExit()) {
+      candidates.push({
+        kind: 'exit',
+        id: 'layer_exit',
+        x: exit.x,
+        y: exit.y,
+        radiusPx: DEMO_EXIT_INTERACT_PX,
+        label: '离开第一层（结算）',
+      });
+    }
+    if (this.tutorialMode && exit?.visible && this.tutorialSnapshot?.exitOpen && !this.tutorialSnapshot.done) {
+      candidates.push({
+        kind: 'exit',
+        id: 'tutorial_exit',
+        x: exit.x,
+        y: exit.y,
+        radiusPx: DEMO_EXIT_INTERACT_PX,
+        label: '完成教学（返回标题）',
+      });
+    }
+    const inventory = this.runState.inventory;
+    for (const loot of this.loots) {
+      const name = ITEM_CATALOG.get(loot.itemId)?.name ?? loot.itemId;
+      const full = inventory.quantityOf(loot.itemId) + loot.quantity > stackLimitOf(loot.itemId);
+      candidates.push({
+        kind: 'loot',
+        id: loot.id,
+        x: loot.x,
+        y: loot.y,
+        radiusPx: LOOT_PICKUP_RADIUS_PX,
+        label: full ? `拾取 ${name}（已达上限）` : `拾取 ${name}`,
+      });
+    }
     for (const runtime of this.itemRuntimes) {
-      if (!runtime.placed || !runtime.definition.tags.includes('launcher')) continue;
-      const distance = Math.hypot(runtime.sprite.x - player.x, runtime.sprite.y - player.y);
-      if (distance <= bestDistance) {
-        best = runtime;
-        bestDistance = distance;
+      if (!this.isRecoverableRuntime(runtime)) continue;
+      candidates.push({
+        kind: 'item',
+        id: runtime.id,
+        x: runtime.sprite.x,
+        y: runtime.sprite.y,
+        radiusPx: PICKUP_RADIUS_PX,
+        label: `回收 ${runtime.definition.name}`,
+      });
+    }
+    if (!this.sandboxMode) {
+      for (const resource of this.resourceRuntimes) {
+        if (resource.collected) continue;
+        candidates.push({
+          kind: 'resource',
+          id: resource.id,
+          x: resource.x,
+          y: resource.y,
+          radiusPx: DEMO_RESOURCE_INTERACT_PX,
+          label: '采集资源',
+        });
       }
     }
-    return best;
+    // I18：E 不再用于投射器装填（设计 1.1 §4/§5.4），载荷接触投射器即自动装填发射。
+    return candidates;
   }
 
-  private handleLoadKey(): void {
+  private currentInteraction(): InteractionSelection | null {
+    const player = this.playerSprite;
+    if (!player || !this.runState.health.alive) return null;
+    return selectInteractionTarget({ x: player.x, y: player.y }, this.interactionCandidates());
+  }
+
+  private isRecoverableRuntime(runtime: ItemRuntime): boolean {
+    if (!runtime.placed || runtime.pull) return false;
+    return runtime.definition.inventory.mode === 'recoverable' || runtime.definition.id === 'yellow_peach';
+  }
+
+  private handleInteractKey(): void {
     if (this.registry.get('ui.inventoryOpen') === true) return;
     if (this.scene.isPaused() || !this.runState.health.alive) return;
-    if (this.tryOpenSupply()) return;
-    if (this.collectNearestResource()) return;
-    const launcher = this.nearestPlacedLauncher(LAUNCHER_INTERACT_PX);
-    if (launcher && !launcher.loadedItemId) {
-      this.loadLauncher(launcher);
-      return;
-    }
-    this.pickupNearestItem();
-  }
-
-  private tryOpenSupply(): boolean {
-    const player = this.playerSprite;
-    const world = this.interactionWorld;
-    if (!player || !world || this.sandboxMode) return false;
-    const supply = world.objects.find((state) =>
-      state.definition.id === 'supply_station' &&
-      Math.hypot(state.x - player.x, state.y - player.y) <= DEMO_SUPPLY_INTERACT_PX,
-    );
-    if (!supply) return false;
-    const result = this.runState.progress.openSupplyOnce();
-    if (result.opened) {
-      for (const item of result.items) this.runState.inventory.grantItem(item.itemId, item.quantity);
-      for (const sprite of this.sandboxSprites.get('supply_station') ?? []) sprite.setTint(0x6f7780);
-      this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: supply.x, y: supply.y - 12 }, { sizePx: 28 });
-      this.audio?.playSfx('pickup');
-    }
-    this.registry.set('scene.supply', { opened: this.runState.progress.supplyOpened, firstOpen: result.opened, points: result.points });
-    return result.opened;
-  }
-
-  private collectNearestResource(): boolean {
-    const player = this.playerSprite;
-    if (!player || this.sandboxMode) return false;
-    let nearest: ResourceRuntime | null = null;
-    let distance = DEMO_RESOURCE_INTERACT_PX;
-    for (const resource of this.resourceRuntimes) {
-      if (resource.collected) continue;
-      const candidate = Math.hypot(resource.sprite.x - player.x, resource.sprite.y - player.y);
-      if (candidate < distance) {
-        nearest = resource;
-        distance = candidate;
+    const selection = this.currentInteraction();
+    this.registry.set('scene.lastInteract', selection
+      ? {
+          kind: selection.candidate.kind,
+          id: selection.candidate.id,
+          label: selection.candidate.label,
+          distance: Math.round(selection.distance * 10) / 10,
+          at: this.worldNow,
+        }
+      : { kind: null, at: this.worldNow });
+    if (!selection) return;
+    const { kind, id } = selection.candidate;
+    switch (kind) {
+      case 'exit':
+        if (this.tutorialMode) this.completeTutorial();
+        else this.enterExit();
+        return;
+      case 'loot':
+        this.pickupLoot(id);
+        break;
+      case 'item': {
+        const runtime = this.itemRuntimes.find((entry) => entry.id === id);
+        if (runtime) this.pickupItemRuntime(runtime);
+        break;
+      }
+      case 'resource': {
+        const resource = this.resourceRuntimes.find((entry) => entry.id === id);
+        if (resource) this.collectResource(resource);
+        break;
       }
     }
-    if (!nearest) return false;
-    nearest.collected = true;
-    this.tweens.killTweensOf(nearest.sprite);
-    nearest.sprite.destroy();
+    this.refreshInteractionPrompt();
+  }
+
+  /**
+   * E 目标标记：只用程序文字（沿用现有地图标记的描边文字样式）。
+   * 2026-11-26 用户规则：UI 外观/素材选用待用户一起定，本检查点不接交付 UI 素材（如 ui_prompt_keycap）。
+   */
+  private createInteractMarker(): void {
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    parts.push(
+      this.add
+        .text(0, 0, 'E', {
+          fontFamily: 'monospace',
+          fontSize: '9px',
+          color: '#ffd166',
+          fontStyle: 'bold',
+          stroke: '#0b0d10',
+          strokeThickness: 2,
+          resolution: 2,
+        })
+        .setOrigin(0.5),
+    );
+    this.interactMarker = this.add.container(0, 0, parts).setDepth(INTERACT_MARKER_DEPTH).setVisible(false);
+  }
+
+  /** 每帧刷新唯一 E 目标：世界里画键帽，registry 给 UIScene 显示文字；目标变化时才写 registry。 */
+  private refreshInteractionPrompt(): void {
+    const selection = this.currentInteraction();
+    const marker = this.interactMarker;
+    if (marker) {
+      if (selection) {
+        marker.setPosition(selection.candidate.x, selection.candidate.y - INTERACT_MARKER_OFFSET_Y).setVisible(true);
+      } else {
+        marker.setVisible(false);
+      }
+    }
+    const key = selection ? `${selection.candidate.kind}|${selection.candidate.id}|${selection.candidate.label}` : '';
+    if (key === this.interactPromptKey) return;
+    this.interactPromptKey = key;
+    this.registry.set('scene.interactPrompt', selection
+      ? {
+          kind: selection.candidate.kind,
+          id: selection.candidate.id,
+          label: selection.candidate.label,
+          x: Math.round(selection.candidate.x),
+          y: Math.round(selection.candidate.y),
+          distance: Math.round(selection.distance * 10) / 10,
+        }
+      : null);
+  }
+
+  /** I10（部分）：出口只在 E 交互时结算，不再按距离自动结算。 */
+  private enterExit(): void {
+    if (!this.runState.progress.canEnterExit()) return;
+    this.runState.flow.openSettlement();
+    this.registry.set('demo.settlement', { ...this.runState.progress.snapshot(), elapsedMs: this.runState.elapsedMs });
+    this.registry.set('scene.status', 'settlement');
+    this.scene.pause(GAME_SCENE_KEY);
+  }
+
+  private collectResource(resource: ResourceRuntime): void {
+    const player = this.playerSprite;
+    if (!player || resource.collected) return;
+    resource.collected = true;
+    this.tweens.killTweensOf(resource.sprite);
+    resource.sprite.destroy();
     const points = this.runState.progress.collectResource();
     this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: player.x, y: player.y - 12 }, { sizePx: 20 });
     this.audio?.playSfx('pickup');
-    this.registry.set('scene.lastResource', { id: nearest.id, points, at: this.time.now });
+    this.registry.set('scene.lastResource', { id: resource.id, points, at: this.worldNow });
+    // §13#7：资源采集与击杀共用同一张种子化奖励表。
+    this.spawnLoot('resource', { x: resource.x, y: resource.y });
     this.syncCombatState();
-    return true;
   }
 
-  private loadLauncher(launcher: ItemRuntime): void {
-    const inventory = this.runState.inventory;
-    const itemId = inventory.slots[inventory.selectedSlotIndex] ?? null;
-    if (!itemId) return;
-    const definition = ITEM_CATALOG.get(itemId);
-    if (!definition || !definition.capabilities.launchable) return;
-    inventory.consumeOne(itemId);
-    launcher.loadedItemId = itemId;
-    this.lastLauncher = {
-      action: 'load',
-      launcherId: launcher.id,
-      itemId,
-      at: this.time.now,
-      remaining: inventory.quantityOf(itemId),
-    };
-    this.registry.set('scene.lastLauncher', this.lastLauncher);
-    this.syncInteractionState();
+  /** 掉落能放的格：可行走（含浅水）、非墙非深水。 */
+  private canHoldLoot(xTiles: number, yTiles: number): boolean {
+    const grid = this.grid;
+    return grid !== undefined && grid.inBounds(xTiles, yTiles) && grid.isWalkable(xTiles, yTiles);
   }
 
-  /** 走近按 E 捡回落地的保留型道具：扣掉的数量回到库存，快捷格空了自动补一个空槽。 */
-  private pickupNearestItem(): void {
-    const player = this.playerSprite;
-    if (!player) return;
-    let best: ItemRuntime | null = null;
-    let bestDistance = PICKUP_RADIUS_PX;
-    for (const runtime of this.itemRuntimes) {
-      if (!runtime.placed || runtime.loadedItemId) continue;
-      if (runtime.definition.inventory.mode !== 'recoverable' && runtime.definition.id !== 'yellow_peach') continue;
-      const distance = Math.hypot(runtime.sprite.x - player.x, runtime.sprite.y - player.y);
-      if (distance <= bestDistance) {
-        best = runtime;
-        bestDistance = distance;
-      }
+  /**
+   * I14：按种子化奖励表判定一次普通道具掉落；命中则在事件点附近找可行走、未被占用的格生成掉落物。
+   * 找不到合法格时不生成（不塞进墙里），并记录原因。
+   */
+  private spawnLoot(source: DropSource, at: Vector2): void {
+    const roller = this.lootRoller;
+    if (!roller || this.sandboxMode) return;
+    const itemId = roller.roll(source);
+    const record = { source, itemId, at: this.worldNow, roll: roller.rollCount };
+    if (!itemId) {
+      this.registry.set('scene.lastDrop', { ...record, spawned: false });
+      return;
     }
-    if (!best) return;
+    const definition = ITEM_CATALOG.get(itemId);
+    const occupied = new Set(this.loots.map((loot) => tileKey(loot.tile)));
+    const origin = { xTiles: tileIndexOf(at.x), yTiles: tileIndexOf(at.y) };
+    const tile = pickDropTile(origin, (x, y) => this.canHoldLoot(x, y), occupied, DROP_CONFIG.searchRadiusTiles);
+    if (!definition || !tile) {
+      this.registry.set('scene.lastDrop', { ...record, spawned: false, reason: definition ? 'no_open_tile' : 'unknown_item' });
+      return;
+    }
+    const x = (tile.xTiles + 0.5) * TILE_SIZE;
+    const y = (tile.yTiles + 0.5) * TILE_SIZE;
+    const frame = this.frameSizeOf(definition.asset_id);
+    const scale = Math.min(1, LOOT_DISPLAY_MAX_PX / Math.max(1, frame.width, frame.height));
+    const sprite = this.add.image(x, y, definition.asset_id).setDepth(PLACED_DEPTH).setScale(scale);
+    this.tweens.add({ targets: sprite, y: y - 2, yoyo: true, repeat: -1, duration: 700 });
+    this.lootSequence += 1;
+    const loot: LootRuntime = {
+      id: `loot-${this.lootSequence}`,
+      itemId,
+      quantity: DROP_CONFIG.quantity,
+      source,
+      sprite,
+      x,
+      y,
+      tile,
+    };
+    this.loots.push(loot);
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x, y: y - 6 }, { depth: PLACED_DEPTH + 3, sizePx: 18 });
+    this.registry.set('scene.lastDrop', { ...record, spawned: true, lootId: loot.id, x: Math.round(x), y: Math.round(y), tile });
+    this.publishLoots();
+  }
+
+  private publishLoots(): void {
+    this.registry.set('scene.loot', this.loots.map((loot) => ({
+      id: loot.id,
+      itemId: loot.itemId,
+      quantity: loot.quantity,
+      source: loot.source,
+      x: Math.round(loot.x),
+      y: Math.round(loot.y),
+    })));
+  }
+
+  /** 拾取反馈：特效＋音效＋一行飘字（程序文字，不新增素材）。 */
+  private showPickupText(text: string, at: Vector2, color = '#8ef0b0'): void {
+    const label = this.add
+      .text(at.x, at.y - 14, text, {
+        fontFamily: 'monospace',
+        fontSize: '9px',
+        color,
+        stroke: '#0b0d10',
+        strokeThickness: 2,
+        resolution: 2,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(INTERACT_MARKER_DEPTH + 1);
+    this.tweens.add({
+      targets: label,
+      y: label.y - 12,
+      alpha: 0,
+      duration: 900,
+      onComplete: () => label.destroy(),
+    });
+  }
+
+  private pickupLoot(lootId: string): void {
+    const index = this.loots.findIndex((loot) => loot.id === lootId);
+    const loot = this.loots[index];
+    if (index < 0 || !loot) return;
+    const inventory = this.runState.inventory;
+    const name = ITEM_CATALOG.get(loot.itemId)?.name ?? loot.itemId;
+    const limit = stackLimitOf(loot.itemId);
+    if (inventory.quantityOf(loot.itemId) + loot.quantity > limit) {
+      // 新获得受库存上限约束：满了就留在原地，明确提示，不吞也不复制。
+      this.showPickupText(`${name} 已达上限 ${limit}`, { x: loot.x, y: loot.y }, '#ff9f7a');
+      this.registry.set('scene.lastPickup', {
+        source: 'loot',
+        itemId: loot.itemId,
+        refused: 'stack_limit',
+        at: this.worldNow,
+      });
+      return;
+    }
+    this.loots.splice(index, 1);
+    this.tweens.killTweensOf(loot.sprite);
+    loot.sprite.destroy();
+    inventory.grantItem(loot.itemId, loot.quantity);
+    const slotIndex = inventory.autoSlot(loot.itemId);
+    this.tutorialCounters.pickups += 1;
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: loot.x, y: loot.y }, { depth: PLACED_DEPTH + 3, sizePx: 22 });
+    this.audio?.playSfx('pickup');
+    this.showPickupText(`+${loot.quantity} ${name}`, { x: loot.x, y: loot.y });
+    this.registry.set('scene.lastPickup', {
+      source: 'loot',
+      lootId: loot.id,
+      itemId: loot.itemId,
+      quantity: loot.quantity,
+      at: this.worldNow,
+      x: Math.round(loot.x),
+      y: Math.round(loot.y),
+      slotIndex,
+      remaining: inventory.quantityOf(loot.itemId),
+    });
+    this.publishLoots();
+  }
+
+  /** E 回收场上的保留型道具：扣掉的数量回到库存，只填空快捷格（设计 1.1 §3.2）；回收不受新获得上限约束。 */
+  private pickupItemRuntime(best: ItemRuntime): void {
+    if (!this.isRecoverableRuntime(best)) return;
     const itemId = best.definition.id;
     const center = { x: best.sprite.x, y: best.sprite.y };
     const inventory = this.runState.inventory;
     this.dropItem(best);
     inventory.grantItem(itemId, 1);
-    if (inventory.slotIndexOf(itemId) < 0) {
-      const emptyIndex = inventory.slots.findIndex((slot) => slot === null);
-      if (emptyIndex >= 0) inventory.assignItemToSlot(itemId, emptyIndex);
-    }
+    const slotIndex = inventory.autoSlot(itemId);
+    this.tutorialCounters.pickups += 1;
     this.spawnEffect(PICKUP_EFFECT_TEXTURE, center, {
       depth: PLACED_DEPTH + 3,
       sizePx: 22,
     });
+    this.audio?.playSfx('pickup');
+    this.showPickupText(`回收 ${best.definition.name}`, center);
     this.registry.set('scene.lastPickup', {
+      source: 'field',
       itemId,
-      at: this.time.now,
+      at: this.worldNow,
       x: Math.round(center.x),
       y: Math.round(center.y),
+      slotIndex,
       remaining: inventory.quantityOf(itemId),
     });
     this.syncInteractionState();
   }
 
-  private fireLauncher(launcher: ItemRuntime, pointer: Phaser.Input.Pointer): void {
-    const player = this.playerSprite;
-    if (!player) return;
-    if (!this.throwCooldown.tryStart('launcher', this.time.now, THROW_COOLDOWN_MS)) return;
-    const direction = normalizeAimVector(
-      pointer.worldX - launcher.sprite.x,
-      pointer.worldY - launcher.sprite.y,
-    );
-    if (!direction) return;
-    launcher.angle = Math.atan2(direction.y, direction.x);
-    launcher.sprite.setRotation(launcher.angle);
-    if (!launcher.loadedItemId) {
+  /**
+   * I18 / 设计 1.1 §5.4：载荷清单内的场上实例以足够速度接触已放置投射器，即自动装填并立即沿炮口发射。
+   * 同一实例同一次接触只发射一次，离开后才能再触发；投射器冷却、载荷再发射冷却、未停稳连发上限防止无限循环。
+   * 发射点被墙/边界挡住则失败：保留原物、不扣库存（本来就不经过库存）。
+   */
+  private tryLauncherContact(runtime: ItemRuntime): boolean {
+    if (!isLauncherPayload(runtime.definition.id) || runtime.captured || runtime.pull) return false;
+    if (this.passesOverActors(runtime)) return false;
+    const speed = this.itemSpeed(runtime.sprite);
+    for (const launcher of this.itemRuntimes) {
+      if (launcher === runtime || !launcher.placed || !launcher.definition.tags.includes('launcher')) continue;
+      const distance = Math.hypot(launcher.sprite.x - runtime.sprite.x, launcher.sprite.y - runtime.sprite.y);
+      const contactRadius = launcher.radiusPx + runtime.radiusPx + LAUNCHER_CONFIG.contactPaddingPx;
+      // 慢到几乎静止的道具不算「接触」（不会因为把投射器放在静止球旁边就吞装）；离开判定照常进行。
+      if (distance <= contactRadius + LAUNCHER_CONFIG.leaveMarginPx && speed < LAUNCHER_CONFIG.minArrivalSpeed) continue;
+      const decision = this.launcherGate.observe(launcher.id, runtime.id, distance, contactRadius, this.worldNow);
+      if (decision === 'outside' || decision === 'same_contact') continue;
+      if (decision !== 'fire') {
+        this.lastLauncher = {
+          action: 'skipped',
+          reason: decision,
+          launcherId: launcher.id,
+          runtimeId: runtime.id,
+          itemId: runtime.definition.id,
+          at: this.worldNow,
+        };
+        this.registry.set('scene.lastLauncher', this.lastLauncher);
+        continue;
+      }
+      if (this.fireFromLauncher(launcher, runtime)) {
+        this.launcherGate.commit(launcher.id, runtime.id, this.worldNow);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 把同一个场上实例从炮口外侧发射出去；落点不合法返回 false 且不改动载荷。 */
+  private fireFromLauncher(launcher: ItemRuntime, payload: ItemRuntime): boolean {
+    const direction = launcherDirection(launcher.angle);
+    const gap = launcher.radiusPx + payload.radiusPx + LAUNCHER_CONFIG.muzzleGapPx;
+    const spawn = { x: launcher.sprite.x + direction.x * gap, y: launcher.sprite.y + direction.y * gap };
+    const inBounds = this.physics.world.bounds.contains(spawn.x, spawn.y);
+    const blocked = !inBounds || this.terrainStateAt(spawn.x, spawn.y) !== 'open' || !this.isLineClear(launcher.sprite, spawn);
+    if (blocked) {
       this.lastLauncher = {
-        action: 'rotate',
+        action: 'blocked',
+        reason: 'muzzle_blocked',
         launcherId: launcher.id,
-        angle: launcher.angle,
-        at: this.time.now,
+        runtimeId: payload.id,
+        itemId: payload.definition.id,
+        angle: Math.round(launcher.angle * 100) / 100,
+        at: this.worldNow,
       };
       this.registry.set('scene.lastLauncher', this.lastLauncher);
-      return;
+      return false;
     }
-    const itemId = launcher.loadedItemId;
-    const definition = ITEM_CATALOG.get(itemId);
-    launcher.loadedItemId = null;
-    if (!definition) return;
-    const speed = Number(
-      launcher.definition.payload?.launch_speed ?? definition.use.speed ?? 360,
-    );
-    const spawn = {
-      x: launcher.sprite.x + direction.x * 14,
-      y: launcher.sprite.y + direction.y * 14 - 4,
-    };
-    const runtime = this.spawnItemRuntime(definition, spawn, direction, speed, {
-      rangePx: definition.use.range_px ?? 240,
-    });
-    const rules = matchingRules(
-      'fire',
-      this.placedEntity(launcher),
-      itemInteractionEntity(definition, spawn.x, spawn.y),
-    );
+    const speed = Number(launcher.definition.payload?.launch_speed ?? LAUNCHER_CONFIG.fallbackLaunchSpeed);
+    this.teleportBody(payload.sprite, spawn.x, spawn.y);
+    payload.sprite.setVelocity(direction.x * speed, direction.y * speed);
+    payload.placed = false;
+    payload.settleToPlace = payload.definition.inventory.mode === 'recoverable';
+    payload.origin = { ...spawn };
+    payload.previous = { ...spawn };
+    payload.direction = { ...direction };
+    payload.rangePx = 0;
+    payload.ownerGrace = false;
+    payload.magnetizedUntilMs = 0;
+    payload.sprite.setDepth(THROW_DEPTH);
+    // 「按载荷需要进入空中态」：炸弹以伪高度抛出，落地按冲量判定引爆（§5.7），不按名称无条件爆炸。
+    if (LAUNCHER_CONFIG.airborneTags.some((tag) => payload.definition.tags.includes(tag))) {
+      payload.height = launchHeight(LAUNCHER_CONFIG.airborneVerticalVelocity);
+      payload.gravity = LAUNCHER_CONFIG.airborneGravity;
+    }
+    const rules = matchingRules('fire', this.placedEntity(launcher), this.runtimeEntity(payload));
     this.lastLauncher = {
       action: 'fire',
       launcherId: launcher.id,
-      itemId,
-      angle: launcher.angle,
-      at: this.time.now,
+      runtimeId: payload.id,
+      itemId: payload.definition.id,
+      angle: Math.round(launcher.angle * 100) / 100,
+      direction: { x: Math.round(direction.x * 100) / 100, y: Math.round(direction.y * 100) / 100 },
       speed,
+      airborne: payload.height.airborne,
+      chain: this.launcherGate.chainOf(payload.id) + 1,
+      at: this.worldNow,
       ruleIds: rules.map((rule) => rule.id),
       designRuleIds: rules.map((rule) => rule.design_rule_id),
-      runtimeId: runtime.id,
     };
     this.registry.set('scene.lastLauncher', this.lastLauncher);
     this.syncInteractionState();
+    return true;
+  }
+
+  /**
+   * I18 / 设计 1.1 §5.4：只有玩家左键攻击（手枪子弹/刀）能拨动炮口；
+   * 沿攻击传播方向做有符号转向（从右向左打 → 炮口向左偏），单次不超过 LAUNCHER_CONFIG.turnStepRad。
+   */
+  private rotateLauncherByAttack(
+    launcher: ItemRuntime,
+    attackDirection: Vector2,
+    hitPoint: Vector2,
+    event: 'projectile_hit' | 'melee_hit',
+    weaponId: string | null,
+  ): boolean {
+    const source = actorInteractionEntity(`attack-${this.worldNow}`, hitPoint.x, hitPoint.y, { tags: ['impact_source'] });
+    const rules = matchingRules(event, source, this.placedEntity(launcher)).filter((rule) =>
+      rule.effects.some((effect) => effect.calculator_id === 'attack_rotation'),
+    );
+    if (rules.length === 0) return false;
+    const before = launcher.angle;
+    launcher.angle = deflectLauncherAngle(before, attackDirection, LAUNCHER_CONFIG.turnStepRad, {
+      x: hitPoint.x - launcher.sprite.x,
+      y: hitPoint.y - launcher.sprite.y,
+    });
+    launcher.sprite.setRotation(launcher.angle);
+    this.registry.set('scene.lastRotation', {
+      itemId: launcher.definition.id,
+      runtimeId: launcher.id,
+      weaponId,
+      event,
+      at: this.worldNow,
+      before: Math.round(before * 1000) / 1000,
+      angle: Math.round(launcher.angle * 1000) / 1000,
+      deltaDeg: Math.round(((launcher.angle - before) * 180) / Math.PI),
+      attack: { x: Math.round(attackDirection.x * 100) / 100, y: Math.round(attackDirection.y * 100) / 100 },
+      ruleIds: rules.map((rule) => rule.id),
+    });
+    return true;
+  }
+
+  /** 投射器炮口方向的朴素占位线（AIM_VISUALS.launcher*，待用户确认外观）。 */
+  private drawLauncherDirections(): void {
+    const graphics = this.launcherGraphics;
+    if (!graphics) return;
+    graphics.clear();
+    for (const runtime of this.itemRuntimes) {
+      if (!runtime.placed || !runtime.definition.tags.includes('launcher') || !runtime.sprite.active) continue;
+      const direction = launcherDirection(runtime.angle);
+      graphics.lineStyle(AIM_VISUALS.launcherLineWidthPx, AIM_VISUALS.launcherLineColor, AIM_VISUALS.launcherLineAlpha);
+      graphics.lineBetween(
+        runtime.sprite.x,
+        runtime.sprite.y,
+        runtime.sprite.x + direction.x * AIM_VISUALS.launcherLineLengthPx,
+        runtime.sprite.y + direction.y * AIM_VISUALS.launcherLineLengthPx,
+      );
+    }
   }
 
   private spawnItemRuntime(
@@ -2183,6 +3154,7 @@ export class GameScene extends Phaser.Scene {
       rangePx?: number;
       angle?: number;
       settleToPlace?: boolean;
+      thrownByPlayer?: boolean;
     } = {},
   ): ItemRuntime {
     const group = this.itemGroup;
@@ -2206,8 +3178,8 @@ export class GameScene extends Phaser.Scene {
       (frameSize.width - radius * 2) / 2,
       (frameSize.height - radius * 2) / 2,
     );
-    // 弹性上限压到 0.6：保龄球按表是 0.8，贴着墙反复弹会让下一次投掷判定不稳定。
-    const bounce = Math.min(0.6, definition.physical.restitution);
+    // I20：墙面反弹系数取道具 restitution（保龄球 0.8），上限见 BALL_CONFIG（工程值）。
+    const bounce = Math.min(BALL_CONFIG.maxWallRestitution, definition.physical.restitution);
     body?.setBounce(bounce, bounce);
     if (options.angle !== undefined) sprite.setRotation(options.angle);
     const runtime: ItemRuntime = {
@@ -2220,52 +3192,370 @@ export class GameScene extends Phaser.Scene {
       direction: { ...direction },
       height: heightAtRest(),
       gravity: 0,
-      groundY: spawn.y,
+      displayOffsetPx: 0,
+      chainDepth: 0,
       placed,
       settleToPlace: options.settleToPlace === true,
       armed: options.armed ?? false,
       triggered: false,
       captured: false,
-      restSinceMs: null,
+      capturedBy: null,
       strandedSinceMs: null,
-      nextAttractMs: 0,
+      radiusPx: radius,
+      attractStartedAtMs: null,
+      magnetSpent: false,
+      magnetizedUntilMs: 0,
+      pull: null,
+      wallBounces: 0,
       angle: options.angle ?? 0,
-      loadedItemId: null,
-      lastFireMs: 0,
       surfaceHeat: 0,
+      ownerGrace: options.thrownByPlayer === true,
     };
     sprite.setData('runtimeId', runtime.id);
     this.itemRuntimes.push(runtime);
     return runtime;
   }
 
-  private useSelectedItem(pointer: Phaser.Input.Pointer): void {
-    if (this.registry.get('ui.inventoryOpen') === true) return;
-    if (this.scene.isPaused() || !this.runState.health.alive) return;
-    const player = this.playerSprite;
-    if (!player) return;
-    const inventory = this.runState.inventory;
-    const itemId = inventory.slots[inventory.selectedSlotIndex] ?? null;
-    if (!itemId) return;
-    const definition = ITEM_CATALOG.get(itemId);
-    if (!definition) return;
-    if (!this.throwCooldown.tryStart('use', this.time.now, THROW_COOLDOWN_MS)) return;
-    const aim = normalizeAimVector(pointer.worldX - player.x, pointer.worldY - player.y);
-    if (!aim) return;
+  // ===== I17：两段式右键（设计 1.1 §4）=====
 
-    switch (definition.use.mode) {
+  /** 指示层：只用最朴素的程序化线框（AIM_VISUALS 集中，可整体替换）。 */
+  private createAimIndicator(): void {
+    this.aimGraphics = this.add.graphics().setDepth(AIM_VISUALS.depth).setVisible(false);
+    this.aimLabel = this.add
+      .text(0, 0, '', {
+        fontFamily: 'monospace',
+        fontSize: `${AIM_VISUALS.reasonFontPx}px`,
+        color: AIM_VISUALS.reasonColor,
+        stroke: AIM_VISUALS.reasonStroke,
+        strokeThickness: 2,
+        resolution: 2,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(AIM_VISUALS.depth + 1)
+      .setVisible(false);
+  }
+
+  /** 每帧按相机重新换算鼠标世界坐标：玩家移动、镜头跟随时指示线也实时更新。 */
+  private pointerWorld(pointer: Phaser.Input.Pointer = this.input.activePointer): Vector2 {
+    const point = pointer.positionToCamera(this.cameras.main) as Phaser.Math.Vector2;
+    return { x: point.x, y: point.y };
+  }
+
+  /** UIScene 经 AIM_CANCEL_EVENT 取消预备：Esc（默认）或重开/回标题前的显式取消（I12）。 */
+  private handleAimCancelEvent(reason?: unknown): void {
+    this.cancelAim(reason === 'restart' || reason === 'exit' ? reason : 'esc');
+  }
+
+  /** 第一次右键：锁定当前快捷格道具并进入预备（世界 35%）；无法使用时提示原因、不进入预备。 */
+  private beginAim(pointer: Phaser.Input.Pointer): void {
+    const inventory = this.runState.inventory;
+    const slotIndex = inventory.selectedSlotIndex;
+    const itemId = inventory.slots[slotIndex] ?? null;
+    const definition = itemId ? ITEM_CATALOG.get(itemId) : undefined;
+    const info = definition ? { useMode: definition.use.mode, tags: definition.tags } : null;
+    const rejection = aimEntryRejection(itemId, itemId ? inventory.quantityOf(itemId) : 0, info);
+    const mode = aimModeOf(info);
+    if (rejection || !itemId || !mode) {
+      this.rejectAim(rejection ?? '该道具不能右键使用', this.pointerWorld(pointer), itemId);
+      return;
+    }
+    this.aim.begin({ itemId, slotIndex, mode });
+    this.setSlowMotion(true);
+    this.aimKey = '';
+    this.registry.set('scene.lastAimBegin', { itemId, slotIndex, mode, at: this.worldNow });
+    this.refreshAim();
+  }
+
+  /** 第二次右键：复查锁定道具的库存/目标/位置/碰撞；无效提示原因、不扣数、保持预备。 */
+  private confirmAim(pointer: Phaser.Input.Pointer): void {
+    const pointerAt = this.pointerWorld(pointer);
+    const holder: { evaluation: AimEvaluation | null } = { evaluation: null };
+    const result = this.aim.confirm((lock) => {
+      const evaluation = this.evaluateAim(lock, pointerAt);
+      holder.evaluation = evaluation;
+      if (!evaluation.valid) return { ok: false, reason: evaluation.reason ?? '当前无法使用' };
+      if (!this.throwCooldown.tryStart('use', this.worldNow, THROW_COOLDOWN_MS)) return { ok: false, reason: '冷却中' };
+      return { ok: true };
+    });
+    if (result.kind === 'rejected') {
+      this.rejectAim(result.reason, holder.evaluation?.endMark ?? pointerAt, result.lock.itemId);
+      return;
+    }
+    const evaluation = holder.evaluation;
+    if (result.kind !== 'executed' || !evaluation) return;
+    this.setSlowMotion(false);
+    this.clearAimIndicator();
+    const before = this.runState.inventory.quantityOf(result.lock.itemId);
+    this.executeAim(result.lock, evaluation);
+    this.registry.set('scene.aim', { active: false });
+    this.registry.set('scene.lastAimConfirm', {
+      itemId: result.lock.itemId,
+      mode: result.lock.mode,
+      at: this.worldNow,
+      before,
+      remaining: this.runState.inventory.quantityOf(result.lock.itemId),
+    });
+  }
+
+  /** Esc、背包/暂停、死亡、重开、退出：取消预备、清理指示、恢复倍率；不扣数。 */
+  private cancelAim(reason: AimCancelReason): void {
+    const lock = this.aim.cancel(reason);
+    this.setSlowMotion(false);
+    this.clearAimIndicator();
+    if (!lock) return;
+    this.registry.set('scene.aim', { active: false });
+    this.registry.set('scene.lastAimCancel', { reason, itemId: lock.itemId, mode: lock.mode, at: this.worldNow });
+  }
+
+  private clearAimIndicator(): void {
+    this.aimGraphics?.clear().setVisible(false);
+    this.aimLabel?.setVisible(false);
+    this.aimKey = '';
+  }
+
+  private rejectAim(reason: string, at: Vector2, itemId: string | null): void {
+    this.showPickupText(reason, at, AIM_VISUALS.reasonColor);
+    this.registry.set('scene.lastAimReject', {
+      reason,
+      itemId,
+      at: this.worldNow,
+      active: this.aim.active,
+      hintMs: AIM_CONFIG.rejectHintMs,
+    });
+  }
+
+  /** 预备中每帧：按当前鼠标复算有效性并绘制；与第二次右键使用同一个 evaluateAim，提示与实际一致。 */
+  private refreshAim(): void {
+    const lock = this.aim.lock;
+    if (!lock) return;
+    const evaluation = this.evaluateAim(lock, this.pointerWorld());
+    this.drawAim(evaluation);
+    const key = JSON.stringify([
+      lock.itemId,
+      evaluation.valid,
+      evaluation.reason,
+      Math.round(evaluation.endMark?.x ?? evaluation.pointer.x),
+      Math.round(evaluation.endMark?.y ?? evaluation.pointer.y),
+    ]);
+    if (key === this.aimKey) return;
+    this.aimKey = key;
+    this.registry.set('scene.aim', {
+      active: true,
+      itemId: lock.itemId,
+      slotIndex: lock.slotIndex,
+      mode: lock.mode,
+      valid: evaluation.valid,
+      reason: evaluation.reason,
+      pointer: { x: Math.round(evaluation.pointer.x), y: Math.round(evaluation.pointer.y) },
+      lineFrom: evaluation.line ? { x: Math.round(evaluation.line.from.x), y: Math.round(evaluation.line.from.y) } : null,
+      lineEnd: evaluation.endMark ? { x: Math.round(evaluation.endMark.x), y: Math.round(evaluation.endMark.y) } : null,
+      hoverTile: evaluation.placement ? evaluation.placement.tile : null,
+      cells: evaluation.cells ? evaluation.cells.map((cell) => ({ ...cell.tile, valid: cell.valid })) : null,
+      grapple: evaluation.grapple ? evaluation.grapple.kind : null,
+      slowMotion: this.slowMotion,
+    });
+  }
+
+  private drawAim(evaluation: AimEvaluation): void {
+    const graphics = this.aimGraphics;
+    const label = this.aimLabel;
+    if (!graphics) return;
+    graphics.clear().setVisible(true);
+    const color = evaluation.valid ? AIM_VISUALS.validColor : AIM_VISUALS.invalidColor;
+    if (evaluation.cells) {
+      graphics.lineStyle(AIM_VISUALS.cellLineWidthPx, AIM_VISUALS.cellColor, AIM_VISUALS.cellAlpha);
+      for (const cell of evaluation.cells) {
+        if (cell.hover) continue;
+        graphics.strokeRect(cell.tile.x * TILE_SIZE + 0.5, cell.tile.y * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+      }
+      const hover = evaluation.placement?.tile;
+      if (hover) {
+        graphics.lineStyle(
+          AIM_VISUALS.cellLineWidthPx,
+          evaluation.valid ? AIM_VISUALS.cellHoverValidColor : AIM_VISUALS.cellHoverInvalidColor,
+          AIM_VISUALS.cellHoverAlpha,
+        );
+        graphics.strokeRect(hover.x * TILE_SIZE + 0.5, hover.y * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+      }
+    }
+    if (evaluation.line) {
+      graphics.lineStyle(AIM_VISUALS.lineWidthPx, color, AIM_VISUALS.lineAlpha);
+      graphics.lineBetween(evaluation.line.from.x, evaluation.line.from.y, evaluation.line.to.x, evaluation.line.to.y);
+      if (evaluation.endMark) {
+        graphics.fillStyle(color, AIM_VISUALS.lineAlpha);
+        graphics.fillCircle(evaluation.endMark.x, evaluation.endMark.y, AIM_VISUALS.endMarkRadiusPx);
+      }
+    }
+    if (!label) return;
+    if (!evaluation.valid && evaluation.reason) {
+      const at = evaluation.endMark ?? evaluation.pointer;
+      if (label.text !== evaluation.reason) label.setText(evaluation.reason);
+      label.setPosition(at.x, at.y + AIM_VISUALS.reasonOffsetY).setVisible(true);
+    } else {
+      label.setVisible(false);
+    }
+  }
+
+  /** 第二次右键与每帧指示共用的复查：库存、方向、射线与最近阻挡、3×3 落点、抓钩目标与安全落点。 */
+  private evaluateAim(lock: AimLock, pointer: Vector2): AimEvaluation {
+    const base = {
+      pointer,
+      aim: null,
+      line: null,
+      endMark: null,
+      cells: null,
+      placement: null,
+      grapple: null,
+    };
+    const player = this.playerSprite;
+    const definition = ITEM_CATALOG.get(lock.itemId);
+    if (!player || !definition) return { ...base, valid: false, reason: '未知道具' };
+    if (this.runState.inventory.quantityOf(lock.itemId) <= 0) return { ...base, valid: false, reason: '库存不足' };
+    const foot = { x: player.x, y: player.y };
+    const aim = normalizeAimVector(pointer.x - foot.x, pointer.y - foot.y);
+    switch (lock.mode) {
+      case 'consume':
+        return { ...base, aim, valid: true, reason: null };
+      case 'place':
+        return this.evaluatePlacement(foot, pointer, aim);
+      case 'tether': {
+        if (!aim) return { ...base, valid: false, reason: GRAPPLE_REASON_TEXT.invalid_aim };
+        const grapple = this.resolveGrappleFor(definition, aim);
+        const line = { from: foot, to: grapple.hitPoint };
+        if (grapple.kind === 'fail') {
+          return { ...base, aim, grapple, line, endMark: grapple.hitPoint, valid: false, reason: GRAPPLE_REASON_TEXT[grapple.reason] };
+        }
+        return { ...base, aim, grapple, line, endMark: grapple.hitPoint, valid: true, reason: null };
+      }
+      case 'throw':
+      case 'attract': {
+        if (!aim) return { ...base, valid: false, reason: '瞄准方向无效' };
+        const spawn = { x: foot.x, y: foot.y + THROW_SPAWN_OFFSET_Y };
+        const length = this.throwPreviewLength(definition, lock.mode);
+        const ray = this.wallSource
+          ? raycastWalls(this.wallSource, spawn, aim, length)
+          : { distance: length, blocked: false };
+        // 瓶子在第一个有效目标（敌人/训练靶/场景对象/场上道具）处破碎：指示线停在墙与目标中较近者（最近阻挡）。
+        const reach = this.isFragile(definition)
+          ? Math.min(ray.distance, this.firstThrowBlocker(spawn, aim, ray.distance))
+          : ray.distance;
+        const to = { x: spawn.x + aim.x * reach, y: spawn.y + aim.y * reach };
+        // 指示线只画到最近阻挡，不会穿墙显示为可命中。
+        if (ray.blocked && ray.distance <= 0) {
+          return { ...base, aim, line: { from: spawn, to }, endMark: to, valid: false, reason: '出手点被墙挡住' };
+        }
+        return { ...base, aim, line: { from: spawn, to }, endMark: to, valid: true, reason: null };
+      }
+    }
+  }
+
+  /** 瓶子按射程；滚动道具按「(初速 − 停滚阈值) / 摩擦」估算滚动距离（指数衰减的积分），上限见 AIM_CONFIG。 */
+  private throwPreviewLength(definition: ItemDefinition, mode: 'throw' | 'attract'): number {
+    if (this.isFragile(definition)) return definition.use.range_px ?? 160;
+    const speed = definition.use.speed ?? (mode === 'attract' ? MAGNET_THROW_SPEED : 200);
+    const friction = Math.max(0.05, definition.physical.friction);
+    return Math.min(
+      AIM_CONFIG.rollingPreviewMaxPx,
+      Math.max(0, speed - INTERACTION_PLACEHOLDERS.rollingStopSpeed) / friction,
+    );
+  }
+
+  /**
+   * I17：瓶子沿射线最先碰到的有效目标的距离（命中口径与 tryItemObject/handleItemTarget 一致：
+   * 目标中心到飞行线段 ≤ THROW_HIT_RADIUS）；没有则返回 maxDistance。调用方已把 maxDistance 截到第一堵墙。
+   */
+  private firstThrowBlocker(origin: Vector2, aim: Vector2, maxDistance: number): number {
+    let best = maxDistance;
+    const consider = (x: number, y: number): void => {
+      const dx = x - origin.x;
+      const dy = y - origin.y;
+      const along = dx * aim.x + dy * aim.y;
+      if (along <= 0 || along - THROW_HIT_RADIUS > best) return;
+      const perp = Math.abs(dx * aim.y - dy * aim.x);
+      if (perp > THROW_HIT_RADIUS) return;
+      const entry = Math.max(0, along - Math.sqrt(THROW_HIT_RADIUS * THROW_HIT_RADIUS - perp * perp));
+      if (entry < best) best = entry;
+    };
+    for (const target of this.targets) if (target.alive) consider(target.x, target.y);
+    for (const state of this.interactionWorld?.objects ?? []) consider(state.x, state.y);
+    for (const runtime of this.itemRuntimes) {
+      if (runtime.placed && runtime.sprite.active) consider(runtime.sprite.x, runtime.sprite.y);
+    }
+    return best;
+  }
+
+  /** I22：以玩家所在格为中心的 3×3 格，鼠标所在格为候选。 */
+  private evaluatePlacement(foot: Vector2, pointer: Vector2, aim: Vector2 | null): AimEvaluation {
+    const center = { x: tileIndexOf(foot.x), y: tileIndexOf(foot.y) };
+    const hover = { x: tileIndexOf(pointer.x), y: tileIndexOf(pointer.y) };
+    const query = this.placementQuery();
+    const cells = placementCells(center).map((tile) => ({
+      tile,
+      hover: tile.x === hover.x && tile.y === hover.y,
+      valid: validatePlacement(center, tile, query).ok,
+    }));
+    const placement = validatePlacement(center, hover, query);
+    const mark = { x: (hover.x + 0.5) * TILE_SIZE, y: (hover.y + 0.5) * TILE_SIZE };
+    return {
+      pointer,
+      aim,
+      line: null,
+      endMark: mark,
+      cells,
+      placement,
+      grapple: null,
+      valid: placement.ok,
+      reason: placement.ok ? null : PLACEMENT_REASON_TEXT[placement.reason],
+    };
+  }
+
+  /** 放置查询：越界/墙/不可容纳（深水等）/已有道具或场景对象。 */
+  private placementQuery(): { terrainAt(x: number, y: number): PlacementTerrain; isOccupied(x: number, y: number): boolean } {
+    const grid = this.grid;
+    const surface = this.surfaceGrid;
+    return {
+      terrainAt: (x, y) => {
+        if (!grid || !grid.inBounds(x, y)) return 'out_of_bounds';
+        if (grid.terrainIdAt(x, y) === 'wall') return 'wall';
+        const walkable = surface ? surface.isWalkable(x, y) : grid.isWalkable(x, y);
+        return walkable ? 'open' : 'blocked';
+      },
+      isOccupied: (x, y) =>
+        this.itemRuntimes.some(
+          (runtime) =>
+            runtime.sprite.active &&
+            !runtime.height.airborne &&
+            tileIndexOf(runtime.sprite.x) === x &&
+            tileIndexOf(runtime.sprite.y) === y,
+        ) ||
+        (this.interactionWorld?.objects.some((state) => tileIndexOf(state.x) === x && tileIndexOf(state.y) === y) ?? false),
+    };
+  }
+
+  /** 复查通过后执行锁定道具；扣数只在这里发生（失败/取消不扣）。 */
+  private executeAim(lock: AimLock, evaluation: AimEvaluation): void {
+    const player = this.playerSprite;
+    const definition = ITEM_CATALOG.get(lock.itemId);
+    if (!player || !definition) return;
+    const inventory = this.runState.inventory;
+    const itemId = lock.itemId;
+    switch (lock.mode) {
       case 'throw': {
+        const aim = evaluation.aim;
+        if (!aim) return;
         const speed = definition.use.speed ?? 200;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
         const rangePx = definition.use.range_px ?? 160;
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
           rangePx,
           settleToPlace: !this.isFragile(definition),
+          thrownByPlayer: true,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastThrow', {
           itemId,
-          at: this.time.now,
+          runtimeId: runtime.id,
+          at: this.worldNow,
           speed,
           rangePx: runtime.rangePx,
           direction: aim,
@@ -2274,62 +3564,63 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'attract': {
-        // 磁铁按「扔出去」处理：先当投掷物飞，落地停住后才转为放置态开始周期吸附。
+        // 磁铁按「扔出去」处理：先当投掷物滚动，停稳后才开始吸引（寿命从此计）。
+        const aim = evaluation.aim;
+        if (!aim) return;
         const speed = definition.use.speed ?? MAGNET_THROW_SPEED;
         const rangePx = definition.use.range_px ?? MAGNET_THROW_RANGE_PX;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
           rangePx,
           settleToPlace: true,
+          thrownByPlayer: true,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {
           itemId,
+          runtimeId: runtime.id,
           mode: 'attract',
-          at: this.time.now,
+          at: this.worldNow,
           x: Math.round(runtime.sprite.x),
           y: Math.round(runtime.sprite.y),
-          rangePx: runtime.rangePx,
           remaining: inventory.quantityOf(itemId),
         });
         break;
       }
       case 'place': {
-        const spawn = {
-          x: player.x + aim.x * PLACE_DISTANCE_PX,
-          y: player.y + aim.y * PLACE_DISTANCE_PX,
-        };
-        const placedRuntime = this.spawnItemRuntime(definition, spawn, aim, 0, {
+        const placement = evaluation.placement;
+        if (!placement?.ok) return;
+        const spawn = { x: (placement.tile.x + 0.5) * TILE_SIZE, y: (placement.tile.y + 0.5) * TILE_SIZE };
+        // 投射器初始炮口朝「玩家 → 放置格」方向（放在脚下时朝鼠标）；放置后只能被攻击拨向。
+        const facing = normalizeAimVector(spawn.x - player.x, spawn.y - player.y) ?? evaluation.aim ?? { x: 1, y: 0 };
+        const isLauncher = definition.tags.includes('launcher');
+        const placed = this.spawnItemRuntime(definition, spawn, facing, 0, {
           placed: true,
           armed: definition.tags.includes('detonatable'),
+          ...(isLauncher ? { angle: Math.atan2(facing.y, facing.x) } : {}),
         });
-        if (definition.tags.includes('attraction_source')) {
-          this.updateMagnet(placedRuntime, {
-            forceScale: MAGNET_PLACEMENT_BOOST,
-            immediate: true,
-          });
-        }
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {
           itemId,
-          mode: definition.use.mode,
-          at: this.time.now,
+          runtimeId: placed.id,
+          mode: 'place',
+          at: this.worldNow,
+          tile: placement.tile,
           x: Math.round(spawn.x),
           y: Math.round(spawn.y),
+          angle: Math.round(placed.angle * 100) / 100,
           remaining: inventory.quantityOf(itemId),
         });
         break;
       }
       case 'tether': {
-        this.useTether(definition, aim);
+        if (evaluation.grapple) this.executeGrapple(definition, evaluation.grapple);
         break;
       }
       case 'consume': {
         this.consumeItem(itemId, definition);
         break;
       }
-      default:
-        break;
     }
     this.syncInteractionState();
   }
@@ -2348,10 +3639,13 @@ export class GameScene extends Phaser.Scene {
     if (!player || !playerEntity) return;
     const source = itemInteractionEntity(definition, player.x, player.y);
     const effect = resolveActorRuleEffects('consume', source, playerEntity);
+    const wasTransformed = this.transformed;
+    // I25：只记录形态状态；攻击、回血、速度、伤害都不变（PEACH_FORM 显式忽略 forms.json 的旧覆盖字段）。
     if (effect.statuses.includes('transformed')) this.transformed = true;
     this.runState.inventory.consumeOne(itemId);
+    if (this.transformed && !wasTransformed) this.announceTransform(player);
     this.lastStatus = {
-      at: this.time.now,
+      at: this.worldNow,
       consumed: itemId,
       ruleIds: effect.ruleIds,
       designRuleIds: effect.designRuleIds,
@@ -2362,7 +3656,7 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.lastUse', {
       itemId,
       mode: 'consume',
-      at: this.time.now,
+      at: this.worldNow,
       transformed: this.transformed,
     });
   }
@@ -2392,107 +3686,198 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private useTether(definition: ItemDefinition, aim: Vector2): void {
-    const world = this.interactionWorld;
+  // ===== I19：抓钩（设计 1.1 §5.6）=====
+
+  /** 玩家碰撞体相对脚点的偏移（Arcade body 左上角减去精灵脚点）。 */
+  private playerBodyBox(): GrappleBodyBox {
     const player = this.playerSprite;
-    if (!world || !player) return;
-    const rangePx = definition.use.range_px ?? TETHER_RANGE_PX;
-    const force = definition.payload?.tether_force ?? 800;
-    let bestDistance = rangePx;
-    let best:
-      | { entity: InteractionEntity; anchored: boolean; runtime: ItemRuntime | null }
-      | null = null;
+    const body = player?.body as Phaser.Physics.Arcade.Body | null | undefined;
+    if (!player || !body) return { left: -6, top: -6, width: 12, height: 12 };
+    return { left: body.x - player.x, top: body.y - player.y, width: body.width, height: body.height };
+  }
 
-    for (const state of world.objects) {
-      if (state.definition.capabilities.grapple_anchor !== true) continue;
-      const distance = Math.hypot(state.x - player.x, state.y - player.y);
-      if (distance > bestDistance) continue;
-      const nx = (state.x - player.x) / Math.max(1, distance);
-      const ny = (state.y - player.y) / Math.max(1, distance);
-      if (nx * aim.x + ny * aim.y < 0.5) continue;
-      best = { entity: objectInteractionEntity(state), anchored: true, runtime: null };
-      bestDistance = distance;
+  /** 完整碰撞体覆盖的每一格都可行走（墙/未结冰深水/越界都不行）。 */
+  private isBodyStandable(foot: Vector2, box: GrappleBodyBox): boolean {
+    const grid = this.grid;
+    if (!grid) return false;
+    const left = foot.x + box.left;
+    const top = foot.y + box.top;
+    const right = left + box.width;
+    const bottom = top + box.height;
+    if (left < 0 || top < 0 || right > grid.widthTiles * TILE_SIZE || bottom > grid.heightTiles * TILE_SIZE) return false;
+    for (let y = tileIndexOf(top); y <= tileIndexOf(bottom - 0.001); y += 1) {
+      for (let x = tileIndexOf(left); x <= tileIndexOf(right - 0.001); x += 1) {
+        const walkable = this.surfaceGrid ? this.surfaceGrid.isWalkable(x, y) : grid.isWalkable(x, y);
+        if (!walkable) return false;
+      }
     }
+    return true;
+  }
+
+  /** 抓钩候选：可移动且可抓的道具（拉道具）、固定机关与锚点（当地形拉玩家）；不含敌人与玩家。 */
+  private resolveGrappleFor(definition: ItemDefinition, aim: Vector2): GrappleResult {
+    const player = this.playerSprite;
+    const origin = player ? { x: player.x, y: player.y } : { x: 0, y: 0 };
+    if (!player) return { kind: 'fail', reason: 'invalid_aim', hitPoint: origin };
+    const range = definition.use.range_px ?? GRAPPLE_CONFIG.fallbackRangePx;
+    const candidates: GrappleCandidate[] = [];
     for (const runtime of this.itemRuntimes) {
-      const capabilities = runtime.definition.capabilities;
-      if (capabilities.grappleable !== true && capabilities.grapple_anchor !== true) continue;
-      const distance = Math.hypot(runtime.sprite.x - player.x, runtime.sprite.y - player.y);
-      if (distance > bestDistance) continue;
-      const nx = (runtime.sprite.x - player.x) / Math.max(1, distance);
-      const ny = (runtime.sprite.y - player.y) / Math.max(1, distance);
-      if (nx * aim.x + ny * aim.y < 0.5) continue;
-      best = {
-        entity: this.placedEntity(runtime),
-        anchored: capabilities.grapple_anchor === true || runtime.captured,
-        runtime,
-      };
-      bestDistance = distance;
+      if (!runtime.sprite.active || runtime.height.airborne || runtime.captured || runtime.pull) continue;
+      const position = { x: runtime.sprite.x, y: runtime.sprite.y };
+      if (this.isFixedRuntime(runtime)) {
+        candidates.push({ id: runtime.id, ...position, radiusPx: runtime.radiusPx, movable: false });
+      } else if (runtime.definition.capabilities.grappleable === true) {
+        candidates.push({ id: runtime.id, ...position, radiusPx: runtime.radiusPx, movable: true });
+      }
     }
-    if (!best) {
-      const missedAt = { x: player.x + aim.x * rangePx, y: player.y + aim.y * rangePx };
-      this.showTetherRope(muzzlePoint({ x: player.x, y: player.y }, aim), missedAt);
-      this.dropTetherHook(definition, missedAt);
-      this.registry.set('scene.lastTether', {
-        itemId: definition.id,
-        at: this.time.now,
-        hit: false,
+    for (const state of this.interactionWorld?.objects ?? []) {
+      if (state.definition.capabilities.grapple_anchor !== true) continue;
+      candidates.push({
+        id: `${state.definition.id}@${state.x},${state.y}`,
+        x: state.x,
+        y: state.y,
+        radiusPx: TILE_SIZE / 2 - 1,
+        movable: false,
       });
-      return;
     }
+    const body = this.playerBodyBox();
+    const wallSource = this.wallSource;
+    return resolveGrapple(origin, aim, range, candidates, body, {
+      raycast: (start, direction, maxLength) =>
+        wallSource ? raycastWalls(wallSource, start, direction, maxLength) : { distance: maxLength, blocked: false },
+      isStandable: (foot) => this.isBodyStandable(foot, body),
+      isItemSpot: (point) =>
+        this.physics.world.bounds.contains(point.x, point.y) && this.terrainStateAt(point.x, point.y) === 'open',
+    });
+  }
 
-    const source = itemInteractionEntity(definition, player.x, player.y, definition.payload, {
-      id: `tether-${this.time.now}`,
+  /** 执行已复查的抓钩结果：拉道具到身前，或把玩家沿射线拉到墙前安全点；路径上被墙挡住即提前停止。 */
+  private executeGrapple(definition: ItemDefinition, result: GrappleResult): void {
+    const player = this.playerSprite;
+    const world = this.interactionWorld;
+    if (!player || !world || result.kind === 'fail') return;
+    const origin = { x: player.x, y: player.y };
+    const aim = normalizeAimVector(result.hitPoint.x - origin.x, result.hitPoint.y - origin.y) ?? { x: 1, y: 0 };
+    this.showTetherRope(muzzlePoint(origin, aim), result.hitPoint);
+    const force = Number(definition.payload?.tether_force ?? 800);
+    const source = itemInteractionEntity(definition, origin.x, origin.y, definition.payload, {
+      id: `tether-${this.worldNow}`,
       tags: [...definition.tags, 'tether_source'],
     });
-    this.showTetherRope(muzzlePoint({ x: player.x, y: player.y }, aim), {
-      x: best.entity.position.x,
-      y: best.entity.position.y,
-    });
-    const effect = world.tetherTo(source, best.entity, force);
-    if (best.anchored) {
-      const direction = normalizeAimVector(
-        best.entity.position.x - player.x,
-        best.entity.position.y - player.y,
-      );
-      if (direction) {
-        const speed = force / 2;
-        this.playerKnockbackX = direction.x * speed;
-        this.playerKnockbackY = direction.y * speed;
-        this.playerKnockbackUntilMs = this.time.now + 200;
-      }
-    } else if (best.runtime && effect.direction) {
-      const body = best.runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
-      if (body) {
-        const mass = Math.max(1, best.runtime.definition.physical.mass);
-        body.velocity.x += effect.direction.x * (force / mass);
-        body.velocity.y += effect.direction.y * (force / mass);
-      }
+    let targetEntity: InteractionEntity;
+    let hookAt: Vector2;
+    if (result.kind === 'item') {
+      const target = this.itemRuntimes.find((entry) => entry.id === result.targetId);
+      if (!target) return;
+      targetEntity = this.runtimeEntity(target);
+      hookAt = { x: target.sprite.x, y: target.sprite.y };
+      this.wakeItem(target);
+      target.sprite.setVelocity(0, 0);
+      target.pull = { target: { ...result.destination }, untilMs: this.worldNow + GRAPPLE_CONFIG.maxPullMs };
+    } else {
+      targetEntity = actorInteractionEntity(result.anchorId ?? 'terrain', result.hitPoint.x, result.hitPoint.y, {
+        tags: ['anchor'],
+        attributes: { 'physical.anchored': true },
+      });
+      hookAt = { ...result.destination };
+      this.playerPull = {
+        target: { ...result.destination },
+        untilMs: this.worldNow + GRAPPLE_CONFIG.maxPullMs,
+        startedAtMs: this.worldNow,
+      };
     }
+    const effect = world.tetherTo(source, targetEntity, force);
+    const round = (point: Vector2) => ({ x: Math.round(point.x), y: Math.round(point.y) });
     this.lastTether = {
       itemId: definition.id,
-      at: this.time.now,
+      at: this.worldNow,
       hit: true,
-      targetId: best.entity.id,
-      anchored: best.anchored,
-      impulse: effect.impulse,
+      kind: result.kind,
+      targetId: result.kind === 'item' ? result.targetId : result.anchorId,
+      from: round(origin),
+      hitPoint: round(result.hitPoint),
+      hitDistance: Math.round(result.hitDistance),
+      destination: round(result.destination),
       ruleIds: effect.ruleIds,
       designRuleIds: effect.designRuleIds,
-      remaining: this.dropTetherHook(definition, {
-        x: best.entity.position.x,
-        y: best.entity.position.y,
-      }),
+      remaining: this.dropTetherHook(definition, hookAt),
     };
     this.registry.set('scene.lastTether', this.lastTether);
   }
 
   /**
-   * 抓钩与保龄球/磁铁走同一套 recoverable 口径：用一次扣一个，钩头留在命中处成为可拾取实例（D37）。
-   * 落在墙里或深水里的钩头由滞留计时搬回玩家脚边，不会凭空丢失。
+   * 抓钩与保龄球/磁铁走同一套 recoverable 口径：用一次扣一个，钩头留在场上成为可拾取实例（D37）。
+   * 钩头放在可行走处（拉玩家时在玩家落点，拉道具时在道具原位置），不会塞进墙里。
    */
   private dropTetherHook(definition: ItemDefinition, at: Vector2): number {
     this.spawnItemRuntime(definition, at, { x: 0, y: 0 }, 0, { placed: true });
     this.consumeOnUse(definition.id);
     return this.runState.inventory.quantityOf(definition.id);
+  }
+
+  /** 被抓钩拉动的道具：朝终点匀速移动（Arcade 积分、与墙碰撞），到达/超时/被挡即停稳。 */
+  private updateItemPull(runtime: ItemRuntime, deltaMs: number): void {
+    const pull = runtime.pull;
+    if (!pull) return;
+    const sprite = runtime.sprite;
+    const body = sprite.body as Phaser.Physics.Arcade.Body | null;
+    const dx = pull.target.x - sprite.x;
+    const dy = pull.target.y - sprite.y;
+    const distance = Math.hypot(dx, dy);
+    const step = (GRAPPLE_CONFIG.pullSpeed * Math.max(0, deltaMs)) / 1000;
+    const arrived = distance <= Math.max(1, step);
+    const blocked = body ? !body.blocked.none : false;
+    if (arrived || blocked || this.worldNow >= pull.untilMs) {
+      if (arrived) this.teleportBody(sprite, pull.target.x, pull.target.y);
+      sprite.setVelocity(0, 0);
+      runtime.pull = null;
+      this.settleItem(runtime, { x: sprite.x, y: sprite.y });
+      this.registry.set('scene.lastPullEnd', {
+        who: 'item',
+        runtimeId: runtime.id,
+        itemId: runtime.definition.id,
+        arrived,
+        blocked,
+        at: this.worldNow,
+        x: Math.round(sprite.x),
+        y: Math.round(sprite.y),
+      });
+      return;
+    }
+    // 接近终点时限速到「一个 60Hz 物理步正好到达」，减少冲过终点。
+    const speed = Math.min(GRAPPLE_CONFIG.pullSpeed, distance * 60);
+    sprite.setVelocity((dx / distance) * speed, (dy / distance) * speed);
+  }
+
+  /** 玩家被拉向墙前安全点：覆盖本帧输入速度；被墙挡住或超时提前停止，不瞬移穿墙。 */
+  private updatePlayerPull(deltaMs: number): void {
+    const pull = this.playerPull;
+    const player = this.playerSprite;
+    const body = player?.body as Phaser.Physics.Arcade.Body | null | undefined;
+    if (!pull || !player || !body) return;
+    const dx = pull.target.x - player.x;
+    const dy = pull.target.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    const step = (GRAPPLE_CONFIG.pullSpeed * Math.max(0, deltaMs)) / 1000;
+    const arrived = distance <= Math.max(1, step);
+    const blocked = this.worldNow - pull.startedAtMs > 50 && !body.blocked.none;
+    if (arrived || blocked || this.worldNow >= pull.untilMs) {
+      if (arrived) this.teleportBody(player, pull.target.x, pull.target.y);
+      else body.setVelocity(0, 0);
+      this.playerPull = null;
+      this.registry.set('scene.lastPullEnd', {
+        who: 'player',
+        arrived,
+        blocked,
+        at: this.worldNow,
+        x: Math.round(player.x),
+        y: Math.round(player.y),
+        target: { x: Math.round(pull.target.x), y: Math.round(pull.target.y) },
+      });
+      return;
+    }
+    const speed = Math.min(GRAPPLE_CONFIG.pullSpeed, distance * 60);
+    body.setVelocity((dx / distance) * speed, (dy / distance) * speed);
   }
 
   private weaponEntity(weapon: WeaponDefinition, x: number, y: number): InteractionEntity {
@@ -2503,6 +3888,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   private combatTargetEntity(target: CombatTarget): InteractionEntity {
+    const enemy = this.enemies.find((entry) => entry.target === target);
+    if (enemy) return this.enemyEntity(enemy);
+    if (this.boss?.target === target) {
+      const definition = this.boss.definition;
+      const status = this.statusOf(target.id);
+      const states: Record<string, string> = {};
+      if (this.worldNow < status.frozenUntilMs) states['thermal'] = 'frozen';
+      if (this.worldNow < status.slowedUntilMs) states['movement_modifier'] = 'slowed';
+      return actorInteractionEntity(target.id, target.x, target.y, {
+        tags: [...definition.tags, 'enemy', 'living', 'pushable'],
+        capabilities: { ...definition.capabilities, pushable: true },
+        states,
+        attributes: {
+          'physical.mass': definition.physical.mass,
+          'physical.anchored': definition.physical.anchored,
+          'elemental.heat_capacity': definition.elemental.heat_capacity,
+          'elemental.heat_retention': definition.elemental.heat_retention,
+        },
+      });
+    }
     return actorInteractionEntity(target.id, target.x, target.y, {
       tags: ['enemy', 'living', 'pushable'],
       capabilities: { pushable: true },
@@ -2515,38 +3920,74 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 子弹命中道具（overlap 或 updateProjectiles 的扫掠）：已武装炸弹被触发；投射器按子弹传播方向拨向（I18）；
+   * 其余可移动道具按武器冲量被推动并重新滚停（I20/I38）。只命中有实体的道具时才消耗子弹。
+   */
   private handleProjectileItem(
     projectile: Phaser.Physics.Arcade.Image,
     itemSprite: Phaser.Physics.Arcade.Image,
   ): void {
     if (!projectile.active) return;
-    const runtimeId = itemSprite.getData('runtimeId') as string | undefined;
-    if (!runtimeId) return;
-    const runtime = this.itemRuntimes.find((entry) => entry.id === runtimeId);
-    if (!runtime) return;
+    const runtime = this.runtimeOf(itemSprite);
+    if (!runtime || this.passesOverActors(runtime)) return;
+    const bulletBody = projectile.body as Phaser.Physics.Arcade.Body | null;
+    const direction = bulletBody ? normalizeAimVector(bulletBody.velocity.x, bulletBody.velocity.y) : null;
+    const weaponId = (projectile.getData('weaponId') as string | undefined) ?? null;
+    const weapon = weaponId ? WEAPON_CATALOG.get(weaponId) : undefined;
     if (runtime.definition.tags.includes('detonatable') && runtime.armed) {
       this.activateBomb(runtime, 'impact_source');
       this.destroyProjectile(projectile);
       return;
     }
-    const source = actorInteractionEntity(`projectile-impact-${this.time.now}`, itemSprite.x, itemSprite.y, {
-      tags: ['impact_source'],
-    });
-    const rules = matchingRules('projectile_hit', source, this.placedEntity(runtime));
-    if (
-      rules.some((rule) =>
-        rule.effects.some((effect) => effect.calculator_id === 'attack_rotation'),
-      )
-    ) {
-      runtime.angle += INTERACTION_PLACEHOLDERS.attackRotationQuarterTurn;
-      runtime.sprite.setRotation(runtime.angle);
-      this.registry.set('scene.lastRotation', {
-        itemId: runtime.definition.id,
-        at: this.time.now,
-        angle: runtime.angle,
-        ruleIds: rules.map((rule) => rule.id),
-      });
+    if (!direction) return;
+    const hitPoint = { x: projectile.x, y: projectile.y };
+    if (runtime.definition.capabilities.rotatable === true && this.isFixedRuntime(runtime)) {
+      if (this.rotateLauncherByAttack(runtime, direction, hitPoint, 'projectile_hit', weaponId)) {
+        this.destroyProjectile(projectile);
+      }
+      return;
     }
+    if (weapon && this.pushItemByWeapon(runtime, weapon, direction, 'projectile')) this.destroyProjectile(projectile);
+  }
+
+  /**
+   * I20 / 设计 1.1 §5.3：手枪子弹与刀对可移动道具施加冲量（R11，impact_source → pushable）。
+   * 冲量 = 武器 attack.impulse × BALL_CONFIG.weaponItemImpulseScale；固定机关/被锁定道具不动。
+   */
+  private pushItemByWeapon(
+    runtime: ItemRuntime,
+    weapon: WeaponDefinition,
+    direction: Vector2,
+    kind: 'projectile' | 'melee',
+  ): boolean {
+    const impulse = weapon.attack.impulse * BALL_CONFIG.weaponItemImpulseScale;
+    if (!(impulse > 0)) return false;
+    const target = this.runtimeEntity(runtime);
+    const effect = resolveActorRuleEffects(
+      'force_applied',
+      this.weaponEntity(weapon, runtime.sprite.x, runtime.sprite.y),
+      target,
+      { impulse, mass: runtime.definition.physical.mass, direction },
+    );
+    if (!effect.designRuleIds.includes('R11') || effect.impulse <= 0) return false;
+    const speed = effect.impulse / Math.max(1, runtime.definition.physical.mass);
+    const before = this.itemSpeed(runtime.sprite);
+    if (!this.pushItem(runtime, direction.x * speed, direction.y * speed)) return false;
+    this.registry.set('scene.lastWeaponPush', {
+      weaponId: weapon.id,
+      kind,
+      runtimeId: runtime.id,
+      itemId: runtime.definition.id,
+      at: this.worldNow,
+      impulse: Math.round(effect.impulse),
+      deltaSpeed: Math.round(speed),
+      speedBefore: Math.round(before),
+      speedAfter: Math.round(this.itemSpeed(runtime.sprite)),
+      direction: { x: Math.round(direction.x * 100) / 100, y: Math.round(direction.y * 100) / 100 },
+      ruleIds: effect.ruleIds,
+    });
+    return true;
   }
 
   private applyItemContact(runtime: ItemRuntime): void {
@@ -2561,38 +4002,44 @@ export class GameScene extends Phaser.Scene {
       if (
         !this.itemContactGate.tryStart(
           `${runtime.id}:${state.definition.id}@${state.x},${state.y}`,
-          this.time.now,
+          this.worldNow,
           300,
         )
       ) {
         continue;
       }
-      if (runtime.definition.capabilities.heat_carrier && (state.burning || state.temperature > 40)) {
-        const hotSource = objectInteractionEntity(state);
-        const rules = matchingRules('collision', hotSource, source);
-        if (rules.some((rule) => rule.design_rule_id === 'R28')) {
-          const transferred = surfaceHeatTransfer(Math.max(state.temperature, state.burning ? 80 : 0), runtime.definition.elemental.heat_retention);
-          if (transferred > 0 && runtime.surfaceHeat < 100) {
-            runtime.surfaceHeat = Math.min(100, runtime.surfaceHeat + transferred);
-            state.temperature = Math.max(0, state.temperature - transferred);
-            this.lastContact = {
-              itemId: runtime.definition.id,
-              objectId: state.definition.id,
-              at: this.time.now,
-              carriedHeat: Math.round(runtime.surfaceHeat),
-              ruleIds: rules.map((rule) => rule.id),
-              designRuleIds: ['R28'],
-            };
-            this.registry.set('scene.lastContact', this.lastContact);
-          }
+      // I03：携热接触闭环——热只在携热物与对象之间转移，转移量从来源扣除（R28/R02）。
+      if (runtime.definition.capabilities.heat_carrier) {
+        const exchange = world.exchangeCarrierHeat(
+          source,
+          runtime.surfaceHeat,
+          runtime.definition.elemental.heat_retention,
+          state,
+          Number(runtime.definition.payload?.surface_heat_max ?? 100),
+        );
+        if (exchange.transferred !== 0) {
+          runtime.surfaceHeat = exchange.surfaceHeat;
+          this.lastContact = {
+            itemId: runtime.definition.id,
+            objectId: state.definition.id,
+            at: this.worldNow,
+            transferred: Math.round(exchange.transferred * 10) / 10,
+            carriedHeat: Math.round(runtime.surfaceHeat * 10) / 10,
+            objectTemperature: Math.round(state.temperature * 10) / 10,
+            ignited: exchange.ignited,
+            ruleIds: exchange.ruleIds,
+          };
+          this.registry.set('scene.lastContact', this.lastContact);
+          if (exchange.ignited) this.refreshSandboxVisuals();
         }
       }
+      // 其余接触规则（R10 滚动扰散火焰等）；热已在上面结算，这里不再携带热量，避免重复加热。
       const result = world.applyContactToState(
         source,
         state,
         'collision',
         {
-          heat: runtime.surfaceHeat,
+          heat: 0,
           impulse: speed * runtime.definition.physical.mass,
           mass: runtime.definition.physical.mass,
           speed,
@@ -2604,7 +4051,7 @@ export class GameScene extends Phaser.Scene {
         this.lastContact = {
           itemId: runtime.definition.id,
           objectId: state.definition.id,
-          at: this.time.now,
+          at: this.worldNow,
           ignited: result.ignited,
           extinguished: result.extinguished,
           wet: result.wet,
@@ -2614,29 +4061,74 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** I06：伪高度超过净空的空中道具从角色头顶越过，不做地面接触结算。 */
+  private passesOverActors(runtime: ItemRuntime): boolean {
+    return runtime.height.airborne && runtime.height.height > INTERACTION_PLACEHOLDERS.airborneActorClearancePx;
+  }
+
+  /**
+   * 运动道具撞到玩家：与撞敌人同一套 §6.1 冲击模型与 R11 规则（统一友伤接口），
+   * 接近速度为 0（例如刚从玩家手里飞出、正在远离）时不算撞击。
+   */
   private handleItemPlayer(itemSprite: Phaser.Physics.Arcade.Image): void {
     const player = this.playerSprite;
-    if (!player || !this.runState.health.alive) return;
+    const world = this.interactionWorld;
+    if (!player || !world || !this.runState.health.alive) return;
     const runtimeId = itemSprite.getData('runtimeId') as string | undefined;
     const runtime = this.itemRuntimes.find((entry) => entry.id === runtimeId);
     if (!runtime || runtime.placed || this.isFragile(runtime.definition)) return;
-    const body = itemSprite.body as Phaser.Physics.Arcade.Body | null;
-    const speed = body?.velocity.length() ?? 0;
-    if (speed < 90 || !this.itemContactGate.tryStart(`${runtime.id}:player`, this.time.now, 500)) return;
-    const direction = speed > 0
-      ? { x: (body?.velocity.x ?? 0) / speed, y: (body?.velocity.y ?? 0) / speed }
-      : { x: 1, y: 0 };
-    this.playerKnockbackX = direction.x * 90;
-    this.playerKnockbackY = direction.y * 90;
-    this.playerKnockbackUntilMs = this.time.now + 140;
-    this.damagePlayer(Math.max(4, Math.round(speed / 45) + (runtime.surfaceHeat > 30 ? 2 : 0)));
+    if (this.passesOverActors(runtime)) return;
+    // I19：被抓钩拉向玩家的道具不是攻击，不与玩家结算撞击（实测曾在多物理步的帧里冲过终点撞伤玩家）。
+    if (runtime.pull) return;
+    if (runtime.ownerGrace) {
+      // 还没离开出手点：不与投掷者结算；离开后（例如反弹回来）才按正常碰撞处理。
+      const travelled = Math.hypot(runtime.sprite.x - runtime.origin.x, runtime.sprite.y - runtime.origin.y);
+      if (travelled < THROW_OWNER_GRACE_PX) return;
+      runtime.ownerGrace = false;
+    }
+    const playerEntity = this.playerEntity();
+    if (!playerEntity) return;
+    // 角色由输入直接控制（设计 §6：不新增角色惯性），自身走动速度不计入撞击能量：
+    // 只有道具自己撞上来才算，避免玩家走进慢滚的球反而受伤（工程口径，待实玩确认）。
+    const impact = this.impactBetween(
+      runtime,
+      { x: player.x, y: player.y },
+      { x: 0, y: 0 },
+      requirePlayer().physical.mass,
+      requirePlayer().physical.restitution,
+    );
+    if (!impact || impact.approachSpeed < INTERACTION_PLACEHOLDERS.springMinSourceSpeed) return;
+    // I21：斥力球撞玩家同样不触发斥力，只按 R11 碰撞（collisionEntity）。
+    const effect = resolveActorRuleEffects(
+      'collision',
+      this.collisionEntity(runtime),
+      playerEntity,
+      {
+        mass: impact.effectiveMass,
+        speed: impact.approachSpeed,
+        impulse: impact.impulse,
+        direction: impact.normal,
+      },
+      { limiter: world.limiter, nowMs: this.worldNow },
+    );
+    if (effect.ruleIds.length === 0) return;
+    this.applyActorEffects([effect]);
+    const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
+    const mass = Math.max(0.0001, runtime.definition.physical.mass);
+    if (body) {
+      body.velocity.x -= (impact.normal.x * effect.impulse) / mass;
+      body.velocity.y -= (impact.normal.y * effect.impulse) / mass;
+    }
     this.registry.set('scene.lastItemCollision', {
+      at: this.worldNow,
       sourceId: runtime.id,
       targetId: 'player',
-      speed: Math.round(speed),
-      damage: true,
-      ruleIds: ['r11_impulse_and_collision'],
-      designRuleIds: ['R11'],
+      approachSpeed: Math.round(impact.approachSpeed),
+      effectiveMass: impact.effectiveMass,
+      impulse: Math.round(effect.impulse),
+      damage: effect.damage,
+      ruleIds: effect.ruleIds,
+      designRuleIds: effect.designRuleIds,
     });
   }
 
@@ -2645,43 +4137,66 @@ export class GameScene extends Phaser.Scene {
     target: CombatTarget,
   ): void {
     if (!target.alive) return;
+    const world = this.interactionWorld;
     const runtimeId = itemSprite.getData('runtimeId') as string | undefined;
-    if (!runtimeId) return;
+    if (!runtimeId || !world) return;
     const runtime = this.itemRuntimes.find((entry) => entry.id === runtimeId);
     if (!runtime || runtime.placed) return;
+    if (this.passesOverActors(runtime)) return;
+    // I19：拉拽中的道具不当作撞击物（避免「抓钩拉球」变成高速撞击攻击）。
+    if (runtime.pull) return;
     const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
-    const speed = body?.velocity.length() ?? 0;
     const center = { x: target.x, y: target.y };
     if (this.isFragile(runtime.definition)) {
       this.burstItem(runtime, 'projectile_hit', center);
       return;
     }
-    if (speed < INTERACTION_PLACEHOLDERS.springMinSourceSpeed) return;
-    const direction =
-      body && speed > 0
-        ? { x: body.velocity.x / speed, y: body.velocity.y / speed }
-        : runtime.direction;
-    if (runtime.definition.tags.includes('repulsion_source')) {
-      runtime.sprite.setPosition(center.x, center.y);
-      this.triggerRepulsion(runtime);
-      return;
-    }
+    const targetEntity = this.combatTargetEntity(target);
+    const anchored = targetEntity.attributes['physical.anchored'] === true;
+    // 与玩家同口径：敌人由行为脑直接驱动，自身移动速度不计入撞击能量。
+    const impact = this.impactBetween(
+      runtime,
+      center,
+      { x: 0, y: 0 },
+      anchored ? null : Number(targetEntity.attributes['physical.mass'] ?? 1),
+      0,
+    );
+    // 分离/擦过（vn 低于门槛）不算正面撞击。
+    if (!impact || impact.approachSpeed < INTERACTION_PLACEHOLDERS.springMinSourceSpeed) return;
+    // I21 / 设计 1.1 §5.5：斥力球撞敌人/靶子不触发斥力（旧代码在这里当场起爆），
+    // 与保龄球一样按 R11 碰撞反弹（collisionEntity 去掉 repulsion_source），停稳才单次释放。
     const effect = resolveActorRuleEffects(
       'collision',
-      this.runtimeEntity(runtime),
-      this.combatTargetEntity(target),
+      this.collisionEntity(runtime),
+      targetEntity,
       {
-        mass: runtime.definition.physical.mass,
-        speed,
-        impulse: speed * runtime.definition.physical.mass,
-        direction,
+        mass: impact.effectiveMass,
+        speed: impact.approachSpeed,
+        impulse: impact.impulse,
+        direction: impact.normal,
       },
+      { limiter: world.limiter, nowMs: this.worldNow },
     );
+    // 同一接触对在冷却内不重复结算（R11 contact_pair_cooldown）。
+    if (effect.ruleIds.length === 0) return;
     this.applyActorEffects([effect]);
     if (body) {
-      body.velocity.x *= -0.4;
-      body.velocity.y *= -0.4;
+      // 冲量与伤害分开：道具按 J/m1 沿法线反向减速/反弹。
+      const mass = Math.max(0.0001, runtime.definition.physical.mass);
+      body.velocity.x -= (impact.normal.x * effect.impulse) / mass;
+      body.velocity.y -= (impact.normal.y * effect.impulse) / mass;
     }
+    this.registry.set('scene.lastItemCollision', {
+      at: this.worldNow,
+      sourceId: runtime.id,
+      targetId: target.id,
+      approachSpeed: Math.round(impact.approachSpeed),
+      effectiveMass: Math.round(impact.effectiveMass * 100) / 100,
+      impulse: Math.round(effect.impulse),
+      damage: Math.round(effect.damage * 10) / 10,
+      ruleIds: effect.ruleIds,
+      designRuleIds: effect.designRuleIds,
+    });
   }
 
   /** 爆发特效按交付素材播帧；没有任何匹配特效时才回退成程序圆环。 */
@@ -2773,15 +4288,47 @@ export class GameScene extends Phaser.Scene {
     this.drawSurfaceOverlay();
   }
 
+  private updateContactTicks(): void {
+    const actors: InteractionEntity[] = [];
+    const player = this.playerEntity();
+    if (player) actors.push(player);
+    for (const enemy of this.enemies) {
+      if (enemy.target.alive) actors.push(this.enemyEntity(enemy));
+    }
+    if (this.boss?.target.alive) actors.push(this.combatTargetEntity(this.boss.target));
+    const contacts: object[] = [];
+    for (const actor of actors) {
+      const surface = this.surfaceEntityAt(actor.position.x, actor.position.y);
+      if (!surface) continue;
+      const effect = resolveActorRuleEffects('contact_tick', surface, actor, {
+        frictionMultiplier: this.surfaceGrid?.frictionAt(
+          tileIndexOf(actor.position.x),
+          tileIndexOf(actor.position.y),
+        ) ?? 1,
+      });
+      if (!effect.designRuleIds.includes('R13')) continue;
+      contacts.push({
+        targetId: actor.id,
+        surface: surface.tags[0],
+        frictionMultiplier: effect.frictionMultiplier ?? 1,
+        ruleIds: effect.ruleIds,
+        designRuleIds: effect.designRuleIds,
+      });
+    }
+    this.registry.set('scene.surfaceContacts', contacts);
+  }
+
   private updateInteractions(deltaMs: number): void {
     const world = this.interactionWorld;
     const surface = this.surfaceGrid;
     if (!world || !surface) return;
-    const tick = world.tick(deltaMs, this.time.now, this.playerTile());
+    const tick = world.tick(deltaMs, this.worldNow, this.playerTile());
     if (tick.iceChanges.length > 0) this.applySurfaceChanges(tick.iceChanges);
     if (tick.charred.length > 0) this.refreshSandboxVisuals();
+    this.updateAreaZones();
     this.updateItems(deltaMs);
     this.updateSteam();
+    this.updateContactTicks();
     this.drawSurfaceOverlay();
     this.syncInteractionState();
   }
@@ -2850,7 +4397,11 @@ export class GameScene extends Phaser.Scene {
         airborne: runtime.height.airborne,
         height: Math.round(runtime.height.height),
         angle: Math.round(runtime.angle * 100) / 100,
-        loadedItemId: runtime.loadedItemId,
+        fixed: this.isFixedRuntime(runtime),
+        capturedBy: runtime.capturedBy,
+        pulling: runtime.pull !== null,
+        wallBounces: runtime.wallBounces,
+        speed: Math.round(this.itemSpeed(runtime.sprite)),
         surfaceHeat: Math.round(runtime.surfaceHeat * 10) / 10,
       })),
     );
@@ -2865,61 +4416,100 @@ export class GameScene extends Phaser.Scene {
         expiresAtMs: cloud.expiresAtMs,
       })),
     );
+    this.registry.set('scene.fireZones', world.fireZones.map((zone) => ({
+      id: zone.id,
+      x: Math.round(zone.x),
+      y: Math.round(zone.y),
+      radiusPx: zone.radiusPx,
+      heat: Math.round(zone.heat * 10) / 10,
+      fuel: Math.round(zone.fuel * 100) / 100,
+      ignitions: zone.ignitions,
+      expiresAtMs: Math.round(zone.expiresAtMs),
+    })));
+    this.registry.set('scene.coldZones', world.coldZones.map((zone) => ({
+      id: zone.id,
+      x: Math.round(zone.x),
+      y: Math.round(zone.y),
+      radiusPx: zone.radiusPx,
+      createdAtMs: Math.round(zone.createdAtMs),
+      expiresAtMs: Math.round(zone.expiresAtMs),
+    })));
+    this.registry.set('scene.windBeams', world.windBeams.map((beam) => ({
+      id: beam.id,
+      lengthPx: Math.round(beam.lengthPx),
+      direction: beam.direction,
+      pushed: beam.pushed,
+      expiresAtMs: Math.round(beam.expiresAtMs),
+    })));
     this.registry.set('scene.transformed', this.transformed);
+  }
+
+  /** I06：每帧物理前把渲染时加上的显示高度偏移撤掉，Arcade 读到的永远是地面 XY。 */
+  private restoreItemGroundPositions(): void {
+    for (const runtime of this.itemRuntimes) {
+      if (runtime.displayOffsetPx === 0) continue;
+      if (runtime.sprite.active) runtime.sprite.y += runtime.displayOffsetPx;
+      runtime.displayOffsetPx = 0;
+    }
+  }
+
+  /**
+   * I06：渲染前按伪高度把空中道具的显示位置上移，并在地面画投影；幂等（暂停期间多次渲染不累加）。
+   * 逻辑坐标（脚部/地面中心）与显示高度分离，Arcade 只积分 XY。
+   */
+  private applyItemDisplayHeights(): void {
+    const shadows = this.itemShadowGraphics;
+    shadows?.clear();
+    for (const runtime of this.itemRuntimes) {
+      if (!runtime.sprite.active) continue;
+      const target = runtime.height.airborne ? Math.max(0, runtime.height.height) : 0;
+      const groundY = runtime.sprite.y + runtime.displayOffsetPx;
+      if (target > 0 && shadows) {
+        const scale = Math.max(0.4, 1 - target / 80);
+        shadows.fillStyle(0x000000, 0.28 * scale);
+        shadows.fillEllipse(runtime.sprite.x, groundY + 3, 12 * scale, 5 * scale);
+      }
+      if (target === runtime.displayOffsetPx) continue;
+      runtime.sprite.y = groundY - target;
+      runtime.displayOffsetPx = target;
+    }
   }
 
   private handleSceneShutdown(): void {
     this.events.off(Phaser.Scenes.Events.PAUSE, this.handleScenePause, this);
     this.events.off(Phaser.Scenes.Events.RESUME, this.handleSceneResume, this);
+    this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.restoreItemGroundPositions, this);
+    this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.applyItemDisplayHeights, this);
     this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
-    this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
-    this.input.off('gameout', this.handlePointerUp, this);
-    this.input.keyboard?.off('keydown-E', this.handleLoadKey, this);
-    this.setSlowMotion(false);
+    this.input.keyboard?.off('keydown-E', this.handleInteractKey, this);
+    this.game.events.off(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
+    // 重开/退出/回标题：取消预备、清理指示线、恢复倍率（cancelAim 内含 setSlowMotion(false)）。
+    this.cancelAim('shutdown');
+    this.playerPull = null;
     this.playerFlashTimer?.remove(false);
     this.playerFlashTimer = undefined;
-  }
-
-  private handlePointerUp(pointer?: Phaser.Input.Pointer): void {
-    if (pointer && pointer.button !== 2) return;
-    this.rightHeld = false;
-    this.setSlowMotion(false);
   }
 
   private setSlowMotion(active: boolean): void {
     if (this.slowMotion === active) return;
     this.slowMotion = active;
     this.runState.simulation.setSlowMotion(active);
-    this.time.timeScale = active ? this.runState.simulation.scale : 1;
-    this.physics.world.timeScale = active ? 1 / this.runState.simulation.scale : 1;
+    const scale = active ? this.runState.simulation.scale : 1;
+    // I12 实测：场景 SHUTDOWN 时 Arcade/Clock/Tween 插件先于本场景监听器关闭，physics.world 已为 null；
+    // 旧代码在「预备中重开」时这里抛错并中断后续清理。插件已关闭时只需复位模拟时钟，下一局 create 会重建倍率。
+    if (this.time) this.time.timeScale = scale;
+    if (this.tweens) this.tweens.timeScale = scale;
+    if (this.physics?.world) this.physics.world.timeScale = 1 / scale;
     this.registry.set('scene.slowMotion', active);
-  }
-
-  private updateRightHold(deltaMs: number): void {
-    if (!this.rightHeld) return;
-    this.rightHeldMs += Math.max(0, Math.min(deltaMs, 100));
-    if (this.rightHeldMs >= DEMO_TIMING_CONFIG.rightClickMaxHoldMs) {
-      this.rightHeld = false;
-      this.setSlowMotion(false);
-      return;
-    }
-    if (!this.scene.isPaused() && this.runState.health.alive) {
-      this.setSlowMotion(this.rightHeldMs >= DEMO_RIGHT_HOLD_SLOW_MS);
-    }
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
     if (pointer.button === 2) {
-      this.rightHeld = true;
-      this.rightHeldMs = 0;
+      // I17：第一次右键锁定并进入预备，第二次右键复查并执行；投射器不再右键调向/发射（I18）。
       if (this.registry.get('ui.inventoryOpen') === true) return;
       if (this.scene.isPaused() || !this.runState.health.alive) return;
-      const launcher = this.nearestPlacedLauncher(LAUNCHER_INTERACT_PX);
-      if (launcher) {
-        this.fireLauncher(launcher, pointer);
-        return;
-      }
-      this.useSelectedItem(pointer);
+      if (this.aim.active) this.confirmAim(pointer);
+      else this.beginAim(pointer);
       return;
     }
     if (pointer.button !== 0) return;
@@ -2934,7 +4524,7 @@ export class GameScene extends Phaser.Scene {
     const weaponId = this.runState.inventory.currentWeapon;
     const weapon = WEAPON_CATALOG.get(weaponId);
     if (!weapon) return;
-    if (!this.attackCooldown.tryStart(weaponId, this.time.now, weapon.attack.interval_ms)) {
+    if (!this.attackCooldown.tryStart(weaponId, this.worldNow, weapon.attack.interval_ms)) {
       return;
     }
 
@@ -2976,7 +4566,7 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.lastAttack', {
       weaponId: weapon.id,
       mode: weapon.attack.mode,
-      at: this.time.now,
+      at: this.worldNow,
       aim: direction,
       damage: weapon.attack.base_damage,
     });
@@ -3007,6 +4597,10 @@ export class GameScene extends Phaser.Scene {
       ) {
         continue;
       }
+      // I23：近战按扇形 + 实际墙体遮挡，不隔墙命中。
+      if (!this.isLineClear(origin, target)) continue;
+      // I48：不可受击窗口内整次命中无效（无伤害、无击退、无命中反馈与教学计数）。
+      if (this.enemyHitBlocked(target, 'melee')) continue;
       hit = true;
       const effect = resolveActorRuleEffects(
         'melee_hit',
@@ -3014,56 +4608,41 @@ export class GameScene extends Phaser.Scene {
         this.combatTargetEntity(target),
         { damage: weapon.attack.base_damage, impulse: weapon.attack.impulse, direction: aim },
       );
-      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : weapon.attack.base_damage);
+      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : weapon.attack.base_damage, 'melee');
+      if (target === this.trainingTarget) this.tutorialCounters.knifeHits += 1;
       const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0) {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         status.knockbackX = aim.x * speed;
         status.knockbackY = aim.y * speed;
-        status.knockbackUntilMs = this.time.now + 160;
+        status.knockbackUntilMs = this.worldNow + 160;
       }
     }
 
-    for (const runtime of this.itemRuntimes) {
-      if (!runtime.placed) continue;
-      if (
-        !isWithinMeleeArc(
-          origin,
-          aim,
-          { x: runtime.sprite.x, y: runtime.sprite.y },
-          rangePx,
-          MELEE_HALF_ANGLE_DEGREES,
-        )
-      ) {
+    // 刀对道具：已武装炸弹触发；投射器沿挥砍方向拨向（I18）；其余可移动道具（含停稳的、正在滚的）被推动（I20）。
+    for (const runtime of [...this.itemRuntimes]) {
+      if (!runtime.sprite.active || this.passesOverActors(runtime)) continue;
+      const position = { x: runtime.sprite.x, y: runtime.sprite.y };
+      if (!isWithinMeleeArc(origin, aim, position, rangePx, MELEE_HALF_ANGLE_DEGREES)) continue;
+      if (!this.isLineClear(origin, position)) continue;
+      if (runtime.definition.tags.includes('detonatable') && runtime.armed) {
+        hit = true;
+        this.activateBomb(runtime, 'impact_source');
         continue;
       }
-      hit = true;
-      if (runtime.definition.tags.includes('detonatable') && runtime.armed) {
-        this.activateBomb(runtime, 'impact_source');
+      if (runtime.definition.capabilities.rotatable === true && this.isFixedRuntime(runtime)) {
+        if (this.rotateLauncherByAttack(runtime, aim, position, 'melee_hit', weapon.id)) hit = true;
+        continue;
       }
-      const targetEntity = this.placedEntity(runtime);
-      const rules = matchingRules('melee_hit', weaponSource, targetEntity);
-      if (
-        rules.some((rule) =>
-          rule.effects.some((effect) => effect.calculator_id === 'attack_rotation'),
-        )
-      ) {
-        runtime.angle += INTERACTION_PLACEHOLDERS.attackRotationQuarterTurn;
-        runtime.sprite.setRotation(runtime.angle);
-        this.registry.set('scene.lastRotation', {
-          itemId: runtime.definition.id,
-          at: this.time.now,
-          angle: runtime.angle,
-          ruleIds: rules.map((rule) => rule.id),
-        });
-      }
+      const push = normalizeAimVector(position.x - origin.x, position.y - origin.y) ?? aim;
+      if (this.pushItemByWeapon(runtime, weapon, push, 'melee')) hit = true;
     }
 
     this.registry.set('scene.lastAttack', {
       weaponId: weapon.id,
       mode: weapon.attack.mode,
-      at: this.time.now,
+      at: this.worldNow,
       aim,
       damage: weapon.attack.base_damage,
       hit,
@@ -3136,6 +4715,8 @@ export class GameScene extends Phaser.Scene {
     target: CombatTarget,
   ): void {
     if (!projectile.active || !target.alive) return;
+    // I48：不可受击时子弹穿过（物理体关闭时本就不会 overlap，这里是统一兜底，不消耗子弹）。
+    if (this.enemyHitBlocked(target, 'projectile')) return;
     const bulletId = projectile.getData('bulletId') as string | undefined;
     if (!bulletId || !this.hitOnce.claim(bulletId)) return;
 
@@ -3159,17 +4740,18 @@ export class GameScene extends Phaser.Scene {
           direction,
         },
       );
-      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : damage);
+      this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : damage, 'projectile');
+      if (target === this.trainingTarget) this.tutorialCounters.pistolHits += 1;
       const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0 && direction) {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         status.knockbackX = direction.x * speed;
         status.knockbackY = direction.y * speed;
-        status.knockbackUntilMs = this.time.now + 160;
+        status.knockbackUntilMs = this.worldNow + 160;
       }
     } else if (damage !== undefined) {
-      this.damageCombatTarget(target, damage);
+      this.damageCombatTarget(target, damage, 'projectile');
     }
     this.destroyProjectile(projectile);
   }
@@ -3182,11 +4764,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleEnemyContact(enemy: EnemyRuntime): void {
-    if (!enemy.target.alive || !this.runState.health.alive || enemy.action === 'burrow') return;
+    const status = this.statusOf(enemy.target.id);
+    if (
+      !enemy.target.alive ||
+      !this.runState.health.alive ||
+      !enemy.contactDamage ||
+      this.worldNow < status.frozenUntilMs
+    ) return;
     if (
       !this.contactGate.tryStart(
         enemy.target.id,
-        this.time.now,
+        this.worldNow,
         enemy.config.attackIntervalMs,
       )
     ) {
@@ -3195,7 +4783,31 @@ export class GameScene extends Phaser.Scene {
     this.damagePlayer(enemy.config.touchDamage);
   }
 
-  private damageCombatTarget(target: CombatTarget, amount: number): void {
+  /**
+   * I26 / I48：敌人当前阶段能否吃下这次命中（enemyHitGate 统一判定）。被拦下时记录 scene.lastBlockedHit 并返回 true。
+   * 非敌人目标（训练靶、Boss）没有行为脑快照，一律可受击。
+   */
+  private enemyHitBlocked(target: CombatTarget, source: EnemyHitSource): boolean {
+    const enemy = this.enemies.find((entry) => entry.target === target);
+    if (!enemy) return false;
+    const decision = enemyHitDecision({ alive: target.alive, behavior: enemy.behavior });
+    if (decision.accepted || decision.reason === 'dead') return false;
+    this.blockedEnemyHits += 1;
+    this.registry.set('scene.lastBlockedHit', {
+      targetId: target.id,
+      enemyId: enemy.config.id,
+      action: decision.action,
+      source,
+      hp: target.hp,
+      count: this.blockedEnemyHits,
+      at: this.worldNow,
+    });
+    return true;
+  }
+
+  private damageCombatTarget(target: CombatTarget, amount: number, source: EnemyHitSource): void {
+    // I26 / I48：最后一道统一拦截——地下移动/出土预警中的蠕虫不扣血（各入口已先按同一判定整体跳过）。
+    if (this.enemyHitBlocked(target, source)) return;
     const wasAlive = target.alive;
     const result = target.applyDamage(amount);
     if (!wasAlive || !result.died || this.sandboxMode) return;
@@ -3212,23 +4824,46 @@ export class GameScene extends Phaser.Scene {
     if (!enemy) return;
     this.runState.progress.awardKill(enemy.config.id);
     this.audio?.playSfx('enemy_kill');
-    if (enemy.config.id === 'peach_slime' && this.runState.progress.claimReward('yellow_peach_special_drop')) {
-      const peach = ITEM_CATALOG.get('yellow_peach');
-      if (peach) this.spawnItemRuntime(peach, { x: target.x, y: target.y }, { x: 0, y: 0 }, 0, { placed: true });
+    // I14：普通敌人击杀按种子化奖励表掉落普通道具；桃金走唯一黄桃掉落，Boss 只给点数与出口。
+    if (DROP_CONFIG.killEnemyIds.includes(enemy.config.id)) this.spawnLoot('kill', { x: target.x, y: target.y });
+    // I24 / R25：唯一特殊掉落按数据链路（enemy.drop_id → 必掉、每局 1 次的奖励 → R25）结算；一局只能领一次。
+    const special = SPECIAL_DROPS.get(enemy.config.id);
+    if (special && this.runState.progress.claimReward(special.rewardId)) {
+      const item = ITEM_CATALOG.get(special.itemId);
+      const spawned: string[] = [];
+      for (let index = 0; item && index < special.count; index += 1) {
+        spawned.push(this.spawnItemRuntime(item, { x: target.x, y: target.y }, { x: 0, y: 0 }, 0, { placed: true }).id);
+      }
+      this.registry.set('scene.lastSpecialDrop', {
+        enemyId: special.enemyId,
+        rewardId: special.rewardId,
+        ruleId: special.ruleId,
+        itemId: special.itemId,
+        runtimeIds: spawned,
+        x: Math.round(target.x),
+        y: Math.round(target.y),
+        at: this.worldNow,
+      });
     }
     this.syncCombatState();
   }
 
-  private damagePlayer(amount: number): void {
-    const result = this.runState.health.tryDamage(amount, this.time.now);
+  private damagePlayer(amount: number, impulse = 0, direction?: Vector2): void {
+    const result = this.runState.health.tryDamage(amount, this.worldNow);
     if (result.blocked) return;
 
+    if (impulse > 0 && direction) {
+      const speed = impulse / Math.max(1, requirePlayer().physical.mass);
+      this.playerKnockbackX = direction.x * speed;
+      this.playerKnockbackY = direction.y * speed;
+      this.playerKnockbackUntilMs = this.worldNow + 180;
+    }
     this.flashPlayer();
     this.audio?.playSfx('player_hurt');
     if (result.died) {
       this.playerFlashTimer?.remove(false);
       this.playerFlashTimer = undefined;
-      this.playerSprite?.clearTint();
+      this.restorePlayerTint();
       this.handlePlayerDeath();
     }
     this.syncCombatState();
@@ -3241,7 +4876,33 @@ export class GameScene extends Phaser.Scene {
     player.setTintFill(0xffffff);
     this.playerFlashTimer = this.time.delayedCall(PLAYER_HIT_FLASH_MS, () => {
       this.playerFlashTimer = undefined;
-      if (player.active) player.clearTint();
+      if (player.active) this.restorePlayerTint();
+    });
+  }
+
+  /** 受击闪白结束后恢复玩家底色：黄桃形态保持金色 tint（I25，视觉占位待确认），否则清除。 */
+  private restorePlayerTint(): void {
+    const player = this.playerSprite;
+    if (!player) return;
+    if (this.transformed) player.setTint(PEACH_FORM_VISUAL.playerTint);
+    else player.clearTint();
+  }
+
+  /** I25：变身提示——玩家金色 tint＋一行飘字＋变身音效，并把形态写进 registry 供 HUD 常驻显示。 */
+  private announceTransform(player: Phaser.Physics.Arcade.Sprite): void {
+    this.restorePlayerTint();
+    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（持续到本局结束，攻击不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
+    this.audio?.playSfx('transform');
+    this.registry.set('scene.form', {
+      active: true,
+      formId: PEACH_FORM.formId,
+      name: PEACH_FORM.name,
+      at: this.worldNow,
+      attackOverride: PEACH_FORM.attackOverride,
+      healHp: PEACH_FORM.healHp,
+      speedMultiplier: PEACH_FORM.speedMultiplier,
+      damageMultiplier: PEACH_FORM.damageMultiplier,
+      ignoredOverrides: PEACH_FORM.ignoredOverrides,
     });
   }
 
@@ -3263,9 +4924,19 @@ export class GameScene extends Phaser.Scene {
 
   private updateDemoContent(deltaMs: number): void {
     if (this.sandboxMode) return;
+    const grid = this.grid;
+    if (!grid) return;
     const player = this.playerSprite;
     const boss = this.boss;
     if (player && boss?.target.alive) {
+      const status = this.statusOf(boss.target.id);
+      const bossFrozen = this.worldNow < status.frozenUntilMs;
+      const bossSlowed = this.worldNow < status.slowedUntilMs;
+      const knockbackActive = this.worldNow < status.knockbackUntilMs;
+      boss.target.setVelocity(
+        bossFrozen || !knockbackActive ? 0 : status.knockbackX,
+        bossFrozen || !knockbackActive ? 0 : status.knockbackY,
+      );
       const bossDistance = Math.hypot(player.x - boss.target.x, player.y - boss.target.y);
       const bossHudActive = bossDistance <= DEMO_BOSS_AGGRO_RANGE_PX
         && this.cameras.main.worldView.contains(boss.target.x, boss.target.y);
@@ -3275,92 +4946,407 @@ export class GameScene extends Phaser.Scene {
         const idleState = boss.brain.update(0, boss.target.hp / boss.target.maxHp, true);
         boss.lastAttack = null;
         boss.lastState = 'idle';
+        boss.shape = null;
+        this.registry.set('scene.bossAttack', null);
         boss.phase = idleState.phase;
         this.bossEffects?.clear();
         const idleKey = animationKeyFor(boss.target.assetId, 'idle');
         if (this.anims.exists(idleKey)) boss.target.sprite.play(idleKey, true);
         this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: idleState.phase, state: 'idle', attack: 'slam', active: false });
       } else {
-      const state = boss.brain.update(deltaMs, boss.target.hp / boss.target.maxHp, this.runState.health.alive);
+      const state = boss.brain.update(
+        bossFrozen ? 0 : deltaMs * (bossSlowed ? 0.5 : 1),
+        boss.target.hp / boss.target.maxHp,
+        this.runState.health.alive,
+      );
       if (state.phase !== boss.phase) {
         boss.phase = state.phase;
         this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: 13 });
       }
-      if (state.state === 'windup' && boss.lastState !== 'windup') {
+      const attackDefinition = boss.combatConfig.attacks[state.attack];
+      const multiplier = boss.combatConfig.phases[state.phase].timeMultiplier;
+      const timing: BossAttackTiming = {
+        windupMs: attackDefinition.windup_ms * multiplier,
+        activeMs: attackDefinition.active_ms * multiplier,
+      };
+      if (state.state === 'windup' && (boss.lastState !== 'windup' || boss.lastAttack !== state.attack)) {
+        // I27：预警开始时锁定形状——重拳圆心=Boss 脚点、横扫朝向=Boss→玩家、地刺圆心=玩家脚点；之后不再追踪。
         boss.lastAttack = state.attack;
-        if (state.attack === 'spikes') this.bossSpikeTarget = { x: player.x, y: player.y };
+        boss.attackSerial += 1;
+        boss.shape = lockBossAttackShape(
+          state.attack,
+          { x: boss.target.x, y: boss.target.y },
+          { x: player.x, y: player.y },
+          attackDefinition.radius_px,
+        );
       }
-      if (state.state === 'active' && boss.lastState !== 'active') {
-        const distance = Math.hypot(player.x - boss.target.x, player.y - boss.target.y);
-        const radius = state.attack === 'slam' ? 96 : state.attack === 'sweep' ? 116 : 58;
-        const targetDistance = state.attack === 'spikes'
-          ? Math.hypot(player.x - this.bossSpikeTarget.x, player.y - this.bossSpikeTarget.y)
-          : distance;
-        if (targetDistance <= radius) this.damagePlayer(state.attack === 'spikes' ? 16 : state.attack === 'sweep' ? 12 : 14);
+      const sinceWindup = state.state === 'windup'
+        ? state.elapsedMs
+        : state.state === 'active'
+          ? timing.windupMs + state.elapsedMs
+          : Number.NaN;
+      const coverage = boss.shape && !bossFrozen ? bossHitCoverage(state.attack, timing, sinceWindup) : null;
+      if (coverage !== null && boss.shape && boss.hitSerial !== boss.attackSerial && this.runState.health.alive) {
+        // I27：判定与绘制同一形状、同一脚点坐标；生效窗口内任一帧命中，每次出手最多一次；岩墙遮挡不命中。
+        const shape = boss.shape;
+        const foot = { x: player.x, y: player.y };
+        const bossFoot = { x: boss.target.x, y: boss.target.y };
+        const origin = shape.attack === 'spikes' ? shape.center : bossFoot;
+        const clear = shape.attack === 'spikes'
+          ? hasPixelLineOfSight(grid, bossFoot, shape.center, TILE_SIZE) && hasPixelLineOfSight(grid, foot, shape.center, TILE_SIZE)
+          : hasPixelLineOfSight(grid, bossFoot, foot, TILE_SIZE);
+        if (clear && pointInBossShape(shape, foot, coverage)) {
+          boss.hitSerial = boss.attackSerial;
+          const dx = foot.x - origin.x;
+          const dy = foot.y - origin.y;
+          const length = Math.hypot(dx, dy);
+          this.damagePlayer(
+            attackDefinition.damage,
+            attackDefinition.impulse,
+            length > 0 ? { x: dx / length, y: dy / length } : { x: 1, y: 0 },
+          );
+          this.registry.set('scene.lastBossHit', {
+            attack: state.attack,
+            serial: boss.attackSerial,
+            at: this.worldNow,
+            sinceWindupMs: Math.round(sinceWindup),
+            coverage: Math.round(coverage * 100) / 100,
+            foot: { x: Math.round(foot.x), y: Math.round(foot.y) },
+            shape: describeBossShape(shape),
+          });
+        }
       }
       boss.lastState = state.state;
       const animation = state.state === 'windup' || state.state === 'active'
-        ? state.attack === 'slam' ? 'fist_slam' : state.attack === 'sweep' ? 'arm_sweep' : 'spike_summon'
+        ? boss.combatConfig.attacks[state.attack].animation_id
         : 'idle';
       const key = animationKeyFor(boss.target.assetId, animation);
       if (this.anims.exists(key) && boss.target.sprite.anims.currentAnim?.key !== key) boss.target.sprite.play(key, true);
-      this.drawBossAttack(boss, state.state, state.attack);
-      this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: state.phase, state: state.state, attack: state.attack, active: bossHudActive });
+      if (!bossFrozen) this.drawBossAttack(boss, state.state, timing, sinceWindup, coverage);
+      else this.bossEffects?.clear();
+      this.registry.set('scene.bossAttack', boss.shape && (state.state === 'windup' || state.state === 'active')
+        ? {
+            attack: state.attack,
+            state: state.state,
+            serial: boss.attackSerial,
+            phase: state.phase,
+            sinceWindupMs: Math.round(sinceWindup),
+            opensAtMs: Math.round(bossHitOpensAtMs(state.attack, timing)),
+            closesAtMs: Math.round(timing.windupMs + timing.activeMs),
+            hitOpen: coverage !== null,
+            coverage: coverage === null ? null : Math.round(coverage * 100) / 100,
+            hitThisAttack: boss.hitSerial === boss.attackSerial,
+            shape: describeBossShape(boss.shape),
+          }
+        : null);
+      this.registry.set('scene.boss', {
+        ...boss.target.snapshot(),
+        phase: state.phase,
+        state: state.state,
+        attack: state.attack,
+        active: bossHudActive,
+        statuses: activeActorStatuses(this.worldNow, status),
+      });
       }
     } else {
       this.bossEffects?.clear();
       this.registry.set('scene.boss', boss?.target.snapshot() ?? null);
     }
-
-    if (this.runState.progress.canEnterExit() && this.exitSprite && player) {
-      if (Math.hypot(player.x - this.exitSprite.x, player.y - this.exitSprite.y) <= DEMO_EXIT_INTERACT_PX) {
-        this.runState.flow.openSettlement();
-        this.registry.set('demo.settlement', { ...this.runState.progress.snapshot(), elapsedMs: this.runState.elapsedMs });
-        this.registry.set('scene.status', 'settlement');
-        this.scene.pause(GAME_SCENE_KEY);
-      }
-    }
+    // 出口不再按距离自动结算：只有 E 交互（enterExit）才结束本局（设计 1.1 §2.2，I10 部分）。
   }
 
-  private bossSpikeTarget: Vector2 = { x: 0, y: 0 };
-
-  private drawBossAttack(boss: BossRuntime, state: string, attack: BossAttack): void {
+  /**
+   * I27：按锁定的形状画预警/生效（与判定同形同位置，圆心都是逻辑脚点）。程序化占位外观，待用户确认（问题清单 §6 视觉）。
+   * - 预警：浅色填充＋描边；重拳内圈随预警推进扩到判定半径，地刺内圈收缩到钻出时刻，横扫画起始边上的骨臂线。
+   * - 生效：深色填充；横扫只填已扫过的部分并画当前骨臂线；地刺钻出后画刺。
+   */
+  private drawBossAttack(
+    boss: BossRuntime,
+    state: string,
+    timing: BossAttackTiming,
+    sinceWindupMs: number,
+    coverage: number | null,
+  ): void {
     const graphics = this.bossEffects;
     if (!graphics) return;
     graphics.clear();
-    const warning = state === 'windup';
-    const active = state === 'active';
-    if (!warning && !active) return;
-    const center = attack === 'spikes'
-      ? this.bossSpikeTarget
-      : { x: boss.target.x, y: boss.target.y - 12 };
-    const radius = attack === 'slam' ? 96 : attack === 'sweep' ? 116 : 58;
-    graphics.fillStyle(attack === 'spikes' ? 0x9fd8ff : 0xff9b63, warning ? 0.14 : 0.24);
-    graphics.fillCircle(center.x, center.y, radius);
-    graphics.lineStyle(3, attack === 'spikes' ? 0x9fd8ff : 0xffb066, warning ? 0.75 : 1);
-    graphics.strokeCircle(center.x, center.y, radius);
-    if (attack === 'spikes') {
-      graphics.lineStyle(5, 0xd9f3ff, 0.9);
-      for (let index = 0; index < 6; index += 1) {
-        const angle = index * Math.PI / 3;
-        const x = center.x + Math.cos(angle) * radius * 0.45;
-        const y = center.y + Math.sin(angle) * radius * 0.45;
-        graphics.lineBetween(x, y, x + Math.cos(angle) * 14, y + Math.sin(angle) * 14 - 18);
+    const shape = boss.shape;
+    if (!shape || (state !== 'windup' && state !== 'active')) return;
+    const hot = coverage !== null;
+    const spikes = shape.attack === 'spikes';
+    const fill = spikes ? 0x9fd8ff : 0xff9b63;
+    const edge = spikes ? 0x9fd8ff : 0xffb066;
+    const { x, y } = shape.center;
+    if (shape.kind === 'disc') {
+      graphics.fillStyle(fill, hot ? 0.3 : 0.12);
+      graphics.fillCircle(x, y, shape.radius);
+      graphics.lineStyle(hot ? 3 : 2, edge, hot ? 1 : 0.75);
+      graphics.strokeCircle(x, y, shape.radius);
+      if (!hot) {
+        const opensAt = Math.max(1, bossHitOpensAtMs(shape.attack, timing));
+        const progress = Math.max(0, Math.min(1, sinceWindupMs / opensAt));
+        graphics.lineStyle(1, edge, 0.85);
+        graphics.strokeCircle(x, y, spikes ? shape.radius * (1 - progress) : shape.radius * progress);
+      } else if (spikes) {
+        graphics.lineStyle(5, 0xd9f3ff, 0.9);
+        for (let index = 0; index < 6; index += 1) {
+          const angle = (index * Math.PI) / 3;
+          const sx = x + Math.cos(angle) * shape.radius * 0.45;
+          const sy = y + Math.sin(angle) * shape.radius * 0.45;
+          graphics.lineBetween(sx, sy, sx + Math.cos(angle) * 14, sy + Math.sin(angle) * 14 - 18);
+        }
+      }
+      return;
+    }
+    const startAngle = shape.startAngle;
+    const endAngle = shape.startAngle + shape.sweepSign * shape.halfAngle * 2;
+    const low = Math.min(startAngle, endAngle);
+    const high = Math.max(startAngle, endAngle);
+    graphics.fillStyle(fill, 0.12);
+    graphics.slice(x, y, shape.radius, low, high, false);
+    graphics.fillPath();
+    graphics.lineStyle(2, edge, 0.75);
+    graphics.slice(x, y, shape.radius, low, high, false);
+    graphics.strokePath();
+    let armAngle = startAngle;
+    if (hot) {
+      const swept = Math.max(0, Math.min(1, coverage ?? 0)) * shape.halfAngle * 2;
+      armAngle = startAngle + shape.sweepSign * swept;
+      if (swept > 0) {
+        graphics.fillStyle(fill, 0.32);
+        graphics.slice(x, y, shape.radius, Math.min(startAngle, armAngle), Math.max(startAngle, armAngle), false);
+        graphics.fillPath();
       }
     }
+    graphics.lineStyle(hot ? 4 : 2, 0xffe0b0, hot ? 1 : 0.8);
+    graphics.lineBetween(x, y, x + Math.cos(armAngle) * shape.radius, y + Math.sin(armAngle) * shape.radius);
+  }
+
+  /**
+   * I26：三种敌人的预警提示（程序化占位，待用户确认外观）：甲虫蓄力时画锁定的俯冲方向线（长度＝实际俯冲距离），
+   * 史莱姆压缩时脚下椭圆收紧、跳跃时标出锁定落点，蠕虫地下移动时脚下有土堆提示、出土预警时外圈扩张。
+   */
+  private drawEnemyTelegraphs(): void {
+    const graphics = this.enemyTelegraphs;
+    if (!graphics) return;
+    graphics.clear();
+    const player = this.playerSprite;
+    const report: object[] = [];
+    const beetle = ENEMY_BEHAVIOR_CONFIG.glowBeetle;
+    for (const enemy of this.enemies) {
+      const behavior = enemy.behavior;
+      if (!enemy.target.alive || !behavior) continue;
+      const x = enemy.target.x;
+      const y = enemy.target.y;
+      const progress = behavior.progress;
+      switch (behavior.action) {
+        case 'windup': {
+          const direction = behavior.lockedDirection;
+          if (!direction) break;
+          const length = enemy.config.speed * beetle.diveSpeedMultiplier * (beetle.diveMs / 1000);
+          graphics.lineStyle(2, 0xffb066, 0.35 + 0.55 * progress);
+          graphics.lineBetween(x, y, x + direction.x * length, y + direction.y * length);
+          graphics.strokeCircle(x, y, 4 + 4 * progress);
+          break;
+        }
+        case 'squash':
+          graphics.lineStyle(1, 0xa8f07a, 0.4 + 0.5 * progress);
+          graphics.strokeEllipse(x, y, 22 - 8 * progress, 8 - 2 * progress);
+          break;
+        case 'hop':
+          if (behavior.lockedPoint) {
+            graphics.lineStyle(1, 0xa8f07a, 0.7);
+            graphics.strokeEllipse(behavior.lockedPoint.x, behavior.lockedPoint.y, 16, 6);
+          }
+          break;
+        case 'burrow':
+          graphics.fillStyle(0x8a6a44, 0.55);
+          graphics.fillEllipse(x, y, 14, 6);
+          break;
+        case 'emerge':
+          graphics.fillStyle(0x8a6a44, 0.75);
+          graphics.fillEllipse(x, y, 16, 7);
+          graphics.lineStyle(2, 0xffd166, 0.5 + 0.5 * progress);
+          graphics.strokeCircle(x, y, 8 + 8 * progress);
+          break;
+        default:
+          break;
+      }
+      if (player && Math.hypot(player.x - x, player.y - y) <= ENEMY_BEHAVIOR_REPORT_PX) {
+        report.push({
+          id: enemy.target.id,
+          action: behavior.action,
+          progress: Math.round(progress * 100) / 100,
+          hittable: behavior.hittable,
+          contactDamage: enemy.contactDamage,
+          underground: behavior.underground,
+          airborne: behavior.airborne,
+          x: Math.round(x),
+          y: Math.round(y),
+          vx: Math.round(behavior.vx),
+          vy: Math.round(behavior.vy),
+        });
+      }
+    }
+    this.registry.set('scene.enemyBehaviors', report);
+  }
+
+  /**
+   * I27 / 设计 §7：火区（火瓶火区，及其点燃的油面延长的燃烧）对区内活体持续火焰伤害——Boss 站桩，火瓶/油火对它有实际优势。
+   * 统一友伤：玩家、敌人、Boss 都算；同一目标多个火区只按间隔结算一次；按 fire 伤害抗性削减；不隔墙。
+   */
+  private updateFireHazard(now: number): void {
+    const world = this.interactionWorld;
+    if (!world || world.fireZones.length === 0) return;
+    const actors: HazardActor[] = [];
+    const player = this.playerSprite;
+    if (player && this.runState.health.alive) actors.push({ id: 'player', x: player.x, y: player.y });
+    for (const enemy of this.enemies) {
+      if (enemy.target.alive && enemyHitDecision({ alive: true, behavior: enemy.behavior }).accepted) {
+        actors.push({ id: enemy.target.id, x: enemy.target.x, y: enemy.target.y });
+      }
+    }
+    const boss = this.boss?.target;
+    if (boss?.alive) actors.push({ id: boss.id, x: boss.x, y: boss.y });
+    const hits = this.fireHazard.step(now, world.fireZones, actors, (from, to) => this.isLineClear(from, to));
+    if (hits.length === 0) return;
+    const report: object[] = [];
+    for (const hit of hits) {
+      const damage = resistedDamage({ fire: hit.damage }, this.resistanceOf(hit.actorId));
+      report.push({ actorId: hit.actorId, zoneId: hit.zoneId, rawDamage: hit.damage, damage });
+      if (damage <= 0) continue;
+      if (hit.actorId === 'player') {
+        this.damagePlayer(damage);
+        continue;
+      }
+      const target = this.targets.find((entry) => entry.id === hit.actorId && entry.alive);
+      if (target) this.damageCombatTarget(target, damage, 'fire');
+    }
+    this.registry.set('scene.lastFireHazard', { at: now, hits: report });
+  }
+
+  /**
+   * I11：教学推进——汇总本帧观测值、推进步骤、稳定补给、出口显隐，步骤变化时更新提示。
+   * 只在教学模式运行；教学状态随场景重建清零，不带入正式局。
+   */
+  private updateTutorial(): void {
+    const course = this.tutorialCourse;
+    const player = this.playerSprite;
+    if (!this.tutorialMode || !course || !player) return;
+    const counters = this.tutorialCounters;
+    counters.movedPx = Math.max(
+      counters.movedPx,
+      Math.hypot(player.x - this.tutorialSpawn.x, player.y - this.tutorialSpawn.y),
+    );
+    const world = this.interactionWorld;
+    if (world && !counters.vineIgnited) {
+      counters.vineIgnited = world.objects.some(
+        (state) => state.definition.id === 'flammable_vine' && (state.burning || state.charred),
+      );
+    }
+    if (this.surfaceGrid && !counters.waterFrozen) counters.waterFrozen = this.surfaceGrid.frozenTiles.length > 0;
+    const snapshot = course.update(counters);
+    this.tutorialSnapshot = snapshot;
+    if (!snapshot.done && this.runState.health.alive) {
+      const inventory = this.runState.inventory;
+      const grants = tutorialResupply(
+        course,
+        (itemId) => inventory.quantityOf(itemId),
+        (itemId) => this.itemRuntimes.filter((runtime) => runtime.definition.id === itemId).length,
+      );
+      for (const grant of grants) {
+        inventory.grantItem(grant.itemId, grant.count);
+        inventory.autoSlot(grant.itemId);
+        const name = ITEM_CATALOG.get(grant.itemId)?.name ?? grant.itemId;
+        this.showPickupText(`教学补给 +${grant.count} ${name}`, { x: player.x, y: player.y - 18 });
+        this.registry.set('scene.lastTutorialSupply', { ...grant, stepId: snapshot.step?.id ?? null, at: this.worldNow });
+      }
+    }
+    this.exitSprite?.setVisible(snapshot.exitOpen);
+    const key = `${snapshot.index}|${snapshot.done}`;
+    if (key === this.tutorialKey) return;
+    this.tutorialKey = key;
+    const step = snapshot.step;
+    this.registry.set('scene.tutorial', {
+      index: snapshot.index,
+      total: snapshot.total,
+      stepId: step?.id ?? null,
+      title: step?.title ?? null,
+      instruction: step?.instruction ?? null,
+      completed: snapshot.completed,
+      exitOpen: snapshot.exitOpen,
+      done: snapshot.done,
+    });
+    this.registry.set(
+      'scene.tutorialHint',
+      step ? `教学 ${snapshot.index + 1}/${snapshot.total} · ${step.title}\n${step.instruction}` : null,
+    );
+    if (snapshot.index > 0) this.audio?.playSfx('pickup');
+  }
+
+  /** I11：教学出口 E——完成教学；UIScene 读到 scene.tutorialComplete 后回标题（不转正式图）。 */
+  private completeTutorial(): void {
+    const course = this.tutorialCourse;
+    if (!this.tutorialMode || !course || !this.tutorialSnapshot?.exitOpen || this.tutorialSnapshot.done) return;
+    this.tutorialCounters.exitEntered = true;
+    this.tutorialSnapshot = course.update(this.tutorialCounters);
+    this.registry.set('demo.tutorialCompleted', true);
+    this.registry.set('scene.tutorialComplete', { at: this.worldNow, completed: this.tutorialSnapshot.completed });
+  }
+
+  /** I30：目标与区域提示（程序文字，由 UIScene 显示）；内容变化时才写 registry。 */
+  private updateGuidance(): void {
+    const player = this.playerSprite;
+    if (!player) return;
+    const objective = this.objectiveText();
+    const region = this.regionName(tileIndexOf(player.x), tileIndexOf(player.y));
+    const key = `${objective}|${region}`;
+    if (key === this.guidanceKey) return;
+    this.guidanceKey = key;
+    this.registry.set('scene.objective', objective);
+    this.registry.set('scene.region', region);
+  }
+
+  private objectiveText(): string {
+    if (this.tutorialMode) {
+      const snapshot = this.tutorialSnapshot;
+      if (!snapshot || snapshot.done) return '教学完成';
+      return `教学 ${snapshot.index + 1}/${snapshot.total}：${snapshot.step?.title ?? ''}`;
+    }
+    if (this.sandboxMode) return '开发沙盒（无完成条件）';
+    if (this.runState.progress.canEnterExit()) return '目标：Boss 已击败——到出口按 E 结算（也可继续探索）';
+    return '目标：探索洞穴，找到并击败巨大骷髅';
+  }
+
+  private regionName(xTiles: number, yTiles: number): string {
+    if (this.tutorialMode) return '教学场';
+    const layerOne = this.activeMap?.layerOne;
+    if (!layerOne) return '开发沙盒';
+    const bossNode = layerOne.nodes.find((node) => node.role === 'boss');
+    if (
+      bossNode &&
+      xTiles >= bossNode.bounds.xTiles && xTiles < bossNode.bounds.xTiles + bossNode.bounds.widthTiles &&
+      yTiles >= bossNode.bounds.yTiles && yTiles < bossNode.bounds.yTiles + bossNode.bounds.heightTiles
+    ) {
+      return 'Boss 区域';
+    }
+    const theme = getThemeAt(layerOne.themes, xTiles, yTiles);
+    return theme ? REGION_NAMES[theme] : '洞穴通道';
   }
 
   private updateEnemies(advancedMs: number): void {
     const player = this.playerSprite;
     if (!player) return;
-    const now = this.time.now;
+    const now = this.worldNow;
     for (const enemy of this.enemies) {
       const status = this.statusOf(enemy.target.id);
       if (!this.runState.health.alive || !enemy.target.alive) {
+        enemy.contactDamage = false;
         enemy.target.setVelocity(0, 0);
         continue;
       }
       if (now < status.frozenUntilMs) {
+        enemy.contactDamage = false;
         enemy.target.setVelocity(0, 0);
         enemy.target.setMotion(0, 0);
         enemy.target.syncLabel();
@@ -3371,16 +5357,30 @@ export class GameScene extends Phaser.Scene {
       let vy = 0;
       if (enemy.brain) {
         enemy.brain.setPosition(enemy.target.x, enemy.target.y);
-        const inAggro = Math.hypot(player.x - enemy.target.x, player.y - enemy.target.y) <= enemy.config.aggroRangePx;
-        const behavior = enemy.brain.step(advancedMs, player, inAggro);
+        const navigation = enemy.navigator?.update(
+          now,
+          { x: enemy.target.x, y: enemy.target.y },
+          player,
+          enemy.config.aggroRangePx,
+        );
+        const canNavigate = !enemy.navigator || navigation?.target !== null && navigation?.target !== undefined;
+        // I26：直线可见时把玩家脚点交给行为脑做「进入距离转预警」；绕路时只按阶段时长切换。
+        const visiblePlayer = (!enemy.navigator || navigation?.direct) ? { x: player.x, y: player.y } : undefined;
+        const behavior = enemy.brain.step(advancedMs, navigation?.target ?? player, canNavigate, visiblePlayer);
         enemy.action = behavior.action;
-        vx = behavior.vx * (slowed ? 0.5 : 1);
-        vy = behavior.vy * (slowed ? 0.5 : 1);
+        enemy.behavior = behavior;
+        enemy.hittable = behavior.hittable;
+        enemy.contactDamage = canNavigate && behavior.contactDamage;
+        if (canNavigate) {
+          vx = behavior.vx * (slowed ? 0.5 : 1);
+          vy = behavior.vy * (slowed ? 0.5 : 1);
+        }
         enemy.target.sprite.setAlpha(behavior.underground ? 0.18 : 1);
         const body = enemy.target.sprite.body as Phaser.Physics.Arcade.Body | null;
         if (body) body.enable = !behavior.underground;
       } else {
         const velocity = chaseVelocityFor(enemy.target, player, enemy.config.speed * (slowed ? 0.5 : 1), enemy.config.aggroRangePx);
+        enemy.contactDamage = velocity !== null;
         vx = velocity?.x ?? 0;
         vy = velocity?.y ?? 0;
       }
@@ -3392,18 +5392,51 @@ export class GameScene extends Phaser.Scene {
       enemy.target.setMotion(vx, vy);
       enemy.target.syncLabel();
     }
+    this.drawEnemyTelegraphs();
   }
 
+  /**
+   * I23 / 设计 §6.2：子弹按上一帧→本帧线段扫掠——先查岩墙（DDA 射线，避免一步越过 16px 墙），
+   * 再查线段上的道具（避免高速子弹跳过小道具），最后查射程。
+   */
   private updateProjectiles(): void {
     const projectiles = this.projectiles;
     if (!projectiles) return;
-    for (const child of projectiles.getChildren()) {
+    for (const child of [...projectiles.getChildren()]) {
       const projectile = child as Phaser.Physics.Arcade.Image;
       if (!projectile.active) continue;
       const origin = projectile.getData('origin') as Vector2 | undefined;
       const rangePx = projectile.getData('rangePx') as number | undefined;
       if (!origin || rangePx === undefined) continue;
-      if (isBeyondRange(origin, { x: projectile.x, y: projectile.y }, rangePx)) {
+      const previous = (projectile.getData('previous') as Vector2 | undefined) ?? origin;
+      const current = { x: projectile.x, y: projectile.y };
+      const segment = Math.hypot(current.x - previous.x, current.y - previous.y);
+      const direction = normalizeAimVector(current.x - previous.x, current.y - previous.y);
+      if (this.wallSource && direction && segment > 0) {
+        const ray = raycastWalls(this.wallSource, previous, direction, segment);
+        if (ray.blocked) {
+          this.registry.set('scene.lastBulletWall', {
+            bulletId: projectile.getData('bulletId') as string | undefined,
+            at: this.worldNow,
+            x: Math.round(ray.point.x),
+            y: Math.round(ray.point.y),
+          });
+          this.destroyProjectile(projectile);
+          continue;
+        }
+      }
+      if (segment > 0) {
+        for (const runtime of [...this.itemRuntimes]) {
+          if (!projectile.active) break;
+          if (!runtime.sprite.active) continue;
+          const radius = runtime.radiusPx + BALL_CONFIG.bulletItemPaddingPx;
+          if (distanceSquaredToSegment(runtime.sprite.x, runtime.sprite.y, previous, current) > radius * radius) continue;
+          this.handleProjectileItem(projectile, runtime.sprite);
+        }
+      }
+      if (!projectile.active) continue;
+      projectile.setData('previous', current);
+      if (isBeyondRange(origin, current, rangePx)) {
         this.destroyProjectile(projectile);
       }
     }
@@ -3420,6 +5453,8 @@ export class GameScene extends Phaser.Scene {
         strategyId: enemy.definition.behavior.strategy_id,
         aggroRangePx: enemy.config.aggroRangePx,
         attackIntervalMs: enemy.config.attackIntervalMs,
+        contactDamage: enemy.contactDamage,
+        statuses: activeActorStatuses(this.worldNow, this.statusOf(enemy.target.id)),
       })),
     );
     this.registry.set('scene.playerHealth', {
@@ -3441,11 +5476,24 @@ export class GameScene extends Phaser.Scene {
 
   private handleSceneResume(): void {
     this.audio?.setPaused(false);
+    if (this.pausedForInventory) {
+      // I11：教学「背包」步骤——打开并关闭背包一次。
+      this.pausedForInventory = false;
+      this.tutorialCounters.backpackCloses += 1;
+    }
   }
 
   private handleScenePause(): void {
-    this.rightHeld = false;
-    this.setSlowMotion(false);
+    // I17：打开背包/暂停、死亡、结算退出都自动取消预备，清理指示线并恢复倍率；恢复后不补算暂停时间。
+    const reason: AimCancelReason = !this.runState.health.alive
+      ? 'death'
+      : this.runState.flow.mode === 'settlement'
+        ? 'exit'
+        : this.registry.get('ui.inventoryOpen') === true
+          ? 'inventory'
+          : 'pause';
+    this.cancelAim(reason);
+    if (reason === 'inventory') this.pausedForInventory = true;
     if (this.runState.flow.mode === 'settlement') {
       this.audio?.setMusic('settlement');
       this.audio?.setPaused(false);
@@ -3460,27 +5508,35 @@ export class GameScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
-    this.runState.advance(delta);
-    const advancedMs = this.runState.simulation.advance(delta);
-    this.updateRightHold(delta);
+    // 先经 RunState 限幅并剔除页面隐藏期间的时间，再按慢动作倍率换算成世界时间（I01）。
+    const realMs = this.runState.advance(delta);
+    const advancedMs = this.runState.simulation.advance(realMs);
     this.updateTerrainCulling();
     this.updateProjectiles();
     this.updateEnemies(advancedMs);
     this.updateStatuses();
     this.updateDemoContent(advancedMs);
+    this.updateTutorial();
+    this.updateGuidance();
 
     const controller = this.playerController;
     if (!controller || !this.runState.health.alive) {
       this.updateInteractions(advancedMs);
       this.syncCombatState();
+      this.refreshInteractionPrompt();
+      this.publishFieldItems();
       return;
     }
     const snapshot = controller.update();
     const playerBody = this.playerSprite?.body as Phaser.Physics.Arcade.Body | null;
     let velocity = snapshot.velocity;
-    if (playerBody && this.time.now < this.playerKnockbackUntilMs) {
+    if (playerBody && this.worldNow < this.playerKnockbackUntilMs) {
       playerBody.velocity.x += this.playerKnockbackX;
       playerBody.velocity.y += this.playerKnockbackY;
+      velocity = { x: playerBody.velocity.x, y: playerBody.velocity.y };
+    }
+    if (playerBody && this.playerPull) {
+      this.updatePlayerPull(advancedMs);
       velocity = { x: playerBody.velocity.x, y: playerBody.velocity.y };
     }
     this.registry.set('scene.playerFoot', snapshot.foot);
@@ -3492,5 +5548,28 @@ export class GameScene extends Phaser.Scene {
     });
     this.updateInteractions(advancedMs);
     this.syncCombatState();
+    this.refreshInteractionPrompt();
+    this.publishFieldItems();
+    // I17：指示线/落点框按真实帧刷新（不随 35% 变慢）；I18：炮口方向占位线。
+    this.refreshAim();
+    this.drawLauncherDirections();
+  }
+
+  /**
+   * I15：场上实例状态给背包 UI 读——按物品统计「停在场上可 E 回收」与「运动中/已装填/被捕获」的数量。
+   * 内容变化时才写 registry。
+   */
+  private publishFieldItems(): void {
+    const summary: Record<string, { recoverable: number; active: number }> = {};
+    for (const runtime of this.itemRuntimes) {
+      const entry = summary[runtime.definition.id] ?? { recoverable: 0, active: 0 };
+      if (this.isRecoverableRuntime(runtime)) entry.recoverable += 1;
+      else entry.active += 1;
+      summary[runtime.definition.id] = entry;
+    }
+    const key = JSON.stringify(summary);
+    if (key === this.fieldItemsKey) return;
+    this.fieldItemsKey = key;
+    this.registry.set('scene.fieldItems', summary);
   }
 }

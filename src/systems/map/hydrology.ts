@@ -1,7 +1,8 @@
 import type { HydrologyConfig, LayerOneMapConfig, TilePoint, TileRect } from './mapConfig';
-import { CELL_FLOOR, CELL_SHALLOW_WATER, type TileCellGrid } from './caveCarver';
+import { CELL_DEEP_WATER, CELL_FLOOR, CELL_SHALLOW_WATER, type TileCellGrid } from './caveCarver';
 import type { SeededRng } from './seededRandom';
 import { sampleFbm, sampleTerrainNoise } from './terrainNoise';
+import { buildDistanceField, type WalkabilitySource } from './connectivity';
 
 export interface LakeBasin {
   readonly bounds: TileRect;
@@ -29,11 +30,25 @@ export interface HydrologyProtectedZone {
   readonly radiusTiles: number;
 }
 
-const DIRECTIONS_4: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-
 function countWater(grid: TileCellGrid): number {
   const counts = grid.counts();
-  return counts.shallowWaterTiles;
+  return counts.shallowWaterTiles + counts.deepWaterTiles;
+}
+
+/** 所有水文候选共用的真实水格预算；不再用骨架长度或包围盒面积近似。 */
+export function waterTileBudget(config: LayerOneMapConfig): number {
+  return Math.floor(config.widthTiles * config.heightTiles * config.lakes.hydrology.maxWaterRatio);
+}
+
+export function waterSourcePoints(grid: TileCellGrid): TilePoint[] {
+  const points: TilePoint[] = [];
+  for (let y = 0; y < grid.heightTiles; y += 1) {
+    for (let x = 0; x < grid.widthTiles; x += 1) {
+      const cell = grid.cellAt(x, y);
+      if (cell === CELL_SHALLOW_WATER || cell === CELL_DEEP_WATER) points.push({ xTiles: x, yTiles: y });
+    }
+  }
+  return points;
 }
 
 function expanded(rect: TileRect, amount: number): TileRect {
@@ -95,6 +110,103 @@ function makeLakeMask(
   return { bounds, shallow, floorRatio: floorTiles / totalTiles };
 }
 
+/** 去重并排除已是水或受保护的格，保证预算计数与实际写入严格一致。 */
+function uniqueWaterAdditions(
+  grid: TileCellGrid,
+  candidates: readonly TilePoint[],
+  zones: readonly HydrologyProtectedZone[],
+): TilePoint[] {
+  const seen = new Set<number>();
+  const additions: TilePoint[] = [];
+  for (const point of candidates) {
+    if (!grid.inBounds(point.xTiles, point.yTiles) || protectedAt(zones, point.xTiles, point.yTiles)) continue;
+    const index = point.yTiles * grid.widthTiles + point.xTiles;
+    if (seen.has(index)) continue;
+    seen.add(index);
+    const cell = grid.cellAt(point.xTiles, point.yTiles);
+    if (cell === CELL_SHALLOW_WATER || cell === CELL_DEEP_WATER) continue;
+    additions.push(point);
+  }
+  return additions;
+}
+
+/** 预演的水格在 BFS 中视为可行走浅水，但不修改原网格。 */
+function walkabilityWithPlannedWater(grid: TileCellGrid, planned: readonly TilePoint[]): WalkabilitySource {
+  const plannedIndices = new Set(planned.map((point) => point.yTiles * grid.widthTiles + point.xTiles));
+  return {
+    widthTiles: grid.widthTiles,
+    heightTiles: grid.heightTiles,
+    isWalkable(xTiles: number, yTiles: number): boolean {
+      if (!grid.inBounds(xTiles, yTiles)) return false;
+      return grid.isWalkable(xTiles, yTiles) || plannedIndices.has(yTiles * grid.widthTiles + xTiles);
+    },
+  };
+}
+
+/** 定宽多源 BFS 的候选扩张层；lake/waterway/shoreline 共用这一核心。 */
+function shallowRingCells(
+  grid: TileCellGrid,
+  plannedWater: readonly TilePoint[],
+  bounds: TileRect,
+  widthTiles: number,
+  zones: readonly HydrologyProtectedZone[],
+): TilePoint[] {
+  const width = Math.max(0, Math.floor(widthTiles));
+  if (width === 0) return [];
+  const sources = [...waterSourcePoints(grid), ...plannedWater];
+  if (sources.length === 0) return [];
+  const source = walkabilityWithPlannedWater(grid, plannedWater);
+  const distance = buildDistanceField(source, sources, width, bounds);
+  const candidates: TilePoint[] = [];
+  const minX = Math.max(0, bounds.xTiles);
+  const minY = Math.max(0, bounds.yTiles);
+  const maxX = Math.min(grid.widthTiles, bounds.xTiles + bounds.widthTiles);
+  const maxY = Math.min(grid.heightTiles, bounds.yTiles + bounds.heightTiles);
+  for (let y = minY; y < maxY; y += 1) {
+    for (let x = minX; x < maxX; x += 1) {
+      if (grid.cellAt(x, y) !== CELL_FLOOR || protectedAt(zones, x, y)) continue;
+      const value = distance.distanceAt(x, y);
+      if (value > 0 && value <= width) candidates.push({ xTiles: x, yTiles: y });
+    }
+  }
+  return candidates;
+}
+
+function lakeAdditions(
+  grid: TileCellGrid,
+  mask: LakeMask,
+  widthTiles: number,
+  zones: readonly HydrologyProtectedZone[],
+): TilePoint[] {
+  const ring = shallowRingCells(grid, mask.shallow, mask.bounds, widthTiles, zones);
+  return uniqueWaterAdditions(grid, [...mask.shallow, ...ring], zones);
+}
+
+function fitsWaterBudget(grid: TileCellGrid, config: LayerOneMapConfig, additions: readonly TilePoint[]): boolean {
+  return countWater(grid) + additions.length <= waterTileBudget(config);
+}
+
+function applyWaterAdditions(grid: TileCellGrid, additions: readonly TilePoint[]): void {
+  for (const point of additions) grid.setCell(point.xTiles, point.yTiles, CELL_SHALLOW_WATER);
+}
+
+/**
+ * 原子扩张：先按真实新增水格检查预算，超限时整批放弃，不留下半圈岸线。
+ * 返回是否实际写入，便于候选生成与测试区分“预算不足”和“扩张成功”。
+ */
+export function expandShallowRing(
+  grid: TileCellGrid,
+  bounds: TileRect,
+  widthTiles: number,
+  zones: readonly HydrologyProtectedZone[] = [],
+  maxWaterTiles = Number.POSITIVE_INFINITY,
+): boolean {
+  const additions = uniqueWaterAdditions(grid, shallowRingCells(grid, [], bounds, widthTiles, zones), zones);
+  if (countWater(grid) + additions.length > maxWaterTiles) return false;
+  applyWaterAdditions(grid, additions);
+  return true;
+}
+
 function placeNoiseLakes(
   grid: TileCellGrid,
   config: LayerOneMapConfig,
@@ -103,7 +215,6 @@ function placeNoiseLakes(
 ): LakeBasin[] {
   const hydro = config.lakes.hydrology;
   const count = rng.rangeInclusive(hydro.lakeCount[0], hydro.lakeCount[1]);
-  const budget = Math.floor(grid.widthTiles * grid.heightTiles * hydro.maxWaterRatio);
   const placed: LakeBasin[] = [];
   const occupied: TileRect[] = [];
 
@@ -126,14 +237,17 @@ function placeNoiseLakes(
       }
       const mask = makeLakeMask(grid, bounds, seed, config, zones);
       if (!mask || mask.floorRatio < hydro.minFloorRatio) continue;
-      if (countWater(grid) + mask.shallow.length > budget) continue;
+      // 先按最大环宽预演；随后实选环宽只会更小，因此同一候选不会在提交前意外超预算。
+      const additions = lakeAdditions(grid, mask, hydro.shallowRingTiles[1], zones);
+      if (!fitsWaterBudget(grid, config, additions)) continue;
       const score = mask.floorRatio + rng.next() * 0.08;
       if (!best || score > best.score) best = { mask, score };
     }
     if (!best) continue;
-    for (const point of best.mask.shallow) grid.setCell(point.xTiles, point.yTiles, CELL_SHALLOW_WATER);
     const ring = rng.rangeInclusive(hydro.shallowRingTiles[0], hydro.shallowRingTiles[1]);
-    expandShallowRing(grid, best.mask.bounds, ring);
+    const additions = lakeAdditions(grid, best.mask, ring, zones);
+    if (!fitsWaterBudget(grid, config, additions)) continue;
+    applyWaterAdditions(grid, additions);
     occupied.push(best.mask.bounds);
     const counts = countCells(grid, best.mask.bounds);
     placed.push({
@@ -154,38 +268,6 @@ function countCells(grid: TileCellGrid, bounds: TileRect): { shallow: number } {
     }
   }
   return { shallow };
-}
-
-function expandShallowRing(grid: TileCellGrid, bounds: TileRect, widthTiles: number): void {
-  const distance = new Int16Array(bounds.widthTiles * bounds.heightTiles).fill(-1);
-  const queue: number[] = [];
-  for (let y = bounds.yTiles; y < bounds.yTiles + bounds.heightTiles; y += 1) {
-    for (let x = bounds.xTiles; x < bounds.xTiles + bounds.widthTiles; x += 1) {
-      if (grid.cellAt(x, y) !== CELL_SHALLOW_WATER) continue;
-      const index = (y - bounds.yTiles) * bounds.widthTiles + (x - bounds.xTiles);
-      distance[index] = 0;
-      queue.push(index);
-    }
-  }
-  for (let head = 0; head < queue.length; head += 1) {
-    const packed = queue[head] ?? 0;
-    const x = bounds.xTiles + (packed % bounds.widthTiles);
-    const y = bounds.yTiles + Math.floor(packed / bounds.widthTiles);
-    const current = distance[packed] ?? 0;
-    if (current >= widthTiles) continue;
-    for (const [dx, dy] of DIRECTIONS_4) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < bounds.xTiles || ny < bounds.yTiles || nx >= bounds.xTiles + bounds.widthTiles || ny >= bounds.yTiles + bounds.heightTiles) continue;
-      const index = (ny - bounds.yTiles) * bounds.widthTiles + (nx - bounds.xTiles);
-      if (distance[index] !== -1) continue;
-      const cell = grid.cellAt(nx, ny);
-      if (cell !== CELL_FLOOR && cell !== CELL_SHALLOW_WATER) continue;
-      distance[index] = current + 1;
-      grid.setCell(nx, ny, CELL_SHALLOW_WATER);
-      queue.push(index);
-    }
-  }
 }
 
 function nearestWaterPoint(grid: TileCellGrid, bounds: TileRect, target: TilePoint): TilePoint | null {
@@ -229,13 +311,14 @@ function curvedSpine(start: TilePoint, end: TilePoint, seed: number, config: Lay
   return spine;
 }
 
-function carveWaterway(
+function waterwayCells(
   grid: TileCellGrid,
   spine: readonly TilePoint[],
   widthTiles: number,
   config: LayerOneMapConfig,
   zones: readonly HydrologyProtectedZone[],
-): void {
+): TilePoint[] {
+  const cells: TilePoint[] = [];
   for (let index = 0; index < spine.length; index += 1) {
     const point = spine[index];
     if (!point) continue;
@@ -252,9 +335,10 @@ function carveWaterway(
       const y = point.yTiles + normalY * offset;
       if (protectedAt(zones, x, y)) continue;
       if (x < config.marginTiles || y < config.marginTiles || x >= grid.widthTiles - config.marginTiles || y >= grid.heightTiles - config.marginTiles) continue;
-      grid.setCell(x, y, CELL_SHALLOW_WATER);
+      cells.push({ xTiles: x, yTiles: y });
     }
   }
+  return cells;
 }
 
 function connectLakes(
@@ -281,7 +365,12 @@ function connectLakes(
   }
   pairs.sort((a, b) => a.distance - b.distance);
   const wanted = rng.rangeInclusive(hydro.waterwayCount[0], hydro.waterwayCount[1]);
-  const budget = Math.floor(grid.widthTiles * grid.heightTiles * hydro.maxWaterRatio);
+  const innerBounds = {
+    xTiles: config.marginTiles,
+    yTiles: config.marginTiles,
+    widthTiles: grid.widthTiles - config.marginTiles * 2,
+    heightTiles: grid.heightTiles - config.marginTiles * 2,
+  };
   for (const pair of pairs) {
     if (waterways.length >= wanted) break;
     const from = lakes[pair.from];
@@ -294,39 +383,36 @@ function connectLakes(
     if (!start || !end) continue;
     const spine = curvedSpine(start, end, rng.nextUint32(), config);
     const widthTiles = rng.rangeInclusive(hydro.waterwayWidthTiles[0], hydro.waterwayWidthTiles[1]);
-    if (countWater(grid) + spine.length * widthTiles > budget) continue;
-    carveWaterway(grid, spine, widthTiles, config, zones);
-    expandShallowRing(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, hydro.shallowRingTiles[0]);
+    const carved = uniqueWaterAdditions(grid, waterwayCells(grid, spine, widthTiles, config, zones), zones);
+    const ring = shallowRingCells(grid, carved, innerBounds, hydro.shallowRingTiles[0], zones);
+    const additions = uniqueWaterAdditions(grid, [...carved, ...ring], zones);
+    if (!fitsWaterBudget(grid, config, additions)) continue;
+    applyWaterAdditions(grid, additions);
     waterways.push({ spine, widthTiles });
   }
   return waterways;
 }
 
-/** 路由开挖后补回浅水岸线；只把地板变可走浅水，不会切断通路。 */
+/** 路由开挖后按固定距离场补回浅水岸线；超预算时整批放弃，不会切断通路。 */
 export function reinforceShoreline(
   grid: TileCellGrid,
   config: LayerOneMapConfig,
   zones: readonly HydrologyProtectedZone[] = [],
-): void {
-  const width = config.lakes.hydrology.shallowRingTiles[1];
-  for (let y = config.marginTiles; y < grid.heightTiles - config.marginTiles; y += 1) {
-    for (let x = config.marginTiles; x < grid.widthTiles - config.marginTiles; x += 1) {
-      if (protectedAt(zones, x, y) || grid.cellAt(x, y) !== CELL_FLOOR) continue;
-      for (let radius = 1; radius <= width; radius += 1) {
-        let nearWater = false;
-        for (const [dx, dy] of DIRECTIONS_4) {
-          if (grid.cellAt(x + dx * radius, y + dy * radius) === CELL_SHALLOW_WATER) {
-            nearWater = true;
-            break;
-          }
-        }
-        if (nearWater) {
-          grid.setCell(x, y, CELL_SHALLOW_WATER);
-          break;
-        }
-      }
-    }
-  }
+): boolean {
+  const innerBounds = {
+    xTiles: config.marginTiles,
+    yTiles: config.marginTiles,
+    widthTiles: grid.widthTiles - config.marginTiles * 2,
+    heightTiles: grid.heightTiles - config.marginTiles * 2,
+  };
+  const additions = uniqueWaterAdditions(
+    grid,
+    shallowRingCells(grid, [], innerBounds, config.lakes.hydrology.shallowRingTiles[1], zones),
+    zones,
+  );
+  if (!fitsWaterBudget(grid, config, additions)) return false;
+  applyWaterAdditions(grid, additions);
+  return true;
 }
 
 export function generateHydrology(
@@ -345,14 +431,6 @@ export function generateHydrology(
     icePoints: [],
     waterRatio: countWater(grid) / (grid.widthTiles * grid.heightTiles),
   };
-}
-
-export function placeMainLake(
-  grid: TileCellGrid,
-  config: LayerOneMapConfig,
-  rng: SeededRng,
-): TileRect | null {
-  return generateHydrology(grid, config, rng).mainLake;
 }
 
 export type { HydrologyConfig };

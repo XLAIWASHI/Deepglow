@@ -137,7 +137,8 @@ export interface InventoryPolicy {
   mode: InventoryMode;
 }
 
-export const ITEM_CATEGORIES = ['bottle', 'functional', 'weapon', 'special'] as const;
+/** `recovery`：背包内使用的回复消耗品（正式设计 1.1 §3.3/§13#1，I15）。 */
+export const ITEM_CATEGORIES = ['bottle', 'functional', 'weapon', 'special', 'recovery'] as const;
 export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 
 interface DefinitionBase extends DesignProvenance {
@@ -219,7 +220,21 @@ export type EnemyFile = ConfigFile<EnemyDefinition>;
 export interface BossPhase {
   id: string;
   trigger: string;
+  trigger_hp_ratio: number;
+  time_multiplier: number;
   attack_ids: string[];
+}
+
+export interface BossAttackDefinition {
+  id: string;
+  name: string;
+  animation_id: string;
+  damage: number;
+  impulse: number;
+  radius_px: number;
+  windup_ms: number;
+  active_ms: number;
+  recovery_ms: number;
 }
 
 export interface BossDefinition extends DefinitionBase {
@@ -233,7 +248,7 @@ export interface BossDefinition extends DefinitionBase {
   initial_state: InitialState;
   resistance: Resistance;
   phases: BossPhase[];
-  attacks: Array<{ id: string; name: string; damage: number; impulse: number; radius_px: number }>;
+  attacks: BossAttackDefinition[];
   drop_id?: string;
 }
 

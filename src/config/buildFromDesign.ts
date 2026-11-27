@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from '../types/common';
+import { REMOVED_OBJECT_IDS, REMOVED_REWARD_IDS, SUPPLEMENTARY_ITEM_DEFINITIONS } from './supplementaryItems';
 import type { AttributeGroup, AttributeType, RuleDef } from '../types/interaction';
 import {
   CATEGORY_BY_ZH,
@@ -870,7 +871,7 @@ const OBJECT_SPECS: ObjectSpec[] = [
   { id: 'metal_scrap', name: '金属残骸', category: 'prop', material: 'metal', asset_id: 'object_metal_scrap', tags: ['prop', 'metal'] },
   { id: 'breakable_rock', name: '脆弱墙', category: 'prop', material: 'stone', asset_id: 'object_breakable_rock', tags: ['prop', 'breakable'], component_id: 'breakable' },
   { id: 'pressure_plate', name: '压力板', category: 'mechanism', material: 'stone', asset_id: 'object_pressure_plate', tags: ['mechanism', 'plate'] },
-  { id: 'supply_station', name: '补给点', category: 'mechanism', material: 'stone', asset_id: 'object_supply_station', tags: ['mechanism', 'supply'], component_id: 'supply_station' },
+  // I13：supply_station（补给点）已随正式设计 1.1 删除；素材条目仍由交付包拥有，不在此处输出对象定义。
   { id: 'layer_gate', name: '层间入口', category: 'gate', material: 'stone', asset_id: 'object_layer_gate', tags: ['gate', 'layer'], component_id: 'level_gate' },
   { id: 'level_exit', name: '第二层终点', category: 'gate', material: 'stone', asset_id: 'object_level_exit', tags: ['gate', 'exit'], component_id: 'level_exit' },
   { id: 'coral_cluster', name: '珊瑚', category: 'plant', material: 'coral', asset_id: 'object_coral_cluster', tags: ['coral', 'decor'] },
@@ -1222,12 +1223,15 @@ function buildItemsAndWeapons(
 }
 
 function buildEnemies(): Entry[] {
+  const contactIntervalMs = 800;
+  const repathIntervalMs = 450;
   const specs: Array<{
     id: string;
     name: string;
     asset_id: string;
     tags: string[];
     strategy: string;
+    stats: { hp: number; speed: number; touch_damage: number; aggro_range_px: number };
     drop_id?: string;
     unique?: boolean;
     refs: string[];
@@ -1239,8 +1243,9 @@ function buildEnemies(): Entry[] {
       asset_id: 'enemy_glow_beetle',
       tags: ['beetle', 'flying', 'living'],
       strategy: 'chase_melee',
-      refs: ['P12'],
-      note: '洞穴敌人；俯冲/飞行行为与数值未定案（P12）',
+      stats: { hp: 30, speed: 52, touch_damage: 3, aggro_range_px: 240 },
+      refs: ['D41', 'D42', 'P12', 'P19'],
+      note: '洞穴敌人；俯冲/飞行行为与数值未定案（P12/P19）',
     },
     {
       id: 'green_slime',
@@ -1248,8 +1253,9 @@ function buildEnemies(): Entry[] {
       asset_id: 'enemy_green_slime',
       tags: ['slime', 'living'],
       strategy: 'slime_hop',
-      refs: ['P12', 'P17'],
-      note: '跳跃行为细节待确认（P17）；数值工程占位（P12）',
+      stats: { hp: 24, speed: 38, touch_damage: 2, aggro_range_px: 200 },
+      refs: ['D41', 'D42', 'P12', 'P17', 'P19'],
+      note: '跳跃行为细节待确认（P17）；数值工程占位（P12/P19）',
     },
     {
       id: 'burrowing_worm',
@@ -1257,8 +1263,9 @@ function buildEnemies(): Entry[] {
       asset_id: 'enemy_burrowing_worm',
       tags: ['worm', 'burrowing', 'living'],
       strategy: 'worm_crawl',
-      refs: ['P12'],
-      note: '钻地/出土行为与数值未定案（P12）',
+      stats: { hp: 36, speed: 44, touch_damage: 3, aggro_range_px: 220 },
+      refs: ['D41', 'D42', 'P12', 'P19'],
+      note: '钻地/出土行为与数值未定案（P12/P19）',
     },
     {
       id: 'peach_slime',
@@ -1266,10 +1273,11 @@ function buildEnemies(): Entry[] {
       asset_id: 'enemy_peach_slime',
       tags: ['special', 'slime', 'once_per_run'],
       strategy: 'slime_hop',
+      stats: { hp: 70, speed: 42, touch_damage: 4, aggro_range_px: 240 },
       drop_id: 'yellow_peach_special_drop',
       unique: true,
-      refs: ['P12', 'P18'],
-      note: '第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18',
+      refs: ['D41', 'D42', 'P12', 'P18', 'P19'],
+      note: '第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18/P19',
     },
   ];
   return specs.map((spec) => {
@@ -1277,7 +1285,11 @@ function buildEnemies(): Entry[] {
       id: spec.id,
       name: spec.name,
       asset_id: spec.asset_id,
-      stats: { hp: 1, speed: 0, touch_damage: 0 },
+      stats: {
+        hp: spec.stats.hp,
+        speed: spec.stats.speed,
+        touch_damage: spec.stats.touch_damage,
+      },
       physical: physicalPlaceholders(),
       elemental: elementalPlaceholders(),
       initial_state: initialStateZero(),
@@ -1285,11 +1297,18 @@ function buildEnemies(): Entry[] {
       tags: spec.tags,
       capabilities: {},
       resistance: {},
-      behavior: { strategy_id: spec.strategy, params: {} },
+      behavior: {
+        strategy_id: spec.strategy,
+        params: {
+          aggro_range_px: spec.stats.aggro_range_px,
+          contact_interval_ms: contactIntervalMs,
+          repath_interval_ms: repathIntervalMs,
+        },
+      },
       related_rules: [],
       certainty: 'tbd',
       tbd_refs: spec.refs,
-      notes: `骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。${spec.note}`,
+      notes: `D41/D42 工程占位：hp ${spec.stats.hp} / 速度 ${spec.stats.speed} / 接触伤害 ${spec.stats.touch_damage} / 索敌 ${spec.stats.aggro_range_px}px / 接触间隔 ${contactIntervalMs}ms / 寻路缓存 ${repathIntervalMs}ms，不是设计定案，正式数值待 P12/P19。${spec.note}`,
     };
     if (spec.drop_id) entry.drop_id = spec.drop_id;
     if (spec.unique !== undefined) entry.unique_per_run = spec.unique;
@@ -1302,7 +1321,7 @@ function buildBoss(): Entry {
     id: 'ancient_skeleton',
     name: '巨大骷髅',
     asset_id: 'boss_ancient_skeleton',
-    stats: { hp: 1, speed: 0, touch_damage: 0 },
+    stats: { hp: 360, speed: 0, touch_damage: 8 },
     physical: { ...physicalPlaceholders(), mass: 8 },
     elemental: elementalPlaceholders(),
     initial_state: initialStateZero(),
@@ -1310,16 +1329,61 @@ function buildBoss(): Entry {
     tags: ['boss', 'undead', 'ancient'],
     capabilities: {},
     resistance: {},
-    phases: [],
+    phases: [
+      {
+        id: 'phase_1',
+        trigger: 'start',
+        trigger_hp_ratio: 1,
+        time_multiplier: 1,
+        attack_ids: ['slam', 'sweep', 'spikes'],
+      },
+      {
+        id: 'phase_2',
+        trigger: 'hp_ratio <= 0.5',
+        trigger_hp_ratio: 0.5,
+        time_multiplier: 0.72,
+        attack_ids: ['slam', 'sweep', 'spikes', 'sweep'],
+      },
+    ],
     attacks: [
-      { id: 'fist_slam', name: '重拳砸地（震波）', damage: 0, impulse: 0, radius_px: 0 },
-      { id: 'arm_sweep', name: '挥舞骨臂（横扫）', damage: 0, impulse: 0, radius_px: 0 },
-      { id: 'spike_summon', name: '召唤地刺（地面预警后钻出）', damage: 0, impulse: 0, radius_px: 0 },
+      {
+        id: 'slam',
+        name: '重拳砸地（震波）',
+        animation_id: 'fist_slam',
+        damage: 14,
+        impulse: 0,
+        radius_px: 96,
+        windup_ms: 650,
+        active_ms: 260,
+        recovery_ms: 700,
+      },
+      {
+        id: 'sweep',
+        name: '挥舞骨臂（横扫）',
+        animation_id: 'arm_sweep',
+        damage: 12,
+        impulse: 0,
+        radius_px: 116,
+        windup_ms: 650,
+        active_ms: 260,
+        recovery_ms: 700,
+      },
+      {
+        id: 'spikes',
+        name: '召唤地刺（地面预警后钻出）',
+        animation_id: 'spike_summon',
+        damage: 16,
+        impulse: 0,
+        radius_px: 58,
+        windup_ms: 650,
+        active_ms: 260,
+        recovery_ms: 700,
+      },
     ],
     related_rules: [],
     certainty: 'tbd',
-    tbd_refs: ['D08', 'P12', 'P19'],
-    notes: '三招名称来自设计文档；伤害/冲量/半径与阶段全部待定，当前 0 为工程占位；阶段/场地见 P19',
+    tbd_refs: ['D08', 'D41', 'D42', 'P12', 'P19'],
+    notes: 'D41/D42 工程占位：hp 360 / 接触伤害 8；预警 650ms / 生效 260ms / 恢复 700ms，阶段 2 半血触发且时间倍率 0.72；三招伤害、半径、冲量与阶段组合均不是设计定案，正式数值与场地待 P12/P19',
   };
 }
 
@@ -1416,19 +1480,9 @@ function buildForms(): Entry[] {
   ];
 }
 
+/** I13：通用补给兑换（supply_exchange_generic）随地图补给点一起删除，只保留黄桃唯一掉落。 */
 function buildRewards(ruleIdByDesign: Map<string, string>): Entry[] {
   return [
-    {
-      id: 'supply_exchange_generic',
-      name: '通用补给兑换',
-      kind: 'supply_exchange',
-      items: [],
-      cost: [],
-      guaranteed: true,
-      certainty: 'tbd',
-      tbd_refs: ['P02'],
-      notes: '补给点兑换已确认；库存数量、可兑换项目与花费待 P02，本轮保持空 items/cost',
-    },
     {
       id: 'yellow_peach_special_drop',
       name: '黄桃特殊掉落',
@@ -1527,6 +1581,46 @@ function buildMatrix(dump: DesignDump): MatrixRow[] {
   });
 }
 
+/**
+ * I31：在 Excel 道具行之后追加源码补充定义（src/config/supplementaryItems.ts），ID 冲突直接报错。
+ * 补充定义只追加，不会覆盖或改写 Excel 行。
+ */
+export function withSupplementaryItems(
+  excelItems: readonly Entry[],
+  supplementary: readonly object[] = SUPPLEMENTARY_ITEM_DEFINITIONS,
+): Entry[] {
+  const ids = new Set(excelItems.map((entry) => String(entry.id)));
+  const appended: Entry[] = [];
+  for (const raw of supplementary) {
+    const entry = JSON.parse(JSON.stringify(raw)) as Entry;
+    const id = String(entry.id);
+    if (ids.has(id)) throw new Error(`补充道具 ${id} 与 Excel 道具行重复`);
+    ids.add(id);
+    appended.push(entry);
+  }
+  return [...excelItems, ...appended];
+}
+
+/** 生成器会输出的对象定义 ID（供测试锁定 I13 删除结果）。 */
+export function generatedObjectIds(): string[] {
+  return OBJECT_SPECS.map((spec) => spec.id);
+}
+
+/** 生成器会输出的奖励定义 ID。 */
+export function generatedRewardIds(): string[] {
+  return buildRewards(new Map([['R25', 'r25_unique_special_drop']])).map((entry) => String(entry.id));
+}
+
+/** 生成结果不得包含已删除的补给对象/奖励。 */
+export function removedIdsStillGenerated(): string[] {
+  const objects = new Set(generatedObjectIds());
+  const rewards = new Set(generatedRewardIds());
+  return [
+    ...REMOVED_OBJECT_IDS.filter((id) => objects.has(id)),
+    ...REMOVED_REWARD_IDS.filter((id) => rewards.has(id)),
+  ];
+}
+
 export function buildFromDesign(dump: DesignDump): BuiltDesignData {
   const ruleIdByDesign = new Map<string, string>();
   const rules = buildRules(dump, ruleIdByDesign);
@@ -1536,15 +1630,18 @@ export function buildFromDesign(dump: DesignDump): BuiltDesignData {
   const itemIds = items.map((entry) => String(entry.id));
   const weaponIds = weapons.map((entry) => String(entry.id));
   const objectIds = OBJECT_SPECS.map((spec) => spec.id);
-  if (itemIds.length !== 13) throw new Error(`道具应为 13 条，实际 ${itemIds.length}`);
+  // Excel「道具总表」仍是 13 条道具行；正式设计 1.1 新增的回血药剂来自源码结构化补充定义（I31）。
+  if (itemIds.length !== 13) throw new Error(`Excel 道具行应为 13 条，实际 ${itemIds.length}`);
   if (weaponIds.length !== 2) throw new Error(`武器应为 2 条，实际 ${weaponIds.length}`);
-  if (objectIds.length !== 23) throw new Error(`对象应为 23 条，实际 ${objectIds.length}`);
+  if (objectIds.length !== 22) throw new Error(`对象应为 22 条（I13 删除 supply_station），实际 ${objectIds.length}`);
+  const allItems = withSupplementaryItems(items);
+  if (allItems.length !== 14) throw new Error(`道具应为 13 条 Excel 行 + 1 条补充定义 = 14 条，实际 ${allItems.length}`);
   if (EFFECT_ASSETS.length !== 30) throw new Error(`特效素材应为 30 条，实际 ${EFFECT_ASSETS.length}`);
 
   const files = {
     ...buildAssets(itemIds, weaponIds),
     'src/data/gameplay/player.json': file([buildPlayer()]),
-    'src/data/gameplay/items.json': file(items),
+    'src/data/gameplay/items.json': file(allItems),
     'src/data/gameplay/weapons.json': file(weapons),
     'src/data/gameplay/enemies.json': file(buildEnemies()),
     'src/data/gameplay/bosses.json': file([buildBoss()]),

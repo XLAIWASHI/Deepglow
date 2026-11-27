@@ -18,6 +18,25 @@ import { SimulationClock } from '../systems/time/SimulationClock';
  */
 export const MAX_DELTA_MS = 100;
 
+/**
+ * I12：本局地图种子的选择规则（纯函数）。调试 `?seed=N` 只决定从标题进入的第一局；
+ * 一旦长按 R/暂停菜单重开（restartCount > 0）就一律用流程里的新种子，保证「重开换新种子、新图」。
+ */
+export function chooseMapSeed(requestedSeed: number | null, restartCount: number, flowSeed: number): number {
+  return requestedSeed !== null && restartCount === 0 ? requestedSeed : flowSeed;
+}
+
+/** 新种子不得与刚结束那局的流程种子或实际地图种子相同（Date.now 混合几乎不会撞，这里仍兜底）。 */
+export function freshRunSeed(candidate: number, avoid: readonly (number | null)[]): number {
+  let seed = candidate >>> 0;
+  let salt = 1;
+  while (avoid.includes(seed)) {
+    seed = mixSeeds(seed, salt);
+    salt += 1;
+  }
+  return seed;
+}
+
 export class RunState {
   private inventoryState: InventoryState;
   private playerHealth: PlayerHealth;
@@ -25,6 +44,8 @@ export class RunState {
   private hidden = false;
   private mapSeed: number | null = null;
   private runIndex = 0;
+  private restarts = 0;
+  private activeSeed: number | null = null;
   readonly flow = new DemoFlow();
   readonly progress = new RunProgress();
   readonly simulation = new SimulationClock();
@@ -55,6 +76,20 @@ export class RunState {
 
   get currentMapSeed(): number | null {
     return this.mapSeed;
+  }
+
+  /** 从标题开始本模式后重开过几次（I12）；从标题重新开始时归零。 */
+  get restartCount(): number {
+    return this.restarts;
+  }
+
+  /** GameScene 建图后记下本局实际使用的地图种子（含调试 `?seed=`），供重开避开同一张图。 */
+  recordActiveMapSeed(seed: number): void {
+    this.activeSeed = seed;
+  }
+
+  get activeMapSeed(): number | null {
+    return this.activeSeed;
   }
 
   /**
@@ -98,9 +133,24 @@ export class RunState {
 
   beginMode(mode: 'tutorial' | 'layer_one', seed: number): void {
     this.reset();
+    this.restarts = 0;
     this.flow.returnToTitle();
     if (mode === 'tutorial') this.flow.startTutorial(seed);
     else this.flow.startLayerOne(seed);
+  }
+
+  /**
+   * I12：活动局内重开（长按 R / 暂停菜单）。保持当前模式，换一个与上一局不同的新种子，清空生命以外的旧状态
+   * 并重建初始库存、生命回到初始值（reset）；返回新种子。标题、结算等非活动局不处理，返回 null。
+   */
+  restartRun(): number | null {
+    const mode = this.flow.mode;
+    if (mode !== 'tutorial' && mode !== 'layer_one') return null;
+    const previousRestarts = this.restarts;
+    const seed = freshRunSeed(this.nextRunSeed(), [this.flow.seed, this.activeSeed]);
+    this.beginMode(mode, seed);
+    this.restarts = previousRestarts + 1;
+    return seed;
   }
 
   nextRunSeed(): number {

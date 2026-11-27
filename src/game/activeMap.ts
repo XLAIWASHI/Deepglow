@@ -1,7 +1,7 @@
 import type { LevelDefinition, LevelFile } from '../types/level';
 import caveData from '../data/levels/cave.json';
 import { isDebugEnabled } from './debug';
-import type { RunState } from './RunState';
+import { chooseMapSeed, type RunState } from './RunState';
 import { FIRST_LAYER_MAP_CONFIG } from '../systems/map/mapConfig';
 import { generateLayerOneMap, type LayerOneMapResult } from '../systems/map/layerOneGenerator';
 
@@ -32,7 +32,12 @@ function requireCaveTest(): LevelDefinition {
 export function resolveActiveMap(runState: RunState): ActiveMap {
   const requestedSeed = readRequestedSeed();
   const flowSeed = runState.flow.seed || FIRST_LAYER_MAP_CONFIG.defaultSeed;
-  const seed = requestedSeed ?? (runState.flow.seed || runState.assignMapSeed(flowSeed));
+  // I12：调试种子只决定第一局；重开后换流程里的新种子。
+  const seed = chooseMapSeed(
+    requestedSeed,
+    runState.restartCount,
+    runState.flow.seed || runState.assignMapSeed(flowSeed),
+  );
   const modeSource: MapSourceId = runState.flow.mode === 'layer_one' ? 'layer_one' : 'cave_test';
   if (runState.flow.mode === 'title' ? readMapSource() === 'cave_test' : modeSource === 'cave_test') {
     return { source: 'cave_test', level: requireCaveTest(), seed, layerOne: null };

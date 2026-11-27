@@ -23,11 +23,11 @@
     "validate:assets": "tsx scripts/validate-assets.ts",
     "validate": "npm run validate:data && npm run validate:assets",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "qa:pacing": "tsx scripts/demo-pacing.ts"
   },
   "dependencies": {
-    "phaser": "3.90.0",
-    "simplex-noise": "^4.0.3"
+    "phaser": "3.90.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

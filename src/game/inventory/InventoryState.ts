@@ -10,11 +10,16 @@ export interface InventoryInit {
   ownedWeapons: readonly string[];
   activeWeapon: string;
   selectedSlotIndex?: number;
+  /**
+   * 能否进入快捷格；缺省全部可以。回血药剂等「只在背包中使用」的物品返回 false（设计 1.1 §13#1）。
+   */
+  isSlottable?: (itemId: string) => boolean;
 }
 
 export type AssignItemFailure =
   | 'invalid_slot'
   | 'item_not_owned'
+  | 'item_not_slottable'
   | 'item_already_slotted'
   | 'slot_occupied';
 
@@ -22,7 +27,11 @@ export type AssignItemResult =
   | { ok: true; slotIndex: number }
   | { ok: false; reason: AssignItemFailure };
 
-export type ReplaceItemFailure = 'invalid_slot' | 'item_not_owned' | 'item_already_slotted';
+export type ReplaceItemFailure =
+  | 'invalid_slot'
+  | 'item_not_owned'
+  | 'item_not_slottable'
+  | 'item_already_slotted';
 
 export type ReplaceItemResult =
   | { ok: true; slotIndex: number; replacedItemId: string | null }
@@ -50,6 +59,7 @@ export class InventoryState {
   private readonly ownedWeaponIds: readonly string[];
   private activeWeaponId: string;
   private revisionValue = 0;
+  private readonly slottable: (itemId: string) => boolean;
 
   constructor(init: InventoryInit) {
     this.slotCount = positiveInt(init.slotCount, 'slotCount');
@@ -82,6 +92,7 @@ export class InventoryState {
     }
     this.ownedWeaponIds = [...init.ownedWeapons];
     this.activeWeaponId = init.activeWeapon;
+    this.slottable = init.isSlottable ?? (() => true);
 
     this.quickSlots = Array.from({ length: this.slotCount }, () => null);
     const selectedSlot = init.selectedSlotIndex ?? 0;
@@ -124,6 +135,10 @@ export class InventoryState {
     return this.quickSlots.indexOf(itemId);
   }
 
+  isSlottable(itemId: string): boolean {
+    return this.slottable(itemId);
+  }
+
   selectSlot(slotIndex: number): boolean {
     if (!validSlotIndex(slotIndex, this.slotCount)) return false;
     if (this.selectedSlot !== slotIndex) {
@@ -155,13 +170,28 @@ export class InventoryState {
     return true;
   }
 
-  /** 调试补给/未来拾取入口；返回发放后的持有数量。 */
+  /** 发放入口（制作、拾取、回收、调试补给）；返回发放后的持有数量。快捷格填充另见 autoSlot。 */
   grantItem(itemId: string, count: number): number {
     positiveInt(count, 'grantItem.count');
     const next = (this.itemQuantities.get(itemId) ?? 0) + count;
     this.itemQuantities.set(itemId, next);
     this.revisionValue += 1;
     return next;
+  }
+
+  /**
+   * 设计 1.1 §3.2「获得道具只填空快捷格」：已在快捷格则返回原槽；否则放进第一个空槽；
+   * 没有空槽、未拥有或不可进快捷格时返回 -1（物品仍在背包），从不替换已有道具。
+   */
+  autoSlot(itemId: string): number {
+    const existing = this.quickSlots.indexOf(itemId);
+    if (existing >= 0) return existing;
+    if (!this.itemQuantities.has(itemId) || !this.slottable(itemId)) return -1;
+    const empty = this.quickSlots.indexOf(null);
+    if (empty < 0) return -1;
+    this.quickSlots[empty] = itemId;
+    this.revisionValue += 1;
+    return empty;
   }
 
   /** 只放入空槽；不替换、不移动已在其它槽的同名道具。 */
@@ -171,6 +201,9 @@ export class InventoryState {
     }
     if (!this.itemQuantities.has(itemId)) {
       return { ok: false, reason: 'item_not_owned' };
+    }
+    if (!this.slottable(itemId)) {
+      return { ok: false, reason: 'item_not_slottable' };
     }
     if (this.quickSlots[slotIndex] !== null) {
       return { ok: false, reason: 'slot_occupied' };
@@ -190,6 +223,9 @@ export class InventoryState {
     }
     if (!this.itemQuantities.has(itemId)) {
       return { ok: false, reason: 'item_not_owned' };
+    }
+    if (!this.slottable(itemId)) {
+      return { ok: false, reason: 'item_not_slottable' };
     }
     if (this.quickSlots.includes(itemId)) {
       return { ok: false, reason: 'item_already_slotted' };

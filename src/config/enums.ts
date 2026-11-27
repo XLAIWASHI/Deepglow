@@ -53,7 +53,6 @@ export const BEHAVIOR_STRATEGY_IDS = [
   'worm_crawl',
   'slime_hop',
   'skeleton_boss',
-  'reef_crab',
 ] as const;
 
 export const COMPONENT_IDS = [
@@ -137,8 +136,11 @@ export const SPRITE_SHEET_ALLOWED_IDS = [
   'effect_boss_warning_spike',
 ] as const;
 
-/** 两层资源外观/ID 可不同；本轮只登记兑换表引用到的稳定 ID。 */
-export const RESOURCE_IDS = ['cave_resource', 'ocean_resource'] as const;
+/**
+ * 本轮只登记兑换表引用到的稳定 ID。第二层永久不做（设计 1.1 §1），检查点 5（I33）删除无引用的 ocean_resource；
+ * 同批删除无引用的 BEHAVIOR_STRATEGY_IDS.reef_crab 与 BIOMES.ocean。
+ */
+export const RESOURCE_IDS = ['cave_resource'] as const;
 
 export const ATTR_GROUPS = [
   'physical',

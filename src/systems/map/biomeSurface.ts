@@ -4,8 +4,13 @@ import { layerOneDensityCount } from './mapConfig';
 import type { SeededRng } from './seededRandom';
 import { getThemeAt, type EcologicalTheme, type ThemeDistribution } from './themeDistribution';
 import { sampleTerrainNoise } from './terrainNoise';
+import { WATER_DISTANCE_UNREACHABLE, type WaterDistanceField } from './connectivity';
 
 export const SURFACE_ROCK = 0;
+/**
+ * I29 / 设计 1.1 §8：正式图不铺沙滩，地表规划不再产出 SURFACE_SAND。
+ * 编码与 'sand' 名称保留，只为让地表数组的编码与渲染层（fluorescentTerrain 选帧表，本检查点不改）保持兼容。
+ */
 export const SURFACE_SAND = 1;
 export const SURFACE_MOSS = 2;
 export const SURFACE_GRASS = 3;
@@ -43,14 +48,16 @@ export function biomeSurfaceAt(plan: BiomeSurfacePlan, xTiles: number, yTiles: n
   return SURFACE_NAMES[value] ?? null;
 }
 
-function nearWater(grid: TileCellGrid, x: number, y: number, radius: number): boolean {
-  for (let dy = -radius; dy <= radius; dy += 1) {
-    for (let dx = -radius; dx <= radius; dx += 1) {
-      const cell = grid.cellAt(x + dx, y + dy);
-      if (cell === CELL_DEEP_WATER || cell === CELL_SHALLOW_WATER) return true;
-    }
-  }
-  return false;
+/** 距水湿度：0 格为 1，配置尺度处降为 0；越界/不可走/不可达保持 0。 */
+export function normalizedWaterMoisture(
+  distance: WaterDistanceField,
+  xTiles: number,
+  yTiles: number,
+  ecology: EcologyConfig,
+): number {
+  const value = distance.distanceAt(xTiles, yTiles);
+  if (value === WATER_DISTANCE_UNREACHABLE || value < 0) return 0;
+  return Math.max(0, 1 - value / ecology.waterDistanceScaleTiles);
 }
 
 function surfaceForTheme(
@@ -68,13 +75,13 @@ function surfaceForTheme(
 export function planBiomeSurfaces(
   grid: TileCellGrid,
   themes: ThemeDistribution,
+  waterDistance: WaterDistanceField,
   config: LayerOneMapConfig,
   rng: SeededRng,
 ): BiomeSurfacePlan {
   const cells = new Uint8Array(grid.widthTiles * grid.heightTiles);
   const counts = emptyCounts();
   const ecologicalPool: TilePoint[] = [];
-  const beachWidth = rng.rangeInclusive(config.ecology.beachWidthTiles[0], config.ecology.beachWidthTiles[1]);
   const seed = rng.nextUint32() ^ config.noise.seedSalt;
 
   for (let y = 0; y < grid.heightTiles; y += 1) {
@@ -83,11 +90,15 @@ export function planBiomeSurfaces(
       let surface: number;
       if (cell === CELL_WALL) surface = SURFACE_WALL;
       else if (cell === CELL_DEEP_WATER || cell === CELL_SHALLOW_WATER) surface = SURFACE_WATER;
-      else if (cell === CELL_FLOOR && nearWater(grid, x, y, beachWidth)) surface = SURFACE_SAND;
       else if (cell === CELL_FLOOR) {
+        // 水边直接接草/苔/岩：距水只通过湿度场抬高生态等级，不再把近水带改写成沙滩。
+        const moisture = normalizedWaterMoisture(waterDistance, x, y, config.ecology);
         const coarse = sampleTerrainNoise(x, y, config.noise.ecologyScale, seed, config.noise);
         const fine = sampleTerrainNoise(x, y, config.noise.ecologyDetailScale, seed + 1013, config.noise);
-        surface = surfaceForTheme(getThemeAt(themes, x, y), coarse, fine, config.ecology);
+        const moistureBias = moisture * config.ecology.waterMoistureWeight;
+        const ecologicalCoarse = Math.max(0, Math.min(1, coarse + moistureBias));
+        const ecologicalFine = Math.max(0, Math.min(1, fine + moistureBias));
+        surface = surfaceForTheme(getThemeAt(themes, x, y), ecologicalCoarse, ecologicalFine, config.ecology);
         if (surface === SURFACE_MOSS || surface === SURFACE_GRASS) ecologicalPool.push({ xTiles: x, yTiles: y });
       } else surface = SURFACE_ROCK;
       cells[y * grid.widthTiles + x] = surface;

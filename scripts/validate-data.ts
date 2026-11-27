@@ -1,3 +1,4 @@
+import { SUPPLEMENTARY_ITEM_DEFINITIONS } from '../src/config/supplementaryItems';
 import { Validator } from '../src/config/validate';
 import { assetExists, loadDataBundle } from './lib/loadDataBundle';
 
@@ -10,7 +11,8 @@ function main(): number {
   const strictAssets = process.argv.includes('--strict-assets');
   const { bundle, missingFiles, unreadableFiles } = loadDataBundle();
 
-  const validator = new Validator(bundle, { strictAssets, assetExists });
+  // I31：源码补充道具定义（回血药剂）与 JSON 一起校验；data:build 迁移后改为一致性比对。
+  const validator = new Validator(bundle, { strictAssets, assetExists, supplementaryItems: SUPPLEMENTARY_ITEM_DEFINITIONS });
   const report = validator.run();
 
   for (const file of missingFiles) {

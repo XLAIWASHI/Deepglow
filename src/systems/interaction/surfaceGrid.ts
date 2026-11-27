@@ -156,6 +156,41 @@ export class SurfaceGrid {
     return changes;
   }
 
+  /** I03：油瓶的有限油量要在「半径内可覆盖的地面格 + 对象」之间分配，先数出可覆盖格。 */
+  walkableTilesInRadius(center: { x: number; y: number }, radiusPx: number): TileCoord[] {
+    return this.tilesInRadius(center, radiusPx).filter((tile) => this.grid.isWalkable(tile.x, tile.y));
+  }
+
+  /**
+   * I03：火区把覆盖油面当燃料烧：从半径内的油格按格平均扣除至多 amount 的油量，
+   * 返回实际扣除量（油派生燃料与油面同步减少，不算两份）。扣到 0 的格移除。
+   */
+  consumeOilInRadius(center: { x: number; y: number }, radiusPx: number, amount: number): number {
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const cells = this.tilesInRadius(center, radiusPx)
+      .map((tile) => this.oil.get(tileKey(tile.x, tile.y)))
+      .filter((cell): cell is OilCell => cell !== undefined && cell.amount > 0);
+    let remaining = amount;
+    let consumed = 0;
+    // 多轮均分：油少的格先烧干，剩余额度再分给其它格。
+    let active = cells;
+    while (remaining > 1e-9 && active.length > 0) {
+      const share = remaining / active.length;
+      const next: OilCell[] = [];
+      for (const cell of active) {
+        const take = Math.min(cell.amount, share);
+        cell.amount -= take;
+        remaining -= take;
+        consumed += take;
+        if (cell.amount <= 1e-9) this.oil.delete(tileKey(cell.x, cell.y));
+        else next.push(cell);
+      }
+      if (next.length === active.length && share <= 1e-9) break;
+      active = next;
+    }
+    return consumed;
+  }
+
   /** 过期冰层；玩家脚点所在的格先保留，离开后下个 tick 再恢复水面碰撞。 */
   expire(nowMs: number, protectedTile?: TileCoord): SurfaceChange[] {
     const changes: SurfaceChange[] = [];

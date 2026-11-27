@@ -28,18 +28,28 @@ import {
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
-import { generateHydrology, reinforceShoreline, type HydrologyResult } from './hydrology';
+import { generateHydrology, reinforceShoreline, waterSourcePoints, type HydrologyResult } from './hydrology';
 import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
 import { relaxCaveWalls } from './caveRelaxation';
 import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
-import { reachableMask, validateConnectivity } from './connectivity';
+import { distToWater, reachableMask, validateConnectivity, type WaterDistanceField } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
 import { placeNodes, type PlacedNode } from './nodePlacer';
 import { buildRouteGraph, type RouteEdge } from './routeGraph';
+import {
+  ContentOccupancy,
+  canPlace,
+  nearestPlaceable,
+  pickPlaceableCells,
+  pickWeightedObject,
+  place,
+  type PlacementQuery,
+  type PlacementRule,
+} from './contentPlacement';
 
 /**
  * 第一层地图生成编排（V1.0 口径）：节点位置、数量与连接关系全部由本局种子推导，
- * 唯一固定的是逻辑关系——每局必有补给腔（出生点）与 Boss 腔，且两者必然连通。
+ * 唯一固定的是逻辑关系——每局必有出生安全腔（内部兼容名 supply）与 Boss 腔，且两者必然连通。
  * 每次尝试都做「节点开阔度 + 4 邻域连通性 + 关键点位可达」校验，全部失败回退到与种子无关的固定布局。
  * 尺寸、区域、通路、湖泊、敌人、装饰与资源数量都来自配置，函数体内不出现地图尺寸字面量。
  */
@@ -62,11 +72,12 @@ export const LAYER_ONE_TERRAIN_PALETTE = {
 export const LAYER_ONE_FALLBACK_SEED = 0;
 
 const DECOR_OBJECT_IDS = ['glow_mushroom', 'crystal_cluster', 'ancient_rubble', 'bone_pile', 'metal_scrap'] as const;
-const SUPPLY_REWARD_ID = 'supply_exchange_generic';
 const ENEMY_PICK_SALT = 7919;
 const DECOR_PICK_SALT = 104729;
 const RESOURCE_PICK_SALT = 31337;
 const TIP_CONTENT_PICK_SALT = 1299709;
+const SPECIAL_PICK_SALT = 15485863;
+const PROP_PICK_SALT = 32452843;
 
 /** 生成结果里的节点：布局 + 半径 + 实际内壁面积，供内容分布、点位与诊断消费。 */
 export interface LayerOneNodeResult {
@@ -87,8 +98,6 @@ export interface LayerOneMapResult {
   readonly attempts: number;
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
-  readonly supplyChest: TilePoint;
-  readonly healPoint: TilePoint;
   readonly nodes: readonly LayerOneNodeResult[];
   readonly routes: readonly RouteEdge[];
   /** 干线通道骨架（环路不记录）：Step C 用来自证「通道自身弯曲」，不受洞穴轮廓干扰。 */
@@ -101,12 +110,22 @@ export interface LayerOneMapResult {
   readonly tipContents: readonly BranchTipContent[];
   /** 水系（Step E）：主湖 + 水道 + 桥/结冰点。 */
   readonly hydrology: HydrologyResult;
+  /** 全局清理与补岸线后的多源距水场；地表湿度只读这份快照。 */
+  readonly distToWater: WaterDistanceField;
   /** 生态主题（Step F）：幽暗岩窟 / 荧光菌林 / 地下水域的区域分布。 */
   readonly themes: ThemeDistribution;
   /** 沙滩、苔藓与草地式生态地表；只影响表现，不改变地面碰撞语义。 */
   readonly surface: BiomeSurfacePlan;
   readonly encounters: readonly EncounterDefinition[];
   readonly resourcePoints: readonly TilePoint[];
+  /** I10 / 设计 §13#8：Boss 死后出口位置——Boss 腔内、可达、能放下玩家碰撞体的地面格（离 Boss 落点最近）。 */
+  readonly exit: TilePoint;
+  /** Boss 落点：Boss 腔内离中心最近、能放下 Boss 碰撞体的格。 */
+  readonly bossSpawn: TilePoint;
+  /** I24：每局唯一的桃金史莱姆（种子决定的可达支路末端）；不计入 `encounters`。 */
+  readonly specialEncounter: SpecialEncounter | null;
+  /** I28：按面积/生态主题生成的交互物；同时写入 level.object_placements（instance_id 前缀 `prop_`）。 */
+  readonly props: readonly PropPlacement[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
   readonly caves: readonly PlacedCave[];
   readonly failures: readonly string[];
@@ -116,7 +135,21 @@ export interface LayerOneMapResult {
   readonly counts: ReturnType<TileCellGrid['counts']>;
 }
 
-export type BranchTipContentKind = 'resource' | 'encounter' | 'decor';
+/** `special`：该支路末端被每局唯一的桃金史莱姆占用（I24），不再放普通内容。 */
+export type BranchTipContentKind = 'resource' | 'encounter' | 'decor' | 'special';
+
+export interface SpecialEncounter extends EncounterDefinition {
+  /** branch_tip：落在支路末端；farthest_reachable：没有可用支路（回退布局）时取探索腔内从出生点走得最远的可放格。 */
+  readonly placement: 'branch_tip' | 'farthest_reachable';
+  readonly tipIndex: number | null;
+}
+
+export interface PropPlacement {
+  readonly instanceId: string;
+  readonly objectId: string;
+  readonly point: TilePoint;
+  readonly theme: string | null;
+}
 
 export interface BranchTipContent {
   readonly tipIndex: number;
@@ -133,13 +166,12 @@ interface Candidate {
   readonly branchTips: TilePoint[];
   readonly tipContents: BranchTipContent[];
   readonly hydrology: HydrologyResult;
+  readonly distToWater: WaterDistanceField;
   readonly themes: ThemeDistribution;
   readonly surface: BiomeSurfacePlan;
   readonly caves: PlacedCave[];
   readonly spawn: TilePoint;
   readonly bossGate: TilePoint;
-  readonly supplyChest: TilePoint;
-  readonly healPoint: TilePoint;
   readonly failures: string[];
   readonly reachableTiles: number;
   readonly mask: Uint8Array;
@@ -223,13 +255,12 @@ function buildCandidate(
       branchTips: [],
       tipContents: [],
       hydrology: { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 },
+      distToWater: distToWater(grid, []),
       themes: { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions: [], cells: new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255) },
       surface: emptyBiomeSurfacePlan(grid.widthTiles, grid.heightTiles),
       caves: [],
       spawn: { xTiles: 0, yTiles: 0 },
       bossGate: { xTiles: 0, yTiles: 0 },
-      supplyChest: { xTiles: 0, yTiles: 0 },
-      healPoint: { xTiles: 0, yTiles: 0 },
       failures,
       reachableTiles: 0,
       mask: new Uint8Array(0),
@@ -298,6 +329,7 @@ function buildCandidate(
   // 只回填微型岩岛，不再全图盲目加宽洞穴边缘；保留支路和自然裂隙的轮廓。
   if (!usedFallback) relaxCaveWalls(grid, config.marginTiles, config.caveRelaxation);
 
+  // `supply` 是迁移期内部兼容名：职责是出生安全腔（设计 1.1 §8），不再放补给箱/治疗点（I13）。
   const supply = nodeByRole(nodes, 'supply');
   const boss = nodeByRole(nodes, 'boss');
   const spawn = nearestFloorPoint(grid, supply.center, config.marginTiles);
@@ -308,15 +340,17 @@ function buildCandidate(
     const finalCounts = grid.counts();
     hydrology = {
       ...hydrology,
-      waterRatio: finalCounts.shallowWaterTiles / (grid.widthTiles * grid.heightTiles),
+      waterRatio: (finalCounts.shallowWaterTiles + finalCounts.deepWaterTiles) / (grid.widthTiles * grid.heightTiles),
     };
   }
+  // 距离场只在这里计算一次：主题/地表都读取清理与补岸线后的同一份水位快照。
+  const distToWaterField = distToWater(grid, waterSourcePoints(grid));
   const themes: ThemeDistribution = usedFallback
     ? { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions: [], cells: new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255) }
     : distributeThemes(grid, config, rng);
   const surface = usedFallback
     ? emptyBiomeSurfacePlan(grid.widthTiles, grid.heightTiles)
-    : planBiomeSurfaces(grid, themes, config, rng);
+    : planBiomeSurfaces(grid, themes, distToWaterField, config, rng);
 
   for (const node of nodes) {
     const open = countOpenTiles(grid, node.interior);
@@ -328,17 +362,13 @@ function buildCandidate(
     }
   }
 
-  const supplyChest = nearestFloorPoint(grid, offset(spawn, 0, -3), config.marginTiles);
-  const healPoint = nearestFloorPoint(grid, offset(spawn, 0, 3), config.marginTiles);
   // Boss 场入口 = Boss 腔南侧边缘最近的可行走格；击败 Boss 后出口在这里生成（D29）。
   const bossGate = nearestFloorPoint(grid, offset(boss.center, 0, boss.radiusTiles), config.marginTiles);
 
   const required = [
-    { label: '补给箱', ...supplyChest },
-    { label: '治疗点', ...healPoint },
     { label: 'Boss 场入口', ...bossGate },
   ];
-  const report = validateConnectivity(grid, { label: '补给区出生点', ...spawn }, required);
+  const report = validateConnectivity(grid, { label: '出生安全腔出生点', ...spawn }, required);
   const mask = report.ok ? reachableMask(grid, spawn.xTiles, spawn.yTiles) : new Uint8Array(0);
 
   // 支路末端必须从出生点可达：不可达的末端 = 走不进去的假死路，整张图回退重试。
@@ -359,13 +389,12 @@ function buildCandidate(
     branchTips,
     tipContents: [],
     hydrology,
+    distToWater: distToWaterField,
     themes,
     surface,
     caves,
     spawn,
     bossGate,
-    supplyChest,
-    healPoint,
     failures: [...failures, ...report.failures],
     reachableTiles: report.reachableTiles,
     mask,
@@ -373,24 +402,101 @@ function buildCandidate(
   };
 }
 
+function placementRules(config: LayerOneMapConfig) {
+  const footprint = config.placement.footprintTiles;
+  const rule = (
+    kind: PlacementRule['kind'],
+    footprintTiles: number,
+    options: Partial<Omit<PlacementRule, 'kind' | 'footprintTiles'>> = {},
+  ): PlacementRule => ({
+    kind,
+    footprintTiles,
+    footprintWalkable: options.footprintWalkable ?? true,
+    requireFloor: options.requireFloor ?? false,
+    minSpawnDistancePx: options.minSpawnDistancePx ?? 0,
+    allowSameKindOverlap: options.allowSameKindOverlap ?? false,
+  });
+  return {
+    spawn: rule('spawn', config.placement.spawnClearanceTiles, { footprintWalkable: false }),
+    boss: rule('boss', footprint.boss),
+    exit: rule('exit', footprint.exit, { requireFloor: true }),
+    exitRelaxed: rule('exit', footprint.exit),
+    enemy: rule('enemy', footprint.enemy, { minSpawnDistancePx: config.placement.spawnEnemyExclusionPx }),
+    prop: rule('prop', footprint.prop, { requireFloor: true }),
+    resource: rule('resource', footprint.resource, { requireFloor: true }),
+    // 装饰不是实体：只检查锚点格；体型方块只用于和异类内容互相避让，同类装饰可以成簇。
+    decor: rule('decor', footprint.decor, { footprintWalkable: false, requireFloor: true, allowSameKindOverlap: true }),
+  } as const;
+}
+
+type PlacementRules = ReturnType<typeof placementRules>;
+
+/**
+ * 内容落位（检查点 4a）：所有内容共用一张占用图，按「出生空位 → Boss 落点 → 出口 → 桃金 → 支路末端内容 →
+ * 遭遇 → 交互物 → 资源 → 装饰」的顺序落位；每类按体型方块检查可走/可达，敌人额外避开出生安全腔（I40），
+ * 异类方块互不相交（I28）。各类仍用各自的派生随机流，因此同 seed 完全复现。
+ */
 function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate, attempts: number): LayerOneMapResult {
-  const encounters = pickEncounters(config, candidate, mixSeeds(seed, ENEMY_PICK_SALT));
-  const decorRng = new SeededRng(mixSeeds(seed, DECOR_PICK_SALT + 1));
-  const decorCells = pickClusteredDecorCells(config, candidate, mixSeeds(seed, DECOR_PICK_SALT));
+  const rules = placementRules(config);
+  const query: PlacementQuery = {
+    grid: candidate.grid,
+    mask: candidate.mask,
+    spawn: candidate.spawn,
+    tileSize: config.tileSize,
+  };
+  const occupancy = new ContentOccupancy(candidate.grid.widthTiles, candidate.grid.heightTiles);
+  place(occupancy, candidate.spawn, rules.spawn);
+
+  const bossNode = nodeByRole(candidate.nodes, 'boss');
+  const bossSpawn = place(
+    occupancy,
+    nearestPlaceable(query, occupancy, bossNode.interior, bossNode.center, rules.boss) ?? bossNode.center,
+    rules.boss,
+  );
+  // §13#8：出口在 Boss 战区域内；优先 3×3 地面，退一步允许浅水，再不行才退回 Boss 场入口（只出现在无解的极端图）。
+  const exitCell =
+    nearestPlaceable(query, occupancy, bossNode.interior, bossSpawn, rules.exit) ??
+    nearestPlaceable(query, occupancy, bossNode.interior, bossSpawn, rules.exitRelaxed) ??
+    candidate.bossGate;
+  const exit = place(occupancy, exitCell, rules.exit);
+
+  const specialEncounter = placeSpecialEncounter(config, candidate, query, occupancy, rules, mixSeeds(seed, SPECIAL_PICK_SALT));
+  // 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）；桃金占用的末端标 special。
+  const tipContents = placeTipContents(
+    config,
+    candidate,
+    query,
+    occupancy,
+    rules,
+    mixSeeds(seed, TIP_CONTENT_PICK_SALT),
+    specialEncounter,
+  );
+  const encounters = pickEncounters(config, candidate, query, occupancy, rules.enemy, mixSeeds(seed, ENEMY_PICK_SALT));
+  const props = pickProps(config, candidate, query, occupancy, rules.prop, mixSeeds(seed, PROP_PICK_SALT));
   const resourcePoints = pickContentCells(
     config,
     candidate,
+    query,
+    occupancy,
+    rules.resource,
     config.content.resourcePointsPerThousandTiles,
     mixSeeds(seed, RESOURCE_PICK_SALT),
     ['hub', 'minor'],
   );
+  const decorRng = new SeededRng(mixSeeds(seed, DECOR_PICK_SALT + 1));
+  const decorCells = pickClusteredDecorCells(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, DECOR_PICK_SALT));
 
-  // 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）。
-  const tipContents = placeTipContents(config, candidate, mixSeeds(seed, TIP_CONTENT_PICK_SALT));
-
-  const chest = pointToLevel(candidate.supplyChest);
+  // I13：正式设计 1.1 删除地图补给点/补给箱/治疗点，不再生成 supply_station 放置与 supply_points。
+  // I28：交互物按面积/主题生成（prop_），不再由 GameScene 在前六个遭遇点硬塞。
   const objectPlacements: ObjectPlacement[] = [
-    { instance_id: 'supply_chest', definition_id: 'supply_station', x_tiles: chest.x_tiles, y_tiles: chest.y_tiles },
+    ...props.map(
+      (prop): ObjectPlacement => ({
+        instance_id: prop.instanceId,
+        definition_id: prop.objectId,
+        x_tiles: prop.point.xTiles,
+        y_tiles: prop.point.yTiles,
+      }),
+    ),
     ...decorCells.map(
       (cell, index): ObjectPlacement => ({
         instance_id: `decor_${index + 1}`,
@@ -448,13 +554,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     rows: candidate.grid.toRows(LAYER_ONE_TERRAIN_PALETTE),
     spawn: pointToLevel(candidate.spawn),
     entry: pointToLevel(candidate.spawn),
-    exit: pointToLevel(candidate.bossGate),
-    goal: pointToLevel(nodeByRole(candidate.nodes, 'boss').center),
+    exit: pointToLevel(exit),
+    goal: pointToLevel(bossSpawn),
     object_placements: objectPlacements,
-    encounters: [...encounters, ...tipEncounters],
-    supply_points: [
-      { id: 'supply_station_main', x_tiles: chest.x_tiles, y_tiles: chest.y_tiles, reward_id: SUPPLY_REWARD_ID },
+    encounters: [
+      ...encounters,
+      ...tipEncounters,
+      ...(specialEncounter ? [encounterDefinitionOf(specialEncounter)] : []),
     ],
+    supply_points: [],
     random_points: [],
     initial_map_state: { terrain_overrides: [], timers: [] },
     certainty: 'tbd',
@@ -472,8 +580,6 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     attempts,
     spawn: candidate.spawn,
     bossGate: candidate.bossGate,
-    supplyChest: candidate.supplyChest,
-    healPoint: candidate.healPoint,
     nodes: candidate.nodes,
     routes: candidate.routes,
     trunkSpines: candidate.trunkSpines,
@@ -481,10 +587,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     branchTips: candidate.branchTips,
     tipContents,
     hydrology: candidate.hydrology,
+    distToWater: candidate.distToWater,
     themes: candidate.themes,
     surface: candidate.surface,
     encounters: [...encounters, ...tipEncounters],
     resourcePoints: [...resourcePoints, ...tipResources],
+    exit,
+    bossSpawn,
+    specialEncounter,
+    props,
     caves: candidate.caves,
     failures: candidate.failures,
     reachableTiles: candidate.reachableTiles,
@@ -493,11 +604,74 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
   };
 }
 
+function encounterDefinitionOf(special: SpecialEncounter): EncounterDefinition {
+  return {
+    encounter_id: special.encounter_id,
+    enemy_ids: [...special.enemy_ids],
+    x_tiles: special.x_tiles,
+    y_tiles: special.y_tiles,
+    repeatable: special.repeatable,
+  };
+}
+
+function inRect(rect: TileRect, point: TilePoint): boolean {
+  return (
+    point.xTiles >= rect.xTiles && point.yTiles >= rect.yTiles &&
+    point.xTiles < rect.xTiles + rect.widthTiles && point.yTiles < rect.yTiles + rect.heightTiles
+  );
+}
+
+/** 节点内的普通内容格：地面、离腔体中心至少 minDistanceFromCenter（曼哈顿），与旧 pickCells 口径一致。 */
+function interiorCellFilter(candidate: Candidate, interior: TileRect, minDistanceFromCenter: number) {
+  const center = rectCenter(interior);
+  return (cell: TilePoint): boolean =>
+    candidate.grid.cellAt(cell.xTiles, cell.yTiles) === CELL_FLOOR &&
+    Math.abs(cell.xTiles - center.xTiles) + Math.abs(cell.yTiles - center.yTiles) >= minDistanceFromCenter;
+}
+
+/**
+ * 按节点配额落位；某节点放不下（例如大半落在出生安全腔里）时，差额按节点面积从大到小挪到其他宿主节点，
+ * 保证按面积推导的总数不因安全区/体型约束而悄悄变少（实在没有合法格才会不足额）。
+ */
+function placeByQuota(
+  hostNodes: readonly LayerOneNodeResult[],
+  quota: ReadonlyMap<string, number>,
+  pick: (node: LayerOneNodeResult, count: number) => TilePoint[],
+): Array<{ node: LayerOneNodeResult; cell: TilePoint }> {
+  const placed: Array<{ node: LayerOneNodeResult; cell: TilePoint }> = [];
+  let deficit = 0;
+  for (const node of hostNodes) {
+    const wanted = quota.get(node.id) ?? 0;
+    if (wanted <= 0) continue;
+    const cells = pick(node, wanted);
+    for (const cell of cells) placed.push({ node, cell });
+    deficit += wanted - cells.length;
+  }
+  if (deficit <= 0) return placed;
+  const byArea = [...hostNodes].sort(
+    (a, b) => b.interior.widthTiles * b.interior.heightTiles - a.interior.widthTiles * a.interior.heightTiles || a.id.localeCompare(b.id),
+  );
+  for (const node of byArea) {
+    if (deficit <= 0) break;
+    const cells = pick(node, deficit);
+    for (const cell of cells) placed.push({ node, cell });
+    deficit -= cells.length;
+  }
+  return placed;
+}
+
 /**
  * 敌人遭遇点按节点面积分配：总条数由「每千格密度」推导，再按各节点内壁面积做最大余数法，
- * Boss 腔额外拿到 `bossFieldEnemies` 条。因此敌人天然聚集在洞穴里、数量随地图尺寸伸缩。
+ * Boss 腔额外拿到 `bossFieldEnemies` 条。落位按敌人体型方块、出生安全腔与跨类型占用检查（I28/I40）。
  */
-function pickEncounters(config: LayerOneMapConfig, candidate: Candidate, rngSeed: number): EncounterDefinition[] {
+function pickEncounters(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
+  rngSeed: number,
+): EncounterDefinition[] {
   const rng = new SeededRng(rngSeed);
   const hostNodes = candidate.nodes.filter((node) => node.role !== 'supply');
   const exploratory = layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
@@ -505,46 +679,82 @@ function pickEncounters(config: LayerOneMapConfig, candidate: Candidate, rngSeed
   const boss = nodeByRole(candidate.nodes, 'boss');
   quota.set(boss.id, (quota.get(boss.id) ?? 0) + config.content.bossFieldEnemies);
 
-  const encounters: EncounterDefinition[] = [];
-  let rotation = 0;
-  for (const node of hostNodes) {
-    const count = quota.get(node.id) ?? 0;
-    if (count <= 0) continue;
-    const picked = pickCells(candidate, node.interior, count, rng, 3);
-    for (let index = 0; index < picked.length; index += 1) {
-      const cell = picked[index];
-      const enemyId = config.enemies.enemyIds[rotation % config.enemies.enemyIds.length];
-      rotation += 1;
-      if (!cell || !enemyId) continue;
-      encounters.push({
-        encounter_id: `enc_${node.id}_${index + 1}`,
-        enemy_ids: [enemyId],
-        x_tiles: cell.xTiles,
-        y_tiles: cell.yTiles,
-        repeatable: false,
-      });
-    }
-  }
-  return encounters;
+  const placed = placeByQuota(hostNodes, quota, (node, count) =>
+    pickPlaceableCells(query, occupancy, node.interior, count, rule, rng, interiorCellFilter(candidate, node.interior, 3)),
+  );
+  const perNode = new Map<string, number>();
+  return placed.map(({ node, cell }, rotation) => {
+    const index = (perNode.get(node.id) ?? 0) + 1;
+    perNode.set(node.id, index);
+    return {
+      encounter_id: `enc_${node.id}_${index}`,
+      enemy_ids: [config.enemies.enemyIds[rotation % config.enemies.enemyIds.length] ?? 'glow_beetle'],
+      x_tiles: cell.xTiles,
+      y_tiles: cell.yTiles,
+      repeatable: false,
+    };
+  });
+}
+
+/** I28：交互物按面积配额落在 hub/minor 探索腔，对象按落点生态主题的权重池抽取。 */
+function pickProps(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
+  rngSeed: number,
+): PropPlacement[] {
+  const rng = new SeededRng(rngSeed);
+  const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
+  const quota = allocateByArea(hostNodes, layerOneDensityCount(config, config.interactables.perThousandTiles));
+  const placed = placeByQuota(hostNodes, quota, (node, count) =>
+    pickPlaceableCells(query, occupancy, node.interior, count, rule, rng, interiorCellFilter(candidate, node.interior, 2)),
+  );
+  const pools = config.interactables.themePools;
+  return placed.map(({ cell }, index) => {
+    const theme = getThemeAt(candidate.themes, cell.xTiles, cell.yTiles);
+    const pool = (theme ? pools[theme] : undefined) ?? pools.default;
+    return {
+      instanceId: `prop_${index + 1}`,
+      objectId: pickWeightedObject(pool, rng) ?? pickWeightedObject(pools.default, rng) ?? 'spring',
+      point: cell,
+      theme,
+    };
+  });
 }
 
 function pickClusteredDecorCells(
   config: LayerOneMapConfig,
   candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
   rngSeed: number,
 ): TilePoint[] {
   const rng = new SeededRng(rngSeed);
   const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
   const quota = allocateByArea(hostNodes, layerOneDensityCount(config, config.content.decorPerThousandTiles));
   const cells: TilePoint[] = [];
-  const taken = new Set<number>();
+  const accept = (point: TilePoint): boolean => {
+    if (!canPlace(query, occupancy, point, rule)) return false;
+    cells.push(place(occupancy, point, rule));
+    return true;
+  };
+  const scanFill = (node: LayerOneNodeResult, wanted: number): number => {
+    let added = 0;
+    for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles && added < wanted; y += 1) {
+      for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles && added < wanted; x += 1) {
+        if (accept({ xTiles: x, yTiles: y })) added += 1;
+      }
+    }
+    return added;
+  };
+  let deficit = 0;
   for (const node of hostNodes) {
     const wanted = quota.get(node.id) ?? 0;
     if (wanted <= 0) continue;
-    const clusters = candidate.surface.decorClusters.filter((cluster) =>
-      cluster.point.xTiles >= node.interior.xTiles && cluster.point.xTiles < node.interior.xTiles + node.interior.widthTiles &&
-      cluster.point.yTiles >= node.interior.yTiles && cluster.point.yTiles < node.interior.yTiles + node.interior.heightTiles,
-    );
+    const clusters = candidate.surface.decorClusters.filter((cluster) => inRect(node.interior, cluster.point));
     for (let index = clusters.length - 1; index > 0; index -= 1) {
       const swap = rng.intBelow(index + 1);
       const temp = clusters[index];
@@ -562,10 +772,9 @@ function pickClusteredDecorCells(
       const nearby: TilePoint[] = [];
       for (let y = cluster.point.yTiles - radius; y <= cluster.point.yTiles + radius; y += 1) {
         for (let x = cluster.point.xTiles - radius; x <= cluster.point.xTiles + radius; x += 1) {
-          if (x < node.interior.xTiles || y < node.interior.yTiles || x >= node.interior.xTiles + node.interior.widthTiles || y >= node.interior.yTiles + node.interior.heightTiles) continue;
-          const index = y * candidate.grid.widthTiles + x;
-          if (taken.has(index) || candidate.mask[index] !== 1 || candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
-          nearby.push({ xTiles: x, yTiles: y });
+          const point = { xTiles: x, yTiles: y };
+          if (!inRect(node.interior, point) || !canPlace(query, occupancy, point, rule)) continue;
+          nearby.push(point);
         }
       }
       nearby.sort((a, b) =>
@@ -574,22 +783,15 @@ function pickClusteredDecorCells(
       );
       for (const point of nearby.slice(0, clusterSize)) {
         if (cells.length - before >= wanted) break;
-        const index = point.yTiles * candidate.grid.widthTiles + point.xTiles;
-        if (taken.has(index)) continue;
-        taken.add(index);
-        cells.push(point);
+        accept(point);
       }
     }
-    if (cells.length - before < wanted) {
-      for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles && cells.length - before < wanted; y += 1) {
-        for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles && cells.length - before < wanted; x += 1) {
-          const index = y * candidate.grid.widthTiles + x;
-          if (taken.has(index) || candidate.mask[index] !== 1 || candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
-          taken.add(index);
-          cells.push({ xTiles: x, yTiles: y });
-        }
-      }
-    }
+    const missing = wanted - (cells.length - before);
+    if (missing > 0) deficit += missing - scanFill(node, missing);
+  }
+  for (const node of hostNodes) {
+    if (deficit <= 0) break;
+    deficit -= scanFill(node, deficit);
   }
   return cells;
 }
@@ -598,31 +800,29 @@ function decorDefinitionFor(candidate: Candidate, point: TilePoint, rng: SeededR
   const surface = biomeSurfaceAt(candidate.surface, point.xTiles, point.yTiles);
   const theme = getThemeAt(candidate.themes, point.xTiles, point.yTiles);
   let pool: readonly string[] = DECOR_OBJECT_IDS;
+  // I29：正式图不再有沙滩地表，旧「沙滩配骨堆/残骸」分支随之删除。
   if (surface === 'grass' || surface === 'moss') pool = ['glow_mushroom', 'crystal_cluster', 'ancient_rubble'];
-  else if (surface === 'sand') pool = ['bone_pile', 'ancient_rubble', 'metal_scrap'];
   else if (theme === 'underground_water') pool = ['crystal_cluster', 'metal_scrap', 'ancient_rubble'];
   return rng.pick(pool) ?? 'crystal_cluster';
 }
 
-/** 装饰与资源点只落在探索节点，模块 4/5 之前不进交互逻辑，仅保证点位可达。 */
+/** 资源点只落在探索节点；按资源体型、跨类型占用检查，且必须从出生点可达。 */
 function pickContentCells(
   config: LayerOneMapConfig,
   candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
   perThousandTiles: number,
   rngSeed: number,
   roles: readonly NodeRole[],
 ): TilePoint[] {
   const rng = new SeededRng(rngSeed);
   const hostNodes = candidate.nodes.filter((node) => roles.includes(node.role));
-  const total = layerOneDensityCount(config, perThousandTiles);
-  const quota = allocateByArea(hostNodes, total);
-  const cells: TilePoint[] = [];
-  for (const node of hostNodes) {
-    const count = quota.get(node.id) ?? 0;
-    if (count <= 0) continue;
-    cells.push(...pickCells(candidate, node.interior, count, rng, 2));
-  }
-  return cells;
+  const quota = allocateByArea(hostNodes, layerOneDensityCount(config, perThousandTiles));
+  return placeByQuota(hostNodes, quota, (node, count) =>
+    pickPlaceableCells(query, occupancy, node.interior, count, rule, rng, interiorCellFilter(candidate, node.interior, 2)),
+  ).map(({ cell }) => cell);
 }
 
 /** 最大余数法：先按面积比例取整，再把余下的名额给小数部分最大的节点，保证总数不多不少。 */
@@ -661,65 +861,88 @@ function allocateByArea(nodes: readonly LayerOneNodeResult[], total: number): Ma
 }
 
 /**
- * 内容点位只从「节点内、离节点中心足够远、且从出生点可达的地板格」里取，
- * 因此敌人、装饰与资源天然不会被地形封死，也不会落进深水。
- * 随机不足额时按扫描顺序补齐，保证配额一定被满足。
+ * I24：桃金史莱姆每局一只，在「能放下敌人体型、在出生安全腔外」的支路末端里按种子抽一个。
+ * 回退布局没有支路时，取 hub/minor 探索腔中从出生点步行距离最远的可放格（工程值，登记于问题清单 §6）。
  */
-function pickCells(
+function placeSpecialEncounter(
+  config: LayerOneMapConfig,
   candidate: Candidate,
-  interior: TileRect,
-  count: number,
-  rng: SeededRng,
-  minDistanceFromCenter: number,
-): TilePoint[] {
-  const center = rectCenter(interior);
-  const pool: TilePoint[] = [];
-  for (let y = interior.yTiles; y < interior.yTiles + interior.heightTiles; y += 1) {
-    for (let x = interior.xTiles; x < interior.xTiles + interior.widthTiles; x += 1) {
-      if (candidate.grid.cellAt(x, y) !== CELL_FLOOR) continue;
-      if (Math.abs(x - center.xTiles) + Math.abs(y - center.yTiles) < minDistanceFromCenter) continue;
-      if (candidate.mask[y * candidate.grid.widthTiles + x] !== 1) continue;
-      pool.push({ xTiles: x, yTiles: y });
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rules: PlacementRules,
+  rngSeed: number,
+): SpecialEncounter | null {
+  const rng = new SeededRng(rngSeed);
+  const base = {
+    encounter_id: config.specialEnemy.encounterId,
+    enemy_ids: [config.specialEnemy.enemyId],
+    repeatable: false,
+  };
+  const options: Array<{ tipIndex: number; point: TilePoint }> = [];
+  candidate.branchTips.forEach((tip, tipIndex) => {
+    const point = pickTipContentPoint(query, occupancy, tip, config.branches.tipContentRadiusTiles, rules.enemy);
+    if (point) options.push({ tipIndex, point });
+  });
+  const chosen = rng.pick(options);
+  if (chosen) {
+    place(occupancy, chosen.point, rules.enemy);
+    return { ...base, x_tiles: chosen.point.xTiles, y_tiles: chosen.point.yTiles, placement: 'branch_tip', tipIndex: chosen.tipIndex };
+  }
+
+  const walk = distToWater(candidate.grid, [candidate.spawn]);
+  let best: TilePoint | null = null;
+  let bestDistance = -1;
+  for (const node of candidate.nodes) {
+    if (node.role !== 'hub' && node.role !== 'minor') continue;
+    for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles; y += 1) {
+      for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles; x += 1) {
+        const distance = walk.distanceAt(x, y);
+        if (distance <= bestDistance) continue;
+        const cell = { xTiles: x, yTiles: y };
+        if (!canPlace(query, occupancy, cell, rules.enemy)) continue;
+        best = cell;
+        bestDistance = distance;
+      }
     }
   }
-  const wanted = Math.min(count, pool.length);
-  const taken = new Set<number>();
-  const picked: TilePoint[] = [];
-  let guard = 0;
-  while (picked.length < wanted && guard < wanted * 40 + 40) {
-    guard += 1;
-    const index = rng.intBelow(pool.length);
-    if (taken.has(index)) continue;
-    taken.add(index);
-    const cell = pool[index];
-    if (cell) picked.push(cell);
-  }
-  for (let index = 0; index < pool.length && picked.length < wanted; index += 1) {
-    if (taken.has(index)) continue;
-    const cell = pool[index];
-    if (cell) picked.push(cell);
-  }
-  return picked;
+  if (!best) return null;
+  place(occupancy, best, rules.enemy);
+  return { ...base, x_tiles: best.xTiles, y_tiles: best.yTiles, placement: 'farthest_reachable', tipIndex: null };
 }
 
 /**
  * 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）。
- * 在末端小腔内搜索可行走格，按轮换顺序分配三种内容类型，确保每条支路都有探索价值。
+ * 在末端小腔内按对应内容的体型规则搜索；遭遇点放不下（太窄或离出生点太近）时改放资源，仍无合法格就留空。
  */
 function placeTipContents(
   config: LayerOneMapConfig,
   candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rules: PlacementRules,
   rngSeed: number,
+  special: SpecialEncounter | null,
 ): BranchTipContent[] {
   const rng = new SeededRng(rngSeed);
   const contents: BranchTipContent[] = [];
   const kinds: BranchTipContentKind[] = ['resource', 'encounter', 'decor'];
+  const ruleFor = (kind: BranchTipContentKind): PlacementRule =>
+    kind === 'encounter' ? rules.enemy : kind === 'decor' ? rules.decor : rules.resource;
   for (let index = 0; index < candidate.branchTips.length; index += 1) {
     const tip = candidate.branchTips[index];
     if (!tip) continue;
-    const kind = kinds[index % kinds.length] ?? 'resource';
-    const point = pickTipContentPoint(candidate, tip, config.branches.tipContentRadiusTiles);
+    if (special && special.tipIndex === index) {
+      contents.push({ tipIndex: index, point: { xTiles: special.x_tiles, yTiles: special.y_tiles }, kind: 'special' });
+      continue;
+    }
+    let kind = kinds[index % kinds.length] ?? 'resource';
+    let point = pickTipContentPoint(query, occupancy, tip, config.branches.tipContentRadiusTiles, ruleFor(kind));
+    if (!point && kind === 'encounter') {
+      kind = 'resource';
+      point = pickTipContentPoint(query, occupancy, tip, config.branches.tipContentRadiusTiles, ruleFor(kind));
+    }
     if (point) {
+      place(occupancy, point, ruleFor(kind));
       contents.push({ tipIndex: index, point, kind });
     }
   }
@@ -737,28 +960,23 @@ function placeTipContents(
 }
 
 /**
- * 在末端小腔内找一个可行走格作为内容点：优先末端点本身，否则在搜索半径内螺旋搜索。
- * 找不到就返回 null（这条支路没有内容点，但不会导致生成失败）。
+ * 在末端小腔内找一个满足落位规则的格作为内容点：优先末端点本身，否则在搜索半径内由内向外逐圈搜索。
+ * 找不到就返回 null（这条支路没有该类内容点，但不会导致生成失败）。
  */
-function pickTipContentPoint(candidate: Candidate, tip: TilePoint, radius: number): TilePoint | null {
-  if (
-    candidate.grid.isWalkable(tip.xTiles, tip.yTiles) &&
-    candidate.mask[tip.yTiles * candidate.grid.widthTiles + tip.xTiles] === 1
-  ) {
-    return tip;
-  }
+function pickTipContentPoint(
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  tip: TilePoint,
+  radius: number,
+  rule: PlacementRule,
+): TilePoint | null {
+  if (canPlace(query, occupancy, tip, rule)) return tip;
   for (let r = 1; r <= radius; r += 1) {
     for (let dy = -r; dy <= r; dy += 1) {
       for (let dx = -r; dx <= r; dx += 1) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        const x = tip.xTiles + dx;
-        const y = tip.yTiles + dy;
-        if (
-          candidate.grid.isWalkable(x, y) &&
-          candidate.mask[y * candidate.grid.widthTiles + x] === 1
-        ) {
-          return { xTiles: x, yTiles: y };
-        }
+        const cell = { xTiles: tip.xTiles + dx, yTiles: tip.yTiles + dy };
+        if (canPlace(query, occupancy, cell, rule)) return cell;
       }
     }
   }
@@ -767,7 +985,7 @@ function pickTipContentPoint(candidate: Candidate, tip: TilePoint, radius: numbe
 
 /**
  * 从 target 起找最近的可行走格：节点位置随机后，固定偏移可能落在岩壁或深水上，
- * 因此关键点位（出生点/补给箱/治疗点/Boss 入口）一律按「就近吸附到地板」处理。
+ * 因此关键点位（出生点/Boss 入口）一律按「就近吸附到地板」处理。
  */
 function nearestFloorPoint(grid: TileCellGrid, target: TilePoint, marginTiles: number): TilePoint {
   if (grid.isWalkable(target.xTiles, target.yTiles)) return target;

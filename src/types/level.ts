@@ -1,6 +1,7 @@
 import type { ConfigFile, DesignProvenance } from './common';
 
-export const BIOMES = ['cave', 'ocean'] as const;
+/** 只有第一层洞穴（设计 1.1 §1：第二层永久不做；I33 删除无引用的 ocean）。 */
+export const BIOMES = ['cave'] as const;
 export type Biome = (typeof BIOMES)[number];
 
 export interface TilePoint {

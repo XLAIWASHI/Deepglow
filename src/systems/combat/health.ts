@@ -4,6 +4,12 @@ export interface DamageResult {
   died: boolean;
 }
 
+export interface HealResult {
+  hp: number;
+  /** 实际回复量（受最大生命截断）。 */
+  healed: number;
+}
+
 export class Damageable {
   readonly maxHp: number;
   private hpValue: number;
@@ -32,6 +38,20 @@ export class Damageable {
     const appliedDamage = this.hpValue - nextHp;
     this.hpValue = nextHp;
     return { hp: this.hpValue, appliedDamage, died: this.hpValue === 0 };
+  }
+
+  /**
+   * 回复生命：只对存活目标生效，不超过最大生命；非法/非正数不生效。返回实际回复量。
+   * 死亡后不能靠回复复活（重开才恢复）。
+   */
+  heal(amount: number): HealResult {
+    if (!Number.isFinite(amount) || amount <= 0 || !this.alive) {
+      return { hp: this.hpValue, healed: 0 };
+    }
+    const nextHp = Math.min(this.maxHp, this.hpValue + amount);
+    const healed = nextHp - this.hpValue;
+    this.hpValue = nextHp;
+    return { hp: this.hpValue, healed };
   }
 
   reset(): void {
@@ -98,6 +118,11 @@ export class PlayerHealth {
       blocked: result.appliedDamage === 0,
       invulnerableUntilMs: this.invulnerableUntilMs,
     };
+  }
+
+  /** 回复生命（背包回血药剂，I15）：不超过最大生命，不影响无敌帧。 */
+  heal(amount: number): HealResult {
+    return this.damageable.heal(amount);
   }
 
   reset(): void {

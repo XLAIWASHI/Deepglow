@@ -119,10 +119,29 @@ describe('玩家生命与无敌帧', () => {
   });
 });
 
+describe('回复生命（I15）', () => {
+  it('不超过最大生命，非法/非正数与死亡后不生效，不影响无敌帧', () => {
+    const health = new PlayerHealth(100);
+    expect(health.heal(30)).toEqual({ hp: 100, healed: 0 });
+    health.tryDamage(45, 0);
+    const invulnerableUntil = health.invulnerableUntil;
+    expect(health.heal(30)).toEqual({ hp: 85, healed: 30 });
+    expect(health.heal(30)).toEqual({ hp: 100, healed: 15 });
+    expect(health.invulnerableUntil).toBe(invulnerableUntil);
+    health.tryDamage(10, 10_000);
+    expect(health.heal(Number.NaN)).toEqual({ hp: 90, healed: 0 });
+    expect(health.heal(-5)).toEqual({ hp: 90, healed: 0 });
+    health.tryDamage(1000, 20_000);
+    expect(health.alive).toBe(false);
+    expect(health.heal(50)).toEqual({ hp: 0, healed: 0 });
+  });
+});
+
 describe('RunState 重开', () => {
   it('重开后满血、默认库存重建、时间清零、解除隐藏', () => {
     const run = new RunState();
-    run.inventory.assignItemToSlot('fire_bottle', 0);
+    for (let index = 0; index < 3; index += 1) run.inventory.consumeOne('fire_bottle');
+    expect(run.inventory.slots[0]).toBeNull();
     run.inventory.toggleWeapon();
     run.advance(250);
     run.markHidden();
@@ -138,10 +157,12 @@ describe('RunState 重开', () => {
     expect(run.health.alive).toBe(true);
     expect(run.health.invulnerableUntil).toBe(0);
     expect(run.inventory).not.toBe(previousInventory);
-    expect(run.inventory.slots).toEqual([null, null, null, null, null, null]);
+    expect(run.inventory.slots).toEqual(['fire_bottle', 'ice_bottle', 'bomb', 'bowling_ball', null, null]);
     expect(run.inventory.currentWeapon).toBe('pistol');
     expect(run.inventory.ownedItems).toEqual([
-      { itemId: 'fire_bottle', quantity: 1 },
+      { itemId: 'fire_bottle', quantity: 3 },
+      { itemId: 'ice_bottle', quantity: 2 },
+      { itemId: 'bomb', quantity: 2 },
       { itemId: 'bowling_ball', quantity: 1 },
     ]);
     expect(run.elapsedMs).toBe(0);

@@ -10,8 +10,9 @@ import type {
 import type { RunState } from '../game/RunState';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../game/scaling';
 import { DEMO_PROGRESSION_CONFIG, DEMO_TIMING_CONFIG } from '../game/progression/demoConfig';
+import { AIM_CANCEL_EVENT } from '../game/interaction/aimPreparation';
 import {
-  advanceRestartHold,
+  RestartHoldTracker,
   bossHudSnapshot,
   clampRatio,
   craftFromInventory,
@@ -22,7 +23,9 @@ import {
   TUTORIAL_HINT_FADE_MS,
   TUTORIAL_HINT_HOLD_MS,
   tutorialHintAlpha,
+  useHealingFromInventory,
 } from '../game/ui/demoHud';
+import { HEALING_CONFIG, HEALING_ITEM_ID } from '../game/progression/economyConfig';
 import { GAME_SCENE_KEY } from './GameScene';
 
 export const UI_SCENE_KEY = 'UIScene';
@@ -35,16 +38,20 @@ const PANEL_WIDTH = 720;
 const PANEL_HEIGHT = 460;
 const PANEL_X = (LOGICAL_WIDTH - PANEL_WIDTH) / 2;
 const PANEL_Y = 24;
-const LIST_ROW_HEIGHT = 26;
+const LIST_ROW_HEIGHT = 22;
 const LIST_ROW_LEFT = PANEL_X + 20;
 const LIST_ROW_WIDTH = 390;
 const LIST_TOP = PANEL_Y + 78;
 const LIST_MAX_ROWS = Math.floor((PANEL_Y + PANEL_HEIGHT - 44 - LIST_TOP) / LIST_ROW_HEIGHT);
 const CRAFT_X = PANEL_X + 420;
 const CRAFT_WIDTH = PANEL_WIDTH - 440;
-const CRAFT_TOP = PANEL_Y + 100;
-const CRAFT_ROW_HEIGHT = 48;
-const CRAFT_ROW_GAP = 6;
+const CRAFT_TOP = PANEL_Y + 98;
+/** I14/I15：配方覆盖 12 种普通道具＋回血药剂，行高压缩到 20 才能一屏放下。 */
+const CRAFT_ROW_HEIGHT = 20;
+const CRAFT_ROW_GAP = 2;
+const HEAL_BUTTON_HEIGHT = 24;
+const HEAL_BUTTON_TOP = CRAFT_TOP + DEMO_PROGRESSION_CONFIG.recipes.length * (CRAFT_ROW_HEIGHT + CRAFT_ROW_GAP) + 4;
+const PROMPT_Y = SLOT_TOP - 8;
 const WHEEL_STEP_THRESHOLD = 80;
 const HP_BAR_WIDTH = 200;
 const HP_BAR_HEIGHT = 22;
@@ -56,6 +63,10 @@ const BOSS_BAR_X = (LOGICAL_WIDTH - BOSS_BAR_WIDTH) / 2;
 const BOSS_BAR_Y = 48;
 const TUTORIAL_WIDTH = 720;
 const TUTORIAL_HEIGHT = 88;
+/** I12：非死亡状态下长按 R 的进度条（沿用死亡界面进度条的程序化样式；位置为视觉占位，待用户确认）。 */
+const RESTART_HUD_WIDTH = 280;
+const RESTART_HUD_Y = 92;
+const RESTART_HUD_DEPTH = 80;
 
 const DIGIT_KEY_CODES = [
   Phaser.Input.Keyboard.KeyCodes.ONE,
@@ -74,7 +85,7 @@ const OWNED_KEY_CODES = [
   Phaser.Input.Keyboard.KeyCodes.R,
   Phaser.Input.Keyboard.KeyCodes.ENTER,
   Phaser.Input.Keyboard.KeyCodes.C,
-  Phaser.Input.Keyboard.KeyCodes.N,
+  Phaser.Input.Keyboard.KeyCodes.H,
   ...DIGIT_KEY_CODES,
 ];
 
@@ -107,12 +118,35 @@ function failureText(
     case 'invalid_slot':
       return '槽号无效';
     case 'item_not_owned':
-      return '未拥有该道具';
+      return '背包里没有该道具（场上的实例需先按 E 回收）';
+    case 'item_not_slottable':
+      return '该物品只在背包中使用，不进快捷格';
     case 'item_already_slotted':
       return '该道具已在快捷格中';
     case 'slot_occupied':
       return `快捷格 ${slotIndex + 1} 已占用，未替换`;
   }
+}
+
+interface ListEntry {
+  itemId: string;
+  quantity: number;
+}
+
+interface FieldState {
+  recoverable: number;
+  active: number;
+}
+
+function fieldStateOf(value: unknown, itemId: string): FieldState {
+  if (value === null || typeof value !== 'object') return { recoverable: 0, active: 0 };
+  const entry = (value as Record<string, unknown>)[itemId];
+  if (entry === null || typeof entry !== 'object') return { recoverable: 0, active: 0 };
+  const record = entry as Record<string, unknown>;
+  return {
+    recoverable: typeof record.recoverable === 'number' ? record.recoverable : 0,
+    active: typeof record.active === 'number' ? record.active : 0,
+  };
 }
 
 function normalizedWheelDelta(event: WheelEvent): number {
@@ -131,6 +165,9 @@ export class UIScene extends Phaser.Scene {
 
   private hudGraphics!: Phaser.GameObjects.Graphics;
   private progressText!: Phaser.GameObjects.Text;
+  /** I30：目标/区域提示（程序文字，外观待用户确认）。 */
+  private objectiveText!: Phaser.GameObjects.Text;
+  private regionText!: Phaser.GameObjects.Text;
   private bossGraphics!: Phaser.GameObjects.Graphics;
   private bossText!: Phaser.GameObjects.Text;
   private healthGraphics!: Phaser.GameObjects.Graphics;
@@ -140,6 +177,9 @@ export class UIScene extends Phaser.Scene {
   private slotCounts: Phaser.GameObjects.Text[] = [];
   private weaponIcon!: Phaser.GameObjects.Image;
   private weaponName!: Phaser.GameObjects.Text;
+  private promptText!: Phaser.GameObjects.Text;
+  private healButton!: Phaser.GameObjects.Rectangle;
+  private healText!: Phaser.GameObjects.Text;
 
   private deathOverlay!: Phaser.GameObjects.Rectangle;
   private deathPanel!: Phaser.GameObjects.Rectangle;
@@ -149,6 +189,9 @@ export class UIScene extends Phaser.Scene {
   private deathOpen = false;
   private restartHolding = false;
   private restartHoldMs = 0;
+  private readonly restartHold = new RestartHoldTracker();
+  private restartGraphics!: Phaser.GameObjects.Graphics;
+  private restartText!: Phaser.GameObjects.Text;
 
   private settlementOverlay!: Phaser.GameObjects.Rectangle;
   private settlementContainer!: Phaser.GameObjects.Container;
@@ -192,7 +235,7 @@ export class UIScene extends Phaser.Scene {
   private rKey: Phaser.Input.Keyboard.Key | null = null;
   private enterKey: Phaser.Input.Keyboard.Key | null = null;
   private cKey: Phaser.Input.Keyboard.Key | null = null;
-  private nKey: Phaser.Input.Keyboard.Key | null = null;
+  private hKey: Phaser.Input.Keyboard.Key | null = null;
   private digitKeys: Phaser.Input.Keyboard.Key[] = [];
 
   constructor(runState: RunState) {
@@ -221,6 +264,7 @@ export class UIScene extends Phaser.Scene {
     this.settlementOpen = false;
     this.restartHolding = false;
     this.restartHoldMs = 0;
+    this.restartHold.reset();
     this.tutorialHint = null;
     this.dismissedTutorialHint = null;
     this.tutorialVisibleMs = 0;
@@ -235,9 +279,11 @@ export class UIScene extends Phaser.Scene {
     }
 
     this.createHud();
+    this.createInteractPrompt();
     this.createHealthHud();
     this.createInventoryPanel();
     this.createDeathOverlay();
+    this.createRestartHoldHud();
     this.createPauseMenu();
     this.createSettlementOverlay();
     this.createTutorialHint();
@@ -271,16 +317,26 @@ export class UIScene extends Phaser.Scene {
     this.refreshDemoHud();
     this.syncInventoryRevision();
     if (this.inventoryOpen) this.refreshCraftingPanel();
+    this.refreshInteractPrompt();
 
     if (!this.runState.health.alive) {
       this.closeInventoryWithoutResume();
       this.setPauseMenuVisible(false);
       this.showDeathOverlay();
-      this.updateRestartHold(deltaMs);
+    }
+    // I12 / 设计 1.1 §2.2：活动局内游玩、背包、暂停、死亡都可长按 R 重开（真实时间）；结算界面与标题不处理。
+    if (this.updateRestartHold(deltaMs)) return;
+
+    if (!this.runState.health.alive) {
       this.hideTutorialHint();
       return;
     }
     if (this.deathOpen) this.hideDeathOverlay();
+    // I11 / 设计 §2.1：独立教学在出口按 E 完成后回标题，不直接转正式图。
+    if (this.runState.flow.mode === 'tutorial' && this.registry.get('scene.tutorialComplete')) {
+      this.returnToTitle();
+      return;
+    }
 
     if (this.runState.flow.mode === 'settlement') {
       this.closeInventoryWithoutResume();
@@ -317,6 +373,8 @@ export class UIScene extends Phaser.Scene {
         this.refreshCraftingPanel();
       } else if (this.enterKey && Phaser.Input.Keyboard.JustDown(this.enterKey)) {
         this.craftRecipe(this.selectedRecipeIndex);
+      } else if (this.hKey && Phaser.Input.Keyboard.JustDown(this.hKey)) {
+        this.useHealing();
       } else {
         for (let index = 0; index < this.digitKeys.length; index += 1) {
           const key = this.digitKeys[index];
@@ -327,11 +385,13 @@ export class UIScene extends Phaser.Scene {
     }
 
     if (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey)) {
+      // I17 / 设计 1.1 §4：两段式右键预备中，Esc 先取消预备，不打开暂停菜单。
+      const aim = this.registry.get('scene.aim') as { active?: unknown } | null | undefined;
+      if (aim?.active === true) {
+        this.game.events.emit(AIM_CANCEL_EVENT, 'esc');
+        return;
+      }
       this.openPauseMenu();
-      return;
-    }
-    if (this.nKey && Phaser.Input.Keyboard.JustDown(this.nKey) && this.runState.flow.mode === 'tutorial') {
-      this.skipTutorial();
       return;
     }
     if (this.qKey && Phaser.Input.Keyboard.JustDown(this.qKey)) {
@@ -358,6 +418,24 @@ export class UIScene extends Phaser.Scene {
         fontSize: '14px',
         color: '#ffd166',
         fontStyle: 'bold',
+      })
+      .setDepth(31);
+    this.objectiveText = this.add
+      .text(16, 66, '', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#e8f1ff',
+        stroke: '#0b0d10',
+        strokeThickness: 2,
+      })
+      .setDepth(31);
+    this.regionText = this.add
+      .text(16, 83, '', {
+        fontFamily: 'monospace',
+        fontSize: '11px',
+        color: '#8aa0bb',
+        stroke: '#0b0d10',
+        strokeThickness: 2,
       })
       .setDepth(31);
 
@@ -416,7 +494,7 @@ export class UIScene extends Phaser.Scene {
       .text(
         16,
         LOGICAL_HEIGHT - 18,
-        'Tab 背包  Q 切换武器  1-6/滚轮 选格  左键攻击  右键投掷/放置/吸引/抓钩/食用  E 给发射器装填  Esc 暂停',
+        'Tab 背包  Q 切换武器  1-6/滚轮 选格  左键攻击  右键预备道具·再按右键使用  E 拾取/交互（最近目标）  Esc 取消预备/暂停',
         {
           fontFamily: 'monospace',
           fontSize: '10px',
@@ -425,12 +503,40 @@ export class UIScene extends Phaser.Scene {
       )
       .setDepth(32);
     this.add
-      .text(16, LOGICAL_HEIGHT - 34, '背包：C 选择配方 · Enter 制作 · 点击配方制作    教学：N 跳过    死亡：长按 R 重新开始', {
+      .text(16, LOGICAL_HEIGHT - 34, '背包：C 选择配方 · Enter 制作 · H 使用回血药剂    长按 R 重新开始    Esc 菜单可返回标题', {
         fontFamily: 'monospace',
         fontSize: '10px',
         color: '#6f8093',
       })
       .setDepth(32);
+  }
+
+  /** I16：显示 GameScene 选出的唯一 E 目标（与按 E 实际执行同一个选择函数）。 */
+  private createInteractPrompt(): void {
+    this.promptText = this.add
+      .text(LOGICAL_WIDTH / 2, PROMPT_Y, '', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#ffd166',
+        fontStyle: 'bold',
+        backgroundColor: '#0c141dcc',
+        padding: { x: 8, y: 3 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(33)
+      .setVisible(false);
+  }
+
+  private refreshInteractPrompt(): void {
+    if (!this.promptText) return;
+    const raw = this.registry.get('scene.interactPrompt') as { label?: unknown } | null | undefined;
+    const label = raw && typeof raw.label === 'string' ? raw.label : null;
+    const blocked = this.inventoryOpen || this.pauseOpen || this.deathOpen || this.settlementOpen
+      || !this.runState.health.alive || this.runState.flow.mode === 'settlement';
+    const text = !blocked && label ? `[E] ${label}` : '';
+    if (this.promptText.text !== text) this.promptText.setText(text);
+    this.promptText.setVisible(text.length > 0);
+    this.registry.set('ui.interactPrompt', text.length > 0 ? text : null);
   }
 
   private createHealthHud(): void {
@@ -504,10 +610,22 @@ export class UIScene extends Phaser.Scene {
 
   private refreshDemoHud(): void {
     const progress = this.runState.progress;
+    // I25：吃黄桃后的形态提示（程序文字，视觉待用户确认）。
+    const form = this.registry.get('scene.form') as { active?: unknown; name?: unknown } | null | undefined;
+    const formLine = form?.active === true && typeof form.name === 'string' ? `\n${form.name}（持续到本局结束）` : '';
     this.progressText.setText(
-      `点数 ${progress.points}\n击杀 ${progress.kills} · 资源 ${progress.resources}`,
+      `点数 ${progress.points}\n击杀 ${progress.kills} · 资源 ${progress.resources}${formLine}`,
     );
     this.registry.set('ui.points', progress.points);
+    // I30：目标/区域提示（GameScene 按模式、Boss 状态与玩家所在区域给出）。
+    const objective = this.registry.get('scene.objective');
+    const region = this.registry.get('scene.region');
+    const objectiveLine = typeof objective === 'string' ? objective : '';
+    const regionLine = typeof region === 'string' ? `区域：${region}` : '';
+    if (this.objectiveText.text !== objectiveLine) this.objectiveText.setText(objectiveLine);
+    if (this.regionText.text !== regionLine) this.regionText.setText(regionLine);
+    this.registry.set('ui.objective', objectiveLine || null);
+    this.registry.set('ui.region', regionLine || null);
     this.registry.set('ui.kills', progress.kills);
     this.registry.set('ui.resources', progress.resources);
 
@@ -596,26 +714,19 @@ export class UIScene extends Phaser.Scene {
     this.registry.set(DEMO_UI_KEYS.deathOpen, false);
   }
 
-  private updateRestartHold(deltaMs: number): void {
-    const holding = this.rKey?.isDown === true;
-    if (!holding) {
-      this.resetRestartHold();
-      return;
-    }
-    if (!this.restartHolding) {
-      this.restartHolding = true;
-      this.restartHoldMs = 0;
-    } else {
-      const next = advanceRestartHold(this.restartHoldMs, deltaMs);
-      this.restartHoldMs = next.heldMs;
-      if (next.completed) {
-        this.restartRun();
-        return;
-      }
-    }
-    this.registry.set(DEMO_UI_KEYS.restartHolding, this.restartHolding);
-    this.registry.set(DEMO_UI_KEYS.restartHoldMs, this.restartHoldMs);
-    this.drawDeathHold();
+  /** 返回 true 表示本帧已触发重开，调用方应直接结束本帧 UI 处理。 */
+  private updateRestartHold(deltaMs: number): boolean {
+    const mode = this.runState.flow.mode;
+    const allowed = mode === 'tutorial' || mode === 'layer_one';
+    const step = this.restartHold.update(this.rKey?.isDown === true, deltaMs, allowed);
+    this.restartHolding = step.holding;
+    this.restartHoldMs = step.heldMs;
+    this.registry.set(DEMO_UI_KEYS.restartHolding, step.holding);
+    this.registry.set(DEMO_UI_KEYS.restartHoldMs, step.heldMs);
+    this.drawRestartHold();
+    if (!step.completed) return false;
+    this.restartRun();
+    return true;
   }
 
   private resetRestartHold(): void {
@@ -623,7 +734,41 @@ export class UIScene extends Phaser.Scene {
     this.restartHoldMs = 0;
     this.registry.set(DEMO_UI_KEYS.restartHolding, false);
     this.registry.set(DEMO_UI_KEYS.restartHoldMs, 0);
+    this.drawRestartHold();
+  }
+
+  private createRestartHoldHud(): void {
+    this.restartGraphics = this.add.graphics().setDepth(RESTART_HUD_DEPTH).setVisible(false);
+    this.restartText = this.add
+      .text(LOGICAL_WIDTH / 2, RESTART_HUD_Y - 4, '长按 R 重新开始', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#e8f1ff',
+        stroke: '#0b0d10',
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(RESTART_HUD_DEPTH + 1)
+      .setVisible(false);
+  }
+
+  /** 死亡界面用自身面板里的进度条；其余状态（游玩/背包/暂停）在画面上方显示同样式的进度条。 */
+  private drawRestartHold(): void {
     if (this.deathGraphics) this.drawDeathHold();
+    if (!this.restartGraphics || !this.restartText) return;
+    const show = this.restartHolding && !this.deathOpen;
+    this.restartGraphics.setVisible(show);
+    this.restartText.setVisible(show);
+    this.restartGraphics.clear();
+    if (!show) return;
+    const x = (LOGICAL_WIDTH - RESTART_HUD_WIDTH) / 2;
+    const ratio = clampRatio(this.restartHoldMs / DEMO_TIMING_CONFIG.restartHoldMs);
+    this.restartGraphics.fillStyle(0x27323d, 1);
+    this.restartGraphics.fillRoundedRect(x, RESTART_HUD_Y, RESTART_HUD_WIDTH, 10, 5);
+    if (ratio > 0) {
+      this.restartGraphics.fillStyle(0xff7a7a, 1);
+      this.restartGraphics.fillRoundedRect(x, RESTART_HUD_Y, Math.max(10, RESTART_HUD_WIDTH * ratio), 10, 5);
+    }
   }
 
   private drawDeathHold(): void {
@@ -770,9 +915,9 @@ export class UIScene extends Phaser.Scene {
       .rectangle(0, 0, TUTORIAL_WIDTH, TUTORIAL_HEIGHT, 0x0c141d, 0.94)
       .setStrokeStyle(2, 0xc7a34a, 1)
       .setOrigin(0);
-    this.tutorialText = this.add.text(20, 16, '', {
+    this.tutorialText = this.add.text(20, 10, '', {
       fontFamily: 'monospace',
-      fontSize: '15px',
+      fontSize: '13px',
       color: '#e8f1ff',
       wordWrap: { width: TUTORIAL_WIDTH - 100 },
     });
@@ -786,7 +931,7 @@ export class UIScene extends Phaser.Scene {
       if (this.tutorialHint !== null) this.dismissedTutorialHint = this.tutorialHint;
       this.hideTutorialHint();
     });
-    const controls = this.add.text(20, TUTORIAL_HEIGHT - 20, 'N 跳过教学并进入正式图', {
+    const controls = this.add.text(20, TUTORIAL_HEIGHT - 20, '完成全部步骤后到出口按 E 回标题 · Esc 暂停菜单可「返回标题」提前离开', {
       fontFamily: 'monospace', fontSize: '11px', color: '#8aa0bb',
     });
     this.tutorialContainer = this.add
@@ -829,21 +974,14 @@ export class UIScene extends Phaser.Scene {
     this.registry.set(DEMO_UI_KEYS.tutorialVisible, false);
   }
 
-  private skipTutorial(): void {
-    if (this.runState.flow.mode !== 'tutorial' || !this.runState.health.alive) return;
-    this.runState.flow.completeTutorial(this.runState.nextRunSeed());
-    this.registry.set('scene.tutorialHint', null);
-    this.closeInventoryWithoutResume();
-    this.setPauseMenuVisible(false);
-    this.hideTutorialHint();
-    this.scene.stop(GAME_SCENE_KEY);
-    // 保留 UI 和教学所得；正式图由 GameScene 按 flow.mode 重建。
-    this.scene.launch(GAME_SCENE_KEY);
-  }
-
+  /**
+   * I12：长按 R 按满或暂停菜单「重新开始」立即执行。RunState.restartRun 保持模式、换新种子并重建初始库存/生命/进度；
+   * GameScene 先 stop（shutdown 里取消两段式预备、恢复慢动作、解绑输入/事件、销毁音频）再 launch 新局。
+   */
   private restartRun(): void {
-    const mode = this.runState.flow.mode === 'layer_one' ? 'layer_one' : 'tutorial';
-    this.runState.beginMode(mode, this.runState.nextRunSeed());
+    // 先在 GameScene 仍存活时取消两段式预备（恢复倍率、清指示线），再重建本局状态并重启场景。
+    this.game.events.emit(AIM_CANCEL_EVENT, 'restart');
+    if (this.runState.restartRun() === null) return;
     this.inventoryRevision = -1;
     this.hideDeathOverlay();
     this.hideSettlementOverlay();
@@ -863,6 +1001,7 @@ export class UIScene extends Phaser.Scene {
 
   private returnToTitle(): void {
     if (this.runState.flow.mode === 'title') return;
+    this.game.events.emit(AIM_CANCEL_EVENT, 'exit');
     this.runState.flow.returnToTitle();
     this.registry.set('scene.tutorialHint', null);
     this.registry.set('ui.active', false);
@@ -899,7 +1038,7 @@ export class UIScene extends Phaser.Scene {
       .setDepth(23)
       .setVisible(false);
     this.panelHint = this.add
-      .text(PANEL_X + 20, PANEL_Y + 42, '↑/↓/滚轮 道具 · 1-6 放入/替换 · C 配方 · Enter 制作 · Tab/Esc 关闭', {
+      .text(PANEL_X + 20, PANEL_Y + 42, '↑/↓/滚轮 道具 · 1-6 放入/替换 · C 配方 · Enter 制作 · H 回血 · Tab/Esc 关闭', {
         fontFamily: 'monospace', fontSize: '11px', color: '#8aa0bb',
       })
       .setDepth(23)
@@ -930,7 +1069,7 @@ export class UIScene extends Phaser.Scene {
       .setDepth(25)
       .setVisible(false);
     this.craftHint = this.add
-      .text(CRAFT_X, PANEL_Y + PANEL_HEIGHT - 58, 'C 循环选择 · Enter / 点击制作', {
+      .text(CRAFT_X, HEAL_BUTTON_TOP + HEAL_BUTTON_HEIGHT + 6, 'C 循环选择 · Enter / 点击制作', {
         fontFamily: 'monospace', fontSize: '11px', color: '#8aa0bb',
       })
       .setDepth(25)
@@ -981,15 +1120,15 @@ export class UIScene extends Phaser.Scene {
         .setOrigin(0)
         .setStrokeStyle(1, 0x3a4a5a, 1)
         .setInteractive({ useHandCursor: true });
-      const icon = this.add.image(22, CRAFT_ROW_HEIGHT / 2, '__DEFAULT').setDisplaySize(28, 28);
+      const icon = this.add.image(11, CRAFT_ROW_HEIGHT / 2, '__DEFAULT').setDisplaySize(16, 16);
       const definition = ITEM_CATALOG.get(recipe.itemId);
-      const name = this.add.text(44, 6, definition?.name ?? recipe.itemId, {
-        fontFamily: 'monospace', fontSize: '13px', color: '#e8f1ff',
-      });
-      const quantity = this.add.text(44, 27, `数量 ${recipe.quantity}`, {
+      const name = this.add.text(24, CRAFT_ROW_HEIGHT / 2, definition?.name ?? recipe.itemId, {
+        fontFamily: 'monospace', fontSize: '12px', color: '#e8f1ff',
+      }).setOrigin(0, 0.5);
+      const quantity = this.add.text(CRAFT_WIDTH - 66, CRAFT_ROW_HEIGHT / 2, `×${recipe.quantity}`, {
         fontFamily: 'monospace', fontSize: '11px', color: '#8aa0bb',
-      });
-      const cost = this.add.text(CRAFT_WIDTH - 10, CRAFT_ROW_HEIGHT / 2, `${recipe.cost} 点数`, {
+      }).setOrigin(1, 0.5);
+      const cost = this.add.text(CRAFT_WIDTH - 8, CRAFT_ROW_HEIGHT / 2, `${recipe.cost} 点`, {
         fontFamily: 'monospace', fontSize: '12px', color: '#ffd166',
       }).setOrigin(1, 0.5);
       const container = this.add
@@ -1001,6 +1140,23 @@ export class UIScene extends Phaser.Scene {
       background.on('pointerdown', () => this.craftRecipe(index));
       this.recipeViews.push({ container, background, icon, name, quantity, cost });
     }
+
+    // I15：回血药剂只在背包中使用（设计 1.1 §13#1）：H 或点击此按钮；满血/没有药剂时不消耗。
+    this.healButton = this.add
+      .rectangle(CRAFT_X, HEAL_BUTTON_TOP, CRAFT_WIDTH, HEAL_BUTTON_HEIGHT, 0x1d3326, 1)
+      .setOrigin(0)
+      .setStrokeStyle(1, 0x4fd18b, 1)
+      .setDepth(24)
+      .setVisible(false)
+      .setInteractive({ useHandCursor: true });
+    this.healButton.on('pointerdown', () => this.useHealing());
+    this.healText = this.add
+      .text(CRAFT_X + CRAFT_WIDTH / 2, HEAL_BUTTON_TOP + HEAL_BUTTON_HEIGHT / 2, '', {
+        fontFamily: 'monospace', fontSize: '12px', color: '#8ef0b0',
+      })
+      .setOrigin(0.5)
+      .setDepth(25)
+      .setVisible(false);
   }
 
   private createKeys(): void {
@@ -1015,7 +1171,7 @@ export class UIScene extends Phaser.Scene {
     this.rKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
     this.enterKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
     this.cKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C);
-    this.nKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.N);
+    this.hKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.H);
     this.digitKeys = DIGIT_KEY_CODES.map((code) => keyboard.addKey(code));
   }
 
@@ -1042,7 +1198,7 @@ export class UIScene extends Phaser.Scene {
       this.rKey,
       this.enterKey,
       this.cKey,
-      this.nKey,
+      this.hKey,
       ...this.digitKeys,
     ]) {
       if (key) keyboard.removeKey(key);
@@ -1055,8 +1211,9 @@ export class UIScene extends Phaser.Scene {
     this.rKey = null;
     this.enterKey = null;
     this.cKey = null;
-    this.nKey = null;
+    this.hKey = null;
     this.digitKeys = [];
+    this.restartHold.reset();
     this.resetRestartHold();
   };
 
@@ -1141,9 +1298,28 @@ export class UIScene extends Phaser.Scene {
     if (this.inventoryOpen) this.refreshInventoryPanel();
   }
 
+  /**
+   * 背包列表：持有的物品＋「库存为 0 但仍有实例在场上」的保留物（I15：部署/可回收状态可读）。
+   * 场上数据来自 GameScene 的 scene.fieldItems（暂停时冻结，与世界一致）。
+   */
+  private listEntries(): ListEntry[] {
+    const inventory = this.runState.inventory;
+    const entries: ListEntry[] = inventory.ownedItems.map((owned) => ({ ...owned }));
+    const field = this.registry.get('scene.fieldItems');
+    if (field !== null && typeof field === 'object') {
+      for (const itemId of Object.keys(field as Record<string, unknown>)) {
+        if (entries.some((entry) => entry.itemId === itemId)) continue;
+        const state = fieldStateOf(field, itemId);
+        if (state.recoverable + state.active > 0) entries.push({ itemId, quantity: 0 });
+      }
+    }
+    return entries;
+  }
+
   private refreshInventoryPanel(): void {
     const inventory = this.runState.inventory;
-    const owned = inventory.ownedItems;
+    const owned = this.listEntries();
+    const field = this.registry.get('scene.fieldItems');
     if (owned.length === 0) {
       this.inventoryListIndex = 0;
     } else if (this.inventoryListIndex >= owned.length) {
@@ -1152,6 +1328,7 @@ export class UIScene extends Phaser.Scene {
 
     this.inventoryEmpty.setVisible(this.inventoryOpen && owned.length === 0);
     this.listGraphics.clear();
+    const rows: Array<Record<string, unknown>> = [];
     for (let index = 0; index < LIST_MAX_ROWS; index += 1) {
       const rowY = LIST_TOP + index * LIST_ROW_HEIGHT;
       const icon = this.listIcons[index];
@@ -1186,13 +1363,32 @@ export class UIScene extends Phaser.Scene {
       }
 
       const definition = ITEM_CATALOG.get(ownedItem.itemId);
-      if (icon) this.applyIcon(icon, definition?.icon_asset_id, 20);
+      if (icon) this.applyIcon(icon, definition?.icon_asset_id, 18);
       name?.setText(definition?.name ?? ownedItem.itemId);
-      quantity?.setText(`x${ownedItem.quantity}`);
+      const state = fieldStateOf(field, ownedItem.itemId);
+      const fieldText = [
+        state.recoverable > 0 ? `场上${state.recoverable}可回收` : '',
+        state.active > 0 ? `使用中${state.active}` : '',
+      ].filter((part) => part.length > 0).join(' ');
+      quantity?.setText(fieldText ? `x${ownedItem.quantity} · ${fieldText}` : `x${ownedItem.quantity}`);
       const slot = inventory.slotIndexOf(ownedItem.itemId);
-      assignment?.setText(slot >= 0 ? `快捷格 ${slot + 1}` : '未装入');
-      assignment?.setColor(slot >= 0 ? '#ffd166' : '#6f8093');
+      const backpackOnly = !inventory.isSlottable(ownedItem.itemId);
+      const assignmentText = backpackOnly
+        ? '背包内 H 使用'
+        : ownedItem.quantity === 0
+          ? '在场上'
+          : slot >= 0 ? `快捷格 ${slot + 1}` : '未装入';
+      assignment?.setText(assignmentText);
+      assignment?.setColor(backpackOnly ? '#8ef0b0' : slot >= 0 ? '#ffd166' : '#6f8093');
+      rows.push({
+        itemId: ownedItem.itemId,
+        quantity: ownedItem.quantity,
+        recoverable: state.recoverable,
+        active: state.active,
+        assignment: assignmentText,
+      });
     }
+    this.registry.set('ui.inventoryRows', rows);
   }
 
   private refreshCraftingPanel(): void {
@@ -1209,8 +1405,30 @@ export class UIScene extends Phaser.Scene {
       view.background.setStrokeStyle(selected ? 2 : 1, selected ? 0xffd166 : 0x3a4a5a, 1);
       view.cost.setColor(affordable ? '#ffd166' : '#ff9f7a');
       const definition = ITEM_CATALOG.get(recipe.itemId);
-      this.applyIcon(view.icon, definition?.icon_asset_id, 28);
+      this.applyIcon(view.icon, definition?.icon_asset_id, 16);
     }
+    const health = this.runState.health;
+    const owned = this.runState.inventory.quantityOf(HEALING_ITEM_ID);
+    const usable = owned > 0 && health.alive && health.hp < health.maxHp;
+    this.healButton.setVisible(this.inventoryOpen);
+    this.healText.setVisible(this.inventoryOpen);
+    this.healButton.setFillStyle(usable ? 0x1d3326 : 0x182431, 1);
+    this.healButton.setStrokeStyle(1, usable ? 0x4fd18b : 0x3a4a5a, 1);
+    this.healText
+      .setText(`使用回血药剂（H）+${HEALING_CONFIG.healHp}HP · 持有 ${owned}`)
+      .setColor(usable ? '#8ef0b0' : '#6f8093');
+  }
+
+  private useHealing(): void {
+    if (!this.inventoryOpen || this.pauseOpen) return;
+    const result = useHealingFromInventory(this.runState, this.inventoryOpen);
+    this.panelStatus.setColor(result.ok ? '#8ef0b0' : '#ff9f7a');
+    this.panelStatus.setText(result.message);
+    this.registry.set('ui.lastHealResult', result);
+    this.refreshHealthHud();
+    this.refreshHud();
+    this.refreshInventoryPanel();
+    this.refreshCraftingPanel();
   }
 
   private craftRecipe(index: number): void {
@@ -1261,8 +1479,9 @@ export class UIScene extends Phaser.Scene {
     this.panelStatus.setText('选择道具后按 1-6 放入或替换快捷格');
     this.refreshInventoryPanel();
     this.refreshCraftingPanel();
-    this.pauseGame();
+    // 先写 inventoryOpen 再暂停：GameScene 的 PAUSE 回调据此把取消预备的原因记为 inventory（I17）。
     this.registry.set(DEMO_UI_KEYS.inventoryOpen, true);
+    this.pauseGame();
   }
 
   private closeInventory(): void {
@@ -1286,6 +1505,8 @@ export class UIScene extends Phaser.Scene {
 
   private setInventoryVisible(visible: boolean): void {
     this.overlay.setVisible(visible);
+    this.healButton.setVisible(visible);
+    this.healText.setVisible(visible);
     this.panelGraphics.setVisible(visible);
     this.listGraphics.setVisible(visible);
     this.panelTitle.setVisible(visible);
@@ -1304,7 +1525,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private moveListSelection(direction: -1 | 1): void {
-    const owned = this.runState.inventory.ownedItems;
+    const owned = this.listEntries();
     if (owned.length === 0) return;
     const next = Math.max(0, Math.min(owned.length - 1, this.inventoryListIndex + direction));
     if (next !== this.inventoryListIndex) {
@@ -1315,11 +1536,16 @@ export class UIScene extends Phaser.Scene {
 
   private assignSelectedItem(slotIndex: number): void {
     const inventory = this.runState.inventory;
-    const owned = inventory.ownedItems;
+    const owned = this.listEntries();
     const selected = owned[this.inventoryListIndex];
     if (!selected) {
       this.panelStatus.setColor('#ff9f7a');
       this.panelStatus.setText('没有可分配的道具');
+      return;
+    }
+    if (selected.quantity <= 0) {
+      this.panelStatus.setColor('#ff9f7a');
+      this.panelStatus.setText('该道具在场上，靠近后按 E 回收才能放入快捷格');
       return;
     }
 

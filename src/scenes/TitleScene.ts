@@ -79,21 +79,22 @@ export class TitleScene extends Phaser.Scene {
 
     this.drawBackdrop();
     this.drawPanel();
+    // I11 / 设计 §2.1：标题明确提供「开始冒险」（新正式局）与「独立教学」（完成后回标题）；本版不强制先过教学。
     this.createMenuButton({
       y: 220,
       title: '开始冒险',
-      hint: '进入教学 · Enter / T',
-      keyLabel: 'T',
+      hint: '新的随机第一层 · Enter / L',
+      keyLabel: 'L',
       primary: true,
-      onStart: () => this.startMode('tutorial'),
+      onStart: () => this.startMode('layer_one'),
     });
     this.createMenuButton({
       y: 308,
-      title: '直接进入第一层',
-      hint: '跳过教学 · L',
-      keyLabel: 'L',
+      title: '独立教学',
+      hint: '固定练习关，完成后回到标题 · T',
+      keyLabel: 'T',
       primary: false,
-      onStart: () => this.startMode('layer_one'),
+      onStart: () => this.startMode('tutorial'),
     });
     this.drawLastRun();
     this.createKeyboardShortcuts();
@@ -286,7 +287,7 @@ export class TitleScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(4);
       this.add
-        .text(512, 429, '从教学出发，或直接进入随机第一层', {
+        .text(512, 429, '开始冒险进入随机第一层，或先玩独立教学', {
           fontFamily: 'monospace',
           fontSize: '12px',
           color: '#9eaf89',
@@ -350,7 +351,7 @@ export class TitleScene extends Phaser.Scene {
       keyboard.on(`keydown-${key}`, handler);
       this.inputCleanups.push(() => keyboard.off(`keydown-${key}`, handler));
     };
-    bind('ENTER', 'tutorial');
+    bind('ENTER', 'layer_one');
     bind('T', 'tutorial');
     bind('L', 'layer_one');
   }
