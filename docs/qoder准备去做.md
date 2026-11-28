@@ -442,3 +442,11 @@ npm run qa:pacing
 - 定向检查：`tests/aimPreparation.test.ts` 17/17 通过，覆盖瓶子近距离/远距离/重合预览，以及其他道具固定最大长度。
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实右键）：保龄球在开阔方向指示线固定约 242px，不随 48px 近处鼠标缩短；出手记录 `speed=200`、`rangePx=240`、`throwTarget=null`，初速恢复。冰瓶近处指示线终点与鼠标重合，出手记录 `speed=220` 且 `throwTarget` 为鼠标落点，最终 `lastPayload.center=(1298,1328)` 与瞄准终点一致；控制台无异常。
 - 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 184 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1050 测试通过；`npm run validate` exit 1，数据部分 0 error/14 warning，素材部分仍只有既有 `enemy_peach_slime.png` 缺失（174 条目/173 存在）。本轮单独提交，不推送远端。
+
+### 2026-11-28 · 撤下黄桃攻击素材并缩短冰冻瓶破碎表现
+
+- 用户复核附件后判定：现有 3×2 黄桃动作只有捂肚子、弯腰、笑和弹动，没有攻击内容，且 512px 大图缩到 32×32 会损失细节、脚点不稳、抗锯齿偏重，不能作为攻击动画。
+- 实现：删除 `player_milk_dragon_attack` 图集、生成脚本中的攻击裁剪逻辑、assets 登记与变身攻击分支。黄桃形态保留同源待机/跑动/站姿，攻击统一回退现有手枪/近战动作；变身飘字和 registry 不再声称替换攻击动作。
+- 冰冻瓶：一次性冰爆与玻璃碎片视觉寿命压到 240ms/180ms；持续冷区不再全程循环播放高亮动画，而是在约 400ms 后停留在 alpha=0.22 的静态冰痕。冷区 5 秒、伤害、冻结时长、半径或规则均不变。
+- 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实键鼠）：黄桃待机为 `player_milk_dragon_idle`，攻击当帧为 `player_pistol_attack:pistol_attack`，结束后回到黄桃待机；冰冻瓶在 `(1320,1328)` 正常释放载荷并生成冷区，一次性冰爆/碎片实测约 233ms/153ms，随后冷区为 `repeat=0、alpha=0.22` 的静态冰痕；控制台无异常。
+- 检查：`npm run build` exit 0（含 `tsc --noEmit`，manifest 183 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1049 测试通过；`npm run validate` exit 1，数据部分 0 error/14 warning，素材部分仍只有既有 `enemy_peach_slime.png` 缺失（173 条目/172 存在）。本轮单独提交，不推送远端。

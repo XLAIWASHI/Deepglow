@@ -4,4 +4,7 @@ export const EFFECT_VISUAL_CONFIG = {
   explosionDiameterScale: 1.25,
   fireZoneDiameterRatio: 0.95,
   coldZoneDiameterRatio: 1.3,
+  coldZoneRestAlpha: 0.22,
+  coldBurstDurationMs: 240,
+  coldGlassShatterDurationMs: 180,
 } as const;

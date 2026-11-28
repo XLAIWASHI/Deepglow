@@ -56,10 +56,6 @@ export function attackAnimationFor(mode: 'projectile' | 'melee'): { assetId: str
     : { assetId: 'player_knife_attack', animationId: 'knife_attack' };
 }
 
-export function transformedAttackAnimationFor(facing: PlayerFacing): { assetId: string; animationId: string } {
-  return { assetId: 'player_milk_dragon_attack', animationId: `attack_${facing}` };
-}
-
 /** 只写 body 速度与动画；位移和碰撞完全交给 Arcade。 */
 export class PlayerController {
   private readonly body: Phaser.Physics.Arcade.Body;
@@ -110,23 +106,6 @@ export class PlayerController {
 
   playAttack(mode: 'projectile' | 'melee', aim: MoveVector): void {
     this.facing = facingFromAim(aim, this.facing);
-    if (this.transformed) {
-      const action = transformedAttackAnimationFor(this.facing);
-      const key = animationKeyFor(action.assetId, action.animationId);
-      if (!this.sprite.scene.anims.exists(key)) return;
-      const serial = ++this.actionSerial;
-      this.actionTimer?.remove(false);
-      this.poseTween?.remove();
-      this.poseTween = undefined;
-      this.sprite.setFlipX(false);
-      this.sprite.setAngle(0);
-      this.sprite.setScale(1);
-      this.actionAnimation = key;
-      this.currentAnimation = key;
-      this.sprite.play(key, true);
-      this.sprite.once(`animationcomplete-${key}`, () => this.finishAction(serial));
-      return;
-    }
     const action = attackAnimationFor(mode);
     const key = animationKeyFor(action.assetId, action.animationId);
     if (!this.sprite.scene.anims.exists(key)) return;

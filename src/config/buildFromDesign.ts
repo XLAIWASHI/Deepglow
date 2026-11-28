@@ -788,18 +788,6 @@ const PLAYER_SHEETS: Array<{
     ],
     note: '用户提供黄桃动作表同源草案：四向站姿各 1 帧',
   },
-  {
-    id: 'player_milk_dragon_attack',
-    path: 'assets/characters/player/player_milk_dragon_attack.png',
-    frame_count: 16,
-    animations: [
-      { id: 'attack_down', frames: [0, 1, 2, 3], frame_rate: 12, repeat: 0 },
-      { id: 'attack_up', frames: [4, 5, 6, 7], frame_rate: 12, repeat: 0 },
-      { id: 'attack_right', frames: [8, 9, 10, 11], frame_rate: 12, repeat: 0 },
-      { id: 'attack_left', frames: [12, 13, 14, 15], frame_rate: 12, repeat: 0 },
-    ],
-    note: '用户提供黄桃动作表裁剪：下/上扑击与侧向动作，左向镜像',
-  },
 ];
 
 const ENEMY_ASSETS: Array<{ id: string; path: string; name: string; note: string }> = [

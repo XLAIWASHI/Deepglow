@@ -2571,6 +2571,9 @@ export class GameScene extends Phaser.Scene {
       this.spawnEffect(GLASS_SHATTER_TEXTURE, center, {
         depth: SHATTER_EFFECT_DEPTH,
         sizePx: 26,
+        durationMs: definition.tags.includes('cold_source')
+          ? EFFECT_VISUAL_CONFIG.coldGlassShatterDurationMs
+          : undefined,
       });
     }
     if (result.iceChanges.length > 0) this.applySurfaceChanges(result.iceChanges);
@@ -3048,8 +3051,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 1128 特效美术：按 zone.id 维护火区/冰冻区的动画精灵池——
    * zone 还在就按 x/y/radiusPx 跟随更新（含首次创建），zone 消失就销毁对应精灵，不留悬挂实例。
-   * 动画统一用 repeat:-1 + yoyo:true 在 play() 调用时覆盖 JSON 里的默认 repeat（JSON 本身不改，
-   * effect_ice_burst 的一次性爆发用途不受影响，因为那边播放时没有传这个 override）。
+   * 火区循环播放；冰冻区只播放一次，随后保留低透明度静态冰痕，避免冷区存续期间一直高亮闪动。
    */
   private syncHazardZoneSprites(): void {
     const world = this.interactionWorld;
@@ -3065,6 +3067,7 @@ export class GameScene extends Phaser.Scene {
       this.coldZoneSprites,
       COLD_ZONE_TEXTURE,
       EFFECT_VISUAL_CONFIG.coldZoneDiameterRatio,
+      EFFECT_VISUAL_CONFIG.coldZoneRestAlpha,
     );
   }
 
@@ -3073,6 +3076,7 @@ export class GameScene extends Phaser.Scene {
     pool: Map<string, Phaser.GameObjects.Sprite>,
     texture: string,
     sizeRatio: number,
+    restAlpha?: number,
   ): void {
     const seen = new Set<string>();
     const frameSize = this.frameSizeOf(texture);
@@ -3084,7 +3088,13 @@ export class GameScene extends Phaser.Scene {
       if (!sprite) {
         sprite = this.add.sprite(zone.x, zone.y, texture).setDepth(PLACED_OVERLAY_DEPTH);
         if (animationKey) {
-          sprite.play({ key: animationKey, repeat: -1, yoyo: true });
+          if (restAlpha === undefined) {
+            sprite.play({ key: animationKey, repeat: -1, yoyo: true });
+          } else {
+            const zoneSprite = sprite;
+            zoneSprite.play({ key: animationKey, repeat: 0 });
+            zoneSprite.once('animationcomplete', () => zoneSprite.setAlpha(restAlpha));
+          }
         }
         pool.set(zone.id, sprite);
       }
@@ -4711,6 +4721,9 @@ export class GameScene extends Phaser.Scene {
         sizePx: Math.max(32, radiusPx * 2)
           * EFFECT_VISUAL_CONFIG.areaBurstDiameterScale
           * textureScale,
+        durationMs: definition.tags.includes('cold_source')
+          ? EFFECT_VISUAL_CONFIG.coldBurstDurationMs
+          : undefined,
       });
       return;
     }
@@ -5420,6 +5433,7 @@ export class GameScene extends Phaser.Scene {
       sizePx?: number;
       fadeMs?: number;
       delayMs?: number;
+      durationMs?: number;
       rotation?: number;
     } = {},
   ): void {
@@ -5457,7 +5471,16 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(options.delayMs, () => sprite.setVisible(true));
     }
     sprite.play(animationKey);
-    sprite.once('animationcomplete', () => sprite.destroy());
+    let durationTimer: Phaser.Time.TimerEvent | undefined;
+    if (options.durationMs !== undefined) {
+      durationTimer = this.time.delayedCall(options.durationMs, () => {
+        if (sprite.active) sprite.destroy();
+      });
+    }
+    sprite.once('animationcomplete', () => {
+      durationTimer?.remove(false);
+      sprite.destroy();
+    });
   }
 
   private frameSizeOf(assetId: string): { width: number; height: number } {
@@ -5756,7 +5779,7 @@ export class GameScene extends Phaser.Scene {
   private announceTransform(player: Phaser.Physics.Arcade.Sprite): void {
     this.restorePlayerTint();
     this.playerController?.setTransformed(true);
-    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（攻击动作替换，数值不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
+    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（外形变化，攻击数值不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
     this.audio?.playSfx('transform');
     this.registry.set('scene.form', {
       active: true,
@@ -5764,7 +5787,6 @@ export class GameScene extends Phaser.Scene {
       name: PEACH_FORM.name,
       at: this.worldNow,
       attackOverride: PEACH_FORM.attackOverride,
-      visualAssetId: 'player_milk_dragon_attack',
       healHp: PEACH_FORM.healHp,
       speedMultiplier: PEACH_FORM.speedMultiplier,
       damageMultiplier: PEACH_FORM.damageMultiplier,

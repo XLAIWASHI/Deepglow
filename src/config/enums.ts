@@ -80,7 +80,6 @@ export const TRANSFORMED_PLAYER_SPRITE_SHEET_IDS = [
   'player_milk_dragon_idle',
   'player_milk_dragon_run',
   'player_milk_dragon_stand',
-  'player_milk_dragon_attack',
 ] as const;
 
 export const SPRITE_SHEET_ALLOWED_IDS = [
