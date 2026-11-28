@@ -64,6 +64,7 @@ export class PlayerController {
   private actionTimer?: Phaser.Time.TimerEvent;
   private actionSerial = 0;
   private speedMultiplier = 1;
+  private poseTween?: Phaser.Tweens.Tween;
 
   constructor(
     private readonly sprite: Phaser.Physics.Arcade.Sprite,
@@ -87,13 +88,15 @@ export class PlayerController {
     const speed = this.speed * this.speedMultiplier;
     this.body.setVelocity(move.x * speed, move.y * speed);
 
-    const animation = moving ? runAnimationKeyFor(this.facing) : this.idleKey;
-    if (!this.actionAnimation) this.playAnimation(animation);
+    if (!this.actionAnimation) {
+      if (moving) this.playAnimation(runAnimationKeyFor(this.facing));
+      else this.playIdlePose();
+    }
 
     return {
       foot: { x: this.sprite.x, y: this.sprite.y },
       velocity: { x: this.body.velocity.x, y: this.body.velocity.y },
-      animation: this.actionAnimation ?? animation,
+      animation: this.actionAnimation ?? this.currentAnimation,
     };
   }
 
@@ -104,7 +107,11 @@ export class PlayerController {
     if (!this.sprite.scene.anims.exists(key)) return;
     const serial = ++this.actionSerial;
     this.actionTimer?.remove(false);
+    this.poseTween?.remove();
+    this.poseTween = undefined;
     this.sprite.setFlipX(false);
+    this.sprite.setAngle(0);
+    this.sprite.setScale(1);
     if (this.facing === 'down') {
       this.actionAnimation = key;
       this.currentAnimation = key;
@@ -118,8 +125,31 @@ export class PlayerController {
     this.actionAnimation = `${DIRECTIONAL_ATTACK_ASSET_ID}:attack_pose_${this.facing}`;
     this.currentAnimation = this.actionAnimation;
     const duration = this.sprite.scene.anims.get(key).duration;
+    // Bug 修复（2026-11-28，I30 第 19 条）：侧向/向上攻击确认缺少真实逐帧动画素材（player_stand 只有
+    // 站姿单帧），不新画美术，改用纯程序化 tween（角度摆动 + 轻微缩放）模拟挥砍的"动作感"——只动视觉
+    // 属性（angle/scale），不碰 sprite.x/y，不影响 Arcade body 位置与命中判定（判定只读 aim 向量）。
+    this.poseTween = this.playPoseSwingTween(this.facing, Math.max(1, duration));
     // I01 复核：攻击姿态时长走场景 Clock（随慢动作 35%、暂停不推进），与世界时间同倍率。
     this.actionTimer = this.sprite.scene.time.delayedCall(Math.max(1, duration), () => this.finishAction(serial));
+  }
+
+  /** 侧向/向上攻击的程序化挥砍动作：角度摆动＋轻微拉伸，yoyo 回到原始姿态，时长贴合武器动画时长。 */
+  private playPoseSwingTween(facing: Exclude<PlayerFacing, 'down'>, durationMs: number): Phaser.Tweens.Tween {
+    const swingAngle = facing === 'left' ? -10 : facing === 'right' ? 10 : 7;
+    const half = Math.max(1, durationMs / 2);
+    return this.sprite.scene.tweens.add({
+      targets: this.sprite,
+      angle: { from: 0, to: swingAngle },
+      scaleX: { from: 1, to: 1.12 },
+      scaleY: { from: 1, to: 0.92 },
+      duration: half,
+      yoyo: true,
+      ease: 'Sine.easeOut',
+      onComplete: () => {
+        this.sprite.setAngle(0);
+        this.sprite.setScale(1);
+      },
+    });
   }
 
   setSpeedMultiplier(multiplier: number): void {
@@ -130,6 +160,10 @@ export class PlayerController {
   halt(): PlayerSnapshot {
     this.actionSerial += 1;
     this.actionTimer?.remove(false);
+    this.poseTween?.remove();
+    this.poseTween = undefined;
+    this.sprite.setAngle(0);
+    this.sprite.setScale(1);
     this.actionAnimation = null;
     this.currentAnimation = '';
     this.sprite.setFlipX(false);
@@ -146,6 +180,10 @@ export class PlayerController {
     if (serial !== this.actionSerial) return;
     this.actionAnimation = null;
     this.actionTimer = undefined;
+    this.poseTween?.remove();
+    this.poseTween = undefined;
+    this.sprite.setAngle(0);
+    this.sprite.setScale(1);
     this.currentAnimation = '';
     this.sprite.setFlipX(false);
     this.playAnimation(this.idleKey);
@@ -156,5 +194,24 @@ export class PlayerController {
       this.sprite.play(animation);
       this.currentAnimation = animation;
     }
+  }
+
+  /**
+   * Bug 修复（2026-11-28）：停止移动时的待机表现——`player_idle` 素材只交付了「朝下」4 帧待机循环
+   * （见 buildFromDesign.ts PLAYER_SHEETS），没有朝上/左/右的待机动画。旧逻辑无条件播放这唯一的
+   * 朝下 idle 动画，导致朝上/左/右走到停下时画面错误地"转回正面"。
+   * 修复：朝下时仍播放真实的 idle 循环动画；其余三个方向复用现有侧向攻击降级方案已经在用的
+   * `player_stand` 站姿单帧素材（`directionalAttackFrame`），保持最后移动朝向，不新增素材。
+   */
+  private playIdlePose(): void {
+    if (this.facing === 'down') {
+      this.playAnimation(this.idleKey);
+      return;
+    }
+    const poseKey = `${DIRECTIONAL_ATTACK_ASSET_ID}:idle_pose_${this.facing}`;
+    if (this.currentAnimation === poseKey) return;
+    this.sprite.anims.stop();
+    this.sprite.setTexture(DIRECTIONAL_ATTACK_ASSET_ID, directionalAttackFrame(this.facing));
+    this.currentAnimation = poseKey;
   }
 }

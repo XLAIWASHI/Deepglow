@@ -162,3 +162,24 @@ export const ENEMY_WEAKNESS_CONFIG = {
     crawlSpeedScale: 0.7,
   },
 } as const;
+
+/**
+ * 元素交互通用化（2026-11-28，用户要求"冻结多做一点交互"）：冻结泛化成所有正式敌人种类都能变
+ * 可推冰块后，冰块本身的物理参数（推力/摩擦/碎裂速度）不再只挂在 green_slime 键下，拆成一份
+ * 与种类无关的共享配置。数值直接沿用 M7 已验证的工程值（green_slime.pushImpulseScale/
+ * slideFriction/shatterSpeed），不是重新设计——泛化只是让更多敌人复用同一套已验证机制，不是
+ * 给每个敌人单独调参；`green_slime` 键下原字段保留不删（避免破坏既有引用/测试）。
+ */
+export const ICE_BLOCK_PHYSICS_CONFIG = {
+  pushImpulseScale: 4,
+  slideFriction: 0.15,
+  shatterSpeed: 120,
+} as const;
+
+/**
+ * 火遇冰蒸发（2026-11-28，用户要求"加火会蒸发"）：冻结中的敌人（冰块）受到 fire 来源伤害时，
+ * 立即解冻并追加一次性蒸发伤害——不是直接击杀，是保守工程值，集中写在这里便于用户后续调整。
+ */
+export const ICE_FIRE_EVAPORATION_CONFIG = {
+  bonusDamage: 4,
+} as const;

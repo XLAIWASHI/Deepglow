@@ -1,6 +1,6 @@
 import type { EnemyAction, FormalEnemyId } from './enemyBehaviors';
 import type { EnemyHitSource } from './enemyHitGate';
-import { ENEMY_WEAKNESS_CONFIG } from './combatConfig';
+import { ENEMY_WEAKNESS_CONFIG, ICE_BLOCK_PHYSICS_CONFIG } from './combatConfig';
 
 /**
  * M6/M7/M8（玩法与生态升级提案 §3，用户 §6 第 6 问裁定）：三种普通敌人弱点反应的纯逻辑判定。
@@ -71,9 +71,38 @@ export function stunnedDamageMultiplier(
   return multiplier;
 }
 
-/** M7：史莱姆（含桃金）是否会表现为可推冰块——只看种类，冻结与否由调用方传 frozen 判定。 */
-export function isIceBlockEnemy(enemyId: FormalEnemyId): boolean {
-  return enemyId === 'green_slime' || enemyId === 'peach_slime';
+/**
+ * 元素交互通用化（2026-11-28）：冻结中的敌人是否表现为可推冰块——原本只认 green_slime/peach_slime，
+ * 本轮泛化为所有正式敌人种类都返回 true（甲虫/蠕虫冻结时同样变冰块：不行动、无接触伤害、可受击、
+ * 受冲量按滑动物理推进、撞墙超速碎裂、被爆炸直接碎裂）。
+ *
+ * 已排查确认不会与甲虫/蠕虫的专属状态冲突（详见 AI工作记忆.md 2026-11-28 "两个 bug 修复 + 元素
+ * 交互通用化" 条）：
+ * - 甲虫（glow_beetle）四个阶段在 `ENEMY_WINDOWS` 里全部 `hittable:true`，没有"不可受击"阶段，
+ *   冻结在任何阶段都合法，不需要额外互斥规则。
+ * - 蠕虫（burrowing_worm）的 `burrow`/`emerge` 两阶段 `hittable:false`，而冻结状态是通过 rule
+ *   类效果（R03 cold_source → living）施加，GameScene.applyActorEffects 对 rule 效果已有统一的
+ *   `enemyHitBlocked` 拦截（hittable===false 时整体不扣血/不上状态/不击退）——蠕虫在地下阶段本来
+ *   就无法被冻结，不需要本函数再额外判断"地下不能冻"。
+ * 参数签名保留 `enemyId`（加下划线表示当前未按种类分支，是为将来如果要再收窄范围留的扩展点，不是
+ * 疏漏；与本项目 `pickBossArenaOilPool` 的 `_candidate` 命名惯例一致）。
+ */
+export function isIceBlockEnemy(_enemyId: FormalEnemyId): boolean {
+  return true;
+}
+
+/**
+ * 元素交互通用化：冻结时长倍率——只有史莱姆（含桃金）保留 ×1.5 的"水系生物"专属设定（提案原文、
+ * 冲突 1.1 §6 第 6 问用户裁定都明确限定在史莱姆），不泛化到甲虫/蠕虫（它们变冰块但冻结时长不额外
+ * 延长）。
+ */
+export function frozenDurationScaleFor(enemyId: FormalEnemyId): number {
+  return enemyId === 'green_slime' || enemyId === 'peach_slime' ? ENEMY_WEAKNESS_CONFIG.green_slime.frozenDurationScale : 1;
+}
+
+/** 元素交互通用化：冰块物理参数——当前所有种类共享同一份配置（见 ICE_BLOCK_PHYSICS_CONFIG 注释）。 */
+export function iceBlockPhysicsFor(_enemyId: FormalEnemyId): typeof ICE_BLOCK_PHYSICS_CONFIG {
+  return ICE_BLOCK_PHYSICS_CONFIG;
 }
 
 export interface IceBlockVelocity {

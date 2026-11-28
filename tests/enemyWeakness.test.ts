@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   crashStunDecision,
+  frozenDurationScaleFor,
   frontalDeflect,
   iceBlockSlide,
+  iceBlockPhysicsFor,
   iceShatterOnWall,
   isIceBlockEnemy,
   quakeDecision,
@@ -100,11 +102,36 @@ describe('M6 enemyWeakness：甲虫正面弹开/撞墙撞重物翻倒', () => {
 
 describe('M7 enemyWeakness：史莱姆冻住成可推冰块、怕火', () => {
   describe('isIceBlockEnemy', () => {
-    it('绿史莱姆与桃金史莱姆都算冰块敌人，其余不算', () => {
+    it('元素交互通用化（2026-11-28）：所有正式敌人种类冻结时都表现为可推冰块', () => {
       expect(isIceBlockEnemy('green_slime')).toBe(true);
       expect(isIceBlockEnemy('peach_slime')).toBe(true);
-      expect(isIceBlockEnemy('glow_beetle')).toBe(false);
-      expect(isIceBlockEnemy('burrowing_worm')).toBe(false);
+      expect(isIceBlockEnemy('glow_beetle')).toBe(true);
+      expect(isIceBlockEnemy('burrowing_worm')).toBe(true);
+    });
+  });
+
+  describe('frozenDurationScaleFor（泛化后——冻结时长倍率仍只对史莱姆生效）', () => {
+    it('史莱姆（含桃金）冻结时长 ×1.5', () => {
+      expect(frozenDurationScaleFor('green_slime')).toBe(1.5);
+      expect(frozenDurationScaleFor('peach_slime')).toBe(1.5);
+    });
+
+    it('甲虫/蠕虫冻结时长不额外延长（倍率为 1）', () => {
+      expect(frozenDurationScaleFor('glow_beetle')).toBe(1);
+      expect(frozenDurationScaleFor('burrowing_worm')).toBe(1);
+    });
+  });
+
+  describe('iceBlockPhysicsFor（泛化后——所有种类共享同一份冰块物理参数）', () => {
+    it('甲虫/蠕虫/史莱姆取到的是同一份共享配置', () => {
+      const slime = iceBlockPhysicsFor('green_slime');
+      const beetle = iceBlockPhysicsFor('glow_beetle');
+      const worm = iceBlockPhysicsFor('burrowing_worm');
+      expect(beetle).toEqual(slime);
+      expect(worm).toEqual(slime);
+      expect(slime.pushImpulseScale).toBe(4);
+      expect(slime.slideFriction).toBe(0.15);
+      expect(slime.shatterSpeed).toBe(120);
     });
   });
 

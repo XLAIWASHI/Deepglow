@@ -108,11 +108,13 @@ import { ENEMY_BEHAVIOR_CONFIG } from '../systems/combat/combatConfig';
 import { FIRE_HAZARD_CONFIG } from '../systems/combat/combatConfig';
 import { BOSS_ARMOR_CONFIG } from '../systems/combat/combatConfig';
 import { BossArmor } from '../systems/combat/bossArmor';
-import { ENEMY_WEAKNESS_CONFIG } from '../systems/combat/combatConfig';
+import { ENEMY_WEAKNESS_CONFIG, ICE_BLOCK_PHYSICS_CONFIG, ICE_FIRE_EVAPORATION_CONFIG } from '../systems/combat/combatConfig';
 import {
   crashStunDecision,
+  frozenDurationScaleFor,
   frontalDeflect,
   iceBlockSlide,
+  iceBlockPhysicsFor,
   iceShatterOnWall,
   isIceBlockEnemy,
   quakeDecision,
@@ -2833,9 +2835,7 @@ export class GameScene extends Phaser.Scene {
       if (enemy || boss) {
         if (iceBlockShatterByBlast) continue; // 已经碎裂死亡，不再上状态/击退。
         const status = this.statusOf(effect.targetId);
-        const iceScale = enemy && isIceBlockEnemy(enemy.config.id as FormalEnemyId)
-          ? ENEMY_WEAKNESS_CONFIG.green_slime.frozenDurationScale
-          : 1;
+        const iceScale = enemy ? frozenDurationScaleFor(enemy.config.id as FormalEnemyId) : 1;
         const target = enemy?.target ?? boss?.target;
         // M10：敌人/Boss 站在湿地或浅水上，冻结时长再 ×wetFreezeScale（与史莱姆冰块倍率相乘，互不冲突）。
         const wetScale = target && this.isWetOrShallowAt(target.x, target.y) ? ECOLOGY_REACTION_CONFIG.wetland.wetFreezeScale : 1;
@@ -2846,8 +2846,9 @@ export class GameScene extends Phaser.Scene {
           const speed = effect.impulse / Math.max(1, mass);
           if (frozenIceEnemy) {
             // M7：冻结中的冰块受到冲量（风束/斥力/爆炸/球撞击）按滑动速度处理，不用固定窗口 knockback。
-            status.iceVx = effect.direction.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
-            status.iceVy = effect.direction.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+            const physics = enemy ? iceBlockPhysicsFor(enemy.config.id as FormalEnemyId) : ICE_BLOCK_PHYSICS_CONFIG;
+            status.iceVx = effect.direction.x * speed * physics.pushImpulseScale;
+            status.iceVy = effect.direction.y * speed * physics.pushImpulseScale;
           } else {
             status.knockbackX = effect.direction.x * speed;
             status.knockbackY = effect.direction.y * speed;
@@ -5289,8 +5290,9 @@ export class GameScene extends Phaser.Scene {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         if (isIceBlockEnemy(enemy.config.id as FormalEnemyId) && this.worldNow < status.frozenUntilMs) {
-          status.iceVx = aim.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
-          status.iceVy = aim.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+          const physics = iceBlockPhysicsFor(enemy.config.id as FormalEnemyId);
+          status.iceVx = aim.x * speed * physics.pushImpulseScale;
+          status.iceVy = aim.y * speed * physics.pushImpulseScale;
         } else {
           status.knockbackX = aim.x * speed;
           status.knockbackY = aim.y * speed;
@@ -5458,8 +5460,9 @@ export class GameScene extends Phaser.Scene {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
         if (isIceBlockEnemy(enemy.config.id as FormalEnemyId) && this.worldNow < status.frozenUntilMs) {
-          status.iceVx = direction.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
-          status.iceVy = direction.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+          const physics = iceBlockPhysicsFor(enemy.config.id as FormalEnemyId);
+          status.iceVx = direction.x * speed * physics.pushImpulseScale;
+          status.iceVy = direction.y * speed * physics.pushImpulseScale;
         } else {
           status.knockbackX = direction.x * speed;
           status.knockbackY = direction.y * speed;
@@ -5551,6 +5554,28 @@ export class GameScene extends Phaser.Scene {
         source,
       );
       if (weaknessMultiplier !== 1) effectiveAmount *= weaknessMultiplier;
+      // 元素交互通用化（2026-11-28，用户要求"加火会蒸发"）：冻结中的冰块敌人被 fire 来源伤害命中——
+      // 立即解冻（冰块瞬间融化，不保留滑动速度）＋追加一次性蒸发伤害（保守工程值，不是直接击杀）＋
+      // 复用现成的 scalded 状态与 effect_steam 特效（均已交付/已有，首次接入）。范围刻意只覆盖
+      // `weaknessEnemy`（正式敌人种类），不包括 Boss（Boss 不是 FormalEnemyId、默认高冻抗、没有
+      // "Boss 变冰块"的前置机制，如实登记为未覆盖）。只在本次确实是 fire 来源且目标此刻仍处于冻结
+      // 才触发，不会重复触发（解冻后 frozenUntilMs 不再大于 worldNow）。
+      const weaknessStatus = this.statusOf(target.id);
+      if (source === 'fire' && isIceBlockEnemy(weaknessEnemy.config.id as FormalEnemyId) && this.worldNow < weaknessStatus.frozenUntilMs) {
+        weaknessStatus.frozenUntilMs = this.worldNow;
+        weaknessStatus.iceVx = 0;
+        weaknessStatus.iceVy = 0;
+        effectiveAmount += ICE_FIRE_EVAPORATION_CONFIG.bonusDamage;
+        const evaporationProfile = this.resistanceOf(target.id);
+        Object.assign(weaknessStatus, this.applyTimedStatuses(weaknessStatus, ['scalded'], evaporationProfile, this.worldNow));
+        this.spawnEffect('effect_steam', { x: target.x, y: target.y }, { sizePx: 36 });
+        this.registry.set('scene.lastIceEvaporation', {
+          targetId: target.id,
+          enemyId: weaknessEnemy.config.id,
+          bonusDamage: ICE_FIRE_EVAPORATION_CONFIG.bonusDamage,
+          at: this.worldNow,
+        });
+      }
     }
     const wasAlive = target.alive;
     const result = target.applyDamage(effectiveAmount);
@@ -6185,7 +6210,8 @@ export class GameScene extends Phaser.Scene {
           const wallBlocked = body
             ? body.blocked.up || body.blocked.down || body.blocked.left || body.blocked.right
             : false;
-          if (wallBlocked && iceShatterOnWall(beforeSpeed, ENEMY_WEAKNESS_CONFIG.green_slime.shatterSpeed)) {
+          const physics = iceBlockPhysicsFor(enemy.config.id as FormalEnemyId);
+          if (wallBlocked && iceShatterOnWall(beforeSpeed, physics.shatterSpeed)) {
             status.iceVx = 0;
             status.iceVy = 0;
             enemy.target.setVelocity(0, 0);
@@ -6195,7 +6221,7 @@ export class GameScene extends Phaser.Scene {
             this.damageCombatTarget(enemy.target, enemy.target.hp + 1, 'rule', `crash:${enemy.target.id}`);
             continue;
           }
-          const slid = iceBlockSlide({ x: status.iceVx, y: status.iceVy }, advancedMs, ENEMY_WEAKNESS_CONFIG.green_slime.slideFriction);
+          const slid = iceBlockSlide({ x: status.iceVx, y: status.iceVy }, advancedMs, physics.slideFriction);
           status.iceVx = slid.x;
           status.iceVy = slid.y;
           enemy.target.setVelocity(slid.x, slid.y);
