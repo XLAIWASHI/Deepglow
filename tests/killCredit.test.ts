@@ -34,6 +34,26 @@ describe('M1（玩法与生态升级提案 §3.0 A1）道具/环境击杀点数�
     expect(multiplier).toBe(KILL_BONUS_CONFIG.assistMultiplier);
   });
 
+  it('致命武器伤害先记录再结算时，不覆盖同目标此前的道具/环境辅助记录', () => {
+    const tracker = new KillCreditTracker();
+    tracker.recordDamage('enemy_1', 'fire', 1000);
+    tracker.recordDamage('enemy_1', 'melee', 1000 + KILL_BONUS_CONFIG.assistWindowMs - 1);
+    const multiplier = tracker.resolveKillMultiplier(
+      'enemy_1',
+      'melee',
+      1000 + KILL_BONUS_CONFIG.assistWindowMs - 1,
+      null,
+    );
+    expect(multiplier).toBe(KILL_BONUS_CONFIG.assistMultiplier);
+  });
+
+  it('纯武器伤害不会生成组合击杀记录', () => {
+    const tracker = new KillCreditTracker();
+    tracker.recordDamage('enemy_1', 'melee', 1000);
+    const multiplier = tracker.resolveKillMultiplier('enemy_1', 'projectile', 1001, null);
+    expect(multiplier).toBe(1);
+  });
+
   it('超出 assistWindowMs：不再算组合击杀，倍率回到 1', () => {
     const tracker = new KillCreditTracker();
     tracker.recordDamage('enemy_1', 'fire', 1000);

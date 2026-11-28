@@ -406,3 +406,11 @@ npm run qa:pacing
 - 检查：`npm run assets:manifest` exit 0（180 files）；`npm run typecheck` exit 0；`npm test` exit 0，77 文件/1041 测试通过；`npm run validate:assets` exit 1，仍只有既有 `enemy_peach_slime.png` 缺失（170 条目/169 存在/1 问题），不称全绿。
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实 Enter 进入第一层）：`effect_steam_v2:steam` 与 `effect_explosion_v2:explosion` 均注册并播放，显示尺寸分别为 21×21px、22.4×22.4px；同屏截图确认透明背景、硬边像素和克制尺寸，控制台无报错。
 - 本阶段单独提交，不推送远端。后续仍需 P0 组合击杀、黄桃史莱姆免疫与状态文档校正。
+
+### 2026-11-28 · P0：修复 M1 组合击杀被武器伤害覆盖
+
+- 根因：`KillCreditTracker.recordDamage` 原先每次伤害都覆盖目标记录；`GameScene.damageCombatTarget` 会在致命武器伤害结算前记录该次伤害，使此前的 fire/rule 辅助记录丢失，组合击杀 ×1.5 实际无法触发。
+- 修复：`src/game/progression/killCredit.ts` 只记录道具/环境（rule/fire）伤害，武器伤害不再覆盖辅助记录；连锁与上限规则不变。`tests/killCredit.test.ts` 增加两条反例，覆盖场景实际调用顺序和纯武器不产生辅助记录，现 14 条定向测试通过。
+- 浏览器实测：绿史莱姆先受 1 点火伤、再受武器致命伤害后仍存活；随后用 9999 近战伤害补刀，`scene.lastKillCredit` 为 `source=melee, multiplier=1.5, awarded=15`，证明组合击杀生效。
+- 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 180 files，仅主 chunk >500kB 警告）；`npm test` 单独重跑 exit 0，77 文件/1043 测试通过。此前全量测试与构建并行曾造成 8 个地图重测试超时，未记为通过，单独重跑后通过。
+- 未做：`validate:assets` 的既有 `enemy_peach_slime.png` 缺失仍未解决，不称全绿。本阶段只提交 M1 修复，不推送远端。

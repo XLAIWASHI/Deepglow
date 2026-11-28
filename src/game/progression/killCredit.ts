@@ -23,7 +23,6 @@ export function isItemOrEnvironmentSource(source: DamageSourceKind): boolean {
 }
 
 interface TargetDamageRecord {
-  readonly lastSource: DamageSourceKind;
   readonly lastAtMs: number;
 }
 
@@ -33,14 +32,14 @@ interface ChainState {
   readonly count: number;
 }
 
-/** 记录战斗目标最近一次伤害来源，供目标死亡时结算「道具/环境击杀」与「连锁」倍率。 */
+/** 记录战斗目标最近一次道具/环境伤害，供目标死亡时结算「组合击杀」与「连锁」倍率。 */
 export class KillCreditTracker {
   private readonly lastDamage = new Map<string, TargetDamageRecord>();
   private chain: ChainState | null = null;
 
-  /** 每次伤害结算都要记录（含致命一击本身），用于同一目标后续的组合击杀判定。 */
+  /** 只保留道具/环境伤害；致命武器伤害不能覆盖它，否则同帧组合击杀会失效。 */
   recordDamage(targetId: string, source: DamageSourceKind, atMs: number): void {
-    this.lastDamage.set(targetId, { lastSource: source, lastAtMs: atMs });
+    if (isItemOrEnvironmentSource(source)) this.lastDamage.set(targetId, { lastAtMs: atMs });
   }
 
   /**
@@ -59,11 +58,7 @@ export class KillCreditTracker {
       base = KILL_BONUS_CONFIG.itemKillMultiplier;
     } else {
       const record = this.lastDamage.get(targetId);
-      if (
-        record &&
-        isItemOrEnvironmentSource(record.lastSource) &&
-        killAtMs - record.lastAtMs <= KILL_BONUS_CONFIG.assistWindowMs
-      ) {
+      if (record && killAtMs - record.lastAtMs <= KILL_BONUS_CONFIG.assistWindowMs) {
         base = KILL_BONUS_CONFIG.assistMultiplier;
       }
     }
