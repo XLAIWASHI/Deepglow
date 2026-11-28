@@ -415,6 +415,136 @@ export function reinforceShoreline(
   return true;
 }
 
+/** 湖内小岛回填的面积上限（格）：更大的陆块视为真实地形保留。工程值（用户 2026-11-27 21:47「水中间不要有空洞」）。 */
+export const LAKE_ISLAND_FILL_MAX_TILES = 64;
+
+export interface LakeIslandFillResult {
+  /** 回填成浅水的小块数与格数。 */
+  readonly filledIslands: number;
+  readonly filledTiles: number;
+  /** 被水完全包围但因保护区/预算保留下来的小块数（汇报用）。 */
+  readonly keptIslands: number;
+}
+
+/**
+ * 1.2（用户 21:47）：路线/支路按地板穿过湖、节点保护区不放水，会在湖里留下被水完全包围的地板条/岩块（看起来是「空洞」）。
+ * 这里找出四邻全是水、不碰地图边距、不含保护格、面积 ≤ 上限的非水连通块，从小到大回填成浅水（预算内）。
+ * 浅水本身可走，所以回填不会切断任何通路；墙块变浅水只会多出贴着水的可走格。
+ */
+export function fillEnclosedLakeIslands(
+  grid: TileCellGrid,
+  config: LayerOneMapConfig,
+  zones: readonly HydrologyProtectedZone[] = [],
+  maxTiles: number = LAKE_ISLAND_FILL_MAX_TILES,
+): LakeIslandFillResult {
+  const width = grid.widthTiles;
+  const height = grid.heightTiles;
+  const margin = config.marginTiles;
+  const seen = new Uint8Array(width * height);
+  const isWater = (x: number, y: number): boolean => {
+    const cell = grid.cellAt(x, y);
+    return cell === CELL_SHALLOW_WATER || cell === CELL_DEEP_WATER;
+  };
+  const islands: TilePoint[][] = [];
+  let keptIslands = 0;
+  for (let y = margin; y < height - margin; y += 1) {
+    for (let x = margin; x < width - margin; x += 1) {
+      const start = y * width + x;
+      if (seen[start] || isWater(x, y)) continue;
+      const cells: TilePoint[] = [];
+      const queue = [start];
+      seen[start] = 1;
+      let enclosed = true;
+      let guarded = false;
+      for (let head = 0; head < queue.length; head += 1) {
+        const index = queue[head] ?? 0;
+        const cx = index % width;
+        const cy = (index - cx) / width;
+        cells.push({ xTiles: cx, yTiles: cy });
+        if (cx <= margin || cy <= margin || cx >= width - margin - 1 || cy >= height - margin - 1) enclosed = false;
+        if (protectedAt(zones, cx, cy)) guarded = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (!grid.inBounds(nx, ny)) { enclosed = false; continue; }
+          if (isWater(nx, ny)) continue;
+          const next = ny * width + nx;
+          if (seen[next]) continue;
+          seen[next] = 1;
+          queue.push(next);
+        }
+        // 太大的陆块不是「空洞」，提前停止统计，但仍把整块标记为已访问。
+        if (cells.length > maxTiles) enclosed = false;
+      }
+      if (!enclosed) continue;
+      if (guarded) { keptIslands += 1; continue; }
+      islands.push(cells);
+    }
+  }
+  islands.sort((a, b) => a.length - b.length || ((a[0]?.yTiles ?? 0) - (b[0]?.yTiles ?? 0)) || ((a[0]?.xTiles ?? 0) - (b[0]?.xTiles ?? 0)));
+  const budget = waterTileBudget(config);
+  let water = countWater(grid);
+  let filledIslands = 0;
+  let filledTiles = 0;
+  for (const cells of islands) {
+    if (water + cells.length > budget) { keptIslands += 1; continue; }
+    for (const point of cells) grid.setCell(point.xTiles, point.yTiles, CELL_SHALLOW_WATER);
+    water += cells.length;
+    filledIslands += 1;
+    filledTiles += cells.length;
+  }
+  return { filledIslands, filledTiles, keptIslands };
+}
+
+/** 湖里「地板条」的判定距离：某格往相对两个方向（南北或东西）各走 ≤ 此格数（只经过地板）都能碰到水，就算夹在水中间。 */
+export const LAKE_CAUSEWAY_REACH_TILES = 3;
+
+/**
+ * 1.2（用户 21:47）：路线/支路按地板穿过湖，会在湖中间留下 2–5 格宽、两端连岸的地板条（看起来是水里的「空洞」）。
+ * 浅水可走，这些地板条不是连通必需的桥，回填成浅水让整片水连续；保护区（出生/节点腔/支路末端）内保留。
+ * 反复做到稳定（最多 4 轮），受同一水量预算约束。返回回填格数。
+ */
+export function fillLakeCauseways(
+  grid: TileCellGrid,
+  config: LayerOneMapConfig,
+  zones: readonly HydrologyProtectedZone[] = [],
+  reach: number = LAKE_CAUSEWAY_REACH_TILES,
+): number {
+  const isWater = (x: number, y: number): boolean => {
+    const cell = grid.cellAt(x, y);
+    return cell === CELL_SHALLOW_WATER || cell === CELL_DEEP_WATER;
+  };
+  const waterWithin = (x: number, y: number, dx: number, dy: number): boolean => {
+    for (let step = 1; step <= reach; step += 1) {
+      const nx = x + dx * step;
+      const ny = y + dy * step;
+      if (!grid.inBounds(nx, ny)) return false;
+      if (isWater(nx, ny)) return true;
+      if (grid.cellAt(nx, ny) !== CELL_FLOOR) return false;
+    }
+    return false;
+  };
+  const budget = waterTileBudget(config);
+  let water = countWater(grid);
+  let filled = 0;
+  for (let round = 0; round < 4; round += 1) {
+    const batch: TilePoint[] = [];
+    for (let y = config.marginTiles; y < grid.heightTiles - config.marginTiles; y += 1) {
+      for (let x = config.marginTiles; x < grid.widthTiles - config.marginTiles; x += 1) {
+        if (grid.cellAt(x, y) !== CELL_FLOOR || protectedAt(zones, x, y)) continue;
+        const northSouth = waterWithin(x, y, 0, -1) && waterWithin(x, y, 0, 1);
+        const eastWest = waterWithin(x, y, -1, 0) && waterWithin(x, y, 1, 0);
+        if (northSouth || eastWest) batch.push({ xTiles: x, yTiles: y });
+      }
+    }
+    if (batch.length === 0 || water + batch.length > budget) break;
+    for (const point of batch) grid.setCell(point.xTiles, point.yTiles, CELL_SHALLOW_WATER);
+    water += batch.length;
+    filled += batch.length;
+  }
+  return filled;
+}
+
 export function generateHydrology(
   grid: TileCellGrid,
   config: LayerOneMapConfig,

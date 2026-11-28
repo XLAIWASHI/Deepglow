@@ -1,11 +1,44 @@
 import Phaser from 'phaser';
 import { ASSET_FILES } from '../assets/AssetLoader';
 import { animationKeyFor } from '../assets/animations';
+import { buildMinimapTerrain } from '../game/ui/minimap';
+import { renderCapsOf } from '../game/renderCaps';
+import { glowKindForFluorescentFrame, LIGHTING_PROFILE_V2, LIGHTING_V2, type LightSource } from '../game/lighting/lightingConfig';
+import { LightingLayer } from '../world/LightingLayer';
+import { createTerrainV2Layer, terrainV2TexturesReady, type TerrainV2Layer } from '../world/TerrainV2Layer';
+import { tilesModeOf } from '../game/tilesMode';
+import type { ProtectedZone } from '../systems/map/tilesV2';
+import { WaterSurface } from '../world/WaterSurface';
+import { WallTopFade } from '../world/WallTopFade';
+import { waterDebugViewOf, type WaterMover } from '../game/water/waterSurface';
 import { PlayerController } from '../entities/player/PlayerController';
 import { resolveActiveMap, type ActiveMap } from '../game/activeMap';
 import { BACKGROUND_COLOR } from '../game/config';
 import { isDebugEnabled, isDebugOverlayEnabled } from '../game/debug';
-import { MAP_MARKER_DEPTH } from '../game/depths';
+import {
+  BOSS_BURST_EFFECT_DEPTH,
+  BOSS_DEPTH,
+  BOSS_EFFECTS_DEPTH,
+  BULLET_DEPTH,
+  EFFECT_DEFAULT_DEPTH,
+  ENEMY_DEPTH,
+  ENEMY_TELEGRAPH_DEPTH,
+  EXIT_GATE_DEPTH,
+  GRAPPLE_HOOK_DEPTH,
+  GRAPPLE_ROPE_DEPTH,
+  ICE_OVERLAY_DEPTH,
+  INTERACT_MARKER_DEPTH,
+  ITEM_SHADOW_DEPTH,
+  MAP_MARKER_DEPTH,
+  OIL_OVERLAY_DEPTH,
+  PICKUP_EFFECT_DEPTH,
+  PLACED_DEPTH,
+  PLACED_OVERLAY_DEPTH,
+  SANDBOX_OBJECT_DEPTH,
+  SHATTER_EFFECT_DEPTH,
+  THROW_DEPTH,
+  ySortDepth,
+} from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
 import { RunState } from '../game/RunState';
 import { DROP_CONFIG, stackLimitOf, type DropSource } from '../game/progression/economyConfig';
@@ -138,7 +171,12 @@ import { TerrainGrid } from '../systems/map/TerrainGrid';
 import { hasPixelLineOfSight, raycastWalls } from '../systems/map/lineOfSight';
 import { getThemeAt, type EcologicalTheme } from '../systems/map/themeDistribution';
 import type { WalkabilitySource } from '../systems/map/connectivity';
-import { visibleChunkIndices, visibleWorldRect, type ChunkRect } from '../systems/map/terrainChunks';
+import {
+  TERRAIN_CULL_MARGIN_PX,
+  visibleChunkIndices,
+  visibleWorldRect,
+  type ChunkRect,
+} from '../systems/map/terrainChunks';
 import { arcadeBodyGeometry } from '../systems/physics/arcadeBody';
 import playerData from '../data/gameplay/player.json';
 import enemiesData from '../data/gameplay/enemies.json';
@@ -216,7 +254,6 @@ const TRAINING_TARGET_RESPAWN_MS = 2000;
 const TARGET_FLASH_MS = 80;
 const PLAYER_HIT_FLASH_MS = 80;
 const EFFECT_FADE_MS = 80;
-const ENEMY_DEPTH = 9;
 const DEMO_BOSS_AGGRO_RANGE_PX = 280;
 const DEMO_RESOURCE_INTERACT_PX = 28;
 const DEMO_EXIT_INTERACT_PX = 30;
@@ -233,7 +270,6 @@ const LOOT_PICKUP_RADIUS_PX = 30;
 const LOOT_DISPLAY_MAX_PX = 16;
 /** I16：E 提示键帽画在目标上方的偏移（世界像素）。 */
 const INTERACT_MARKER_OFFSET_Y = 20;
-const INTERACT_MARKER_DEPTH = 40;
 /**
  * 特效动画键：交付清单里每张特效表只登记一条动画，这里按素材 id 取第一条，
  * 不把 `muzzle_flash` 这类动画名硬编码进场景。单帧图（弹丸、钩头）不在表内。
@@ -254,8 +290,6 @@ for (const file of ASSET_FILES) {
   }
 }
 
-/** 墙侧面与阴影要越过分块边界显示，因此视口向四周多留一段余量再判定可见块。 */
-const TERRAIN_CULL_MARGIN_PX = 256;
 /** 水体帧驱动：交付水表 4 帧 @5fps，全图共用一个计数器，只推可见块内的精灵。 */
 const TERRAIN_ANIMATION_STEP_MS = 200;
 
@@ -267,15 +301,10 @@ const SANDBOX_OBJECT_PLACEMENTS: readonly ObjectPlacement[] = [
   { objectId: 'metal_scrap', x: 14, y: 4 },
   { objectId: 'glow_mushroom', x: 6, y: 6 },
 ];
-const SANDBOX_OBJECT_DEPTH = 5;
-const THROW_DEPTH = 11;
-const PLACED_DEPTH = 7;
 const THROW_COOLDOWN_MS = 250;
 const THROW_HIT_RADIUS = 12;
 const THROW_SPAWN_OFFSET_Y = -8;
 const AREA_BURST_FADE_MS = 420;
-const ICE_OVERLAY_DEPTH = 2;
-const OIL_OVERLAY_DEPTH = 3;
 /** 捡回落地道具的距离：比交互半径宽一点，32×32 的角色不用精确踩在道具上。 */
 const PICKUP_RADIUS_PX = 30;
 /** 磁铁按扔出去处理：落地停住后才开始周期吸附（工程占位，等 P 系列定案）。 */
@@ -475,6 +504,26 @@ interface AimEvaluation {
 }
 
 /** Day-1 场景：移动/碰撞/库存 HUD + 手枪/刀攻击 + 训练靶 + 3 个基础 AI 敌人。 */
+/** v2 地形分块的视口余量（像素）：墙顶整层上移 16px、高精灵 32px、大精灵左右各伸出 8px。 */
+const TILES_V2_CULL_MARGIN_PX = 48;
+
+/** `?lighting=0` 关闭光影（对照截图/排查用）；其余情况默认开启。 */
+function lightingEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  return new URLSearchParams(window.location.search).get('lighting') !== '0';
+}
+
+/** 荧光地表的发光格 → 静态光源（格中心）。 */
+function glowLightsOf(tiles: readonly { xTiles: number; yTiles: number; frame: number }[]): LightSource[] {
+  const lights: LightSource[] = [];
+  for (const tile of tiles) {
+    const kind = glowKindForFluorescentFrame(tile.frame);
+    if (!kind) continue;
+    lights.push({ x: tile.xTiles * TILE_SIZE + TILE_SIZE / 2, y: tile.yTiles * TILE_SIZE + TILE_SIZE / 2, kind });
+  }
+  return lights;
+}
+
 export class GameScene extends Phaser.Scene {
   private readonly runState: RunState;
   private readonly attackCooldown = new AttackCooldown();
@@ -530,6 +579,16 @@ export class GameScene extends Phaser.Scene {
   private mapMarkerTexts: Phaser.GameObjects.Text[] = [];
   private surfaceGrid?: SurfaceGrid;
   private interactionWorld?: InteractionWorld;
+  /** 1.2 光影第 1 步（光照贴图＋核心光晕＋孢子＋postFX）；`?lighting=0` 关闭，用于对照截图。 */
+  private lighting?: LightingLayer;
+  private waterStatsKey = '';
+  /** 1.2 水面 shader（仅 WebGL；Canvas 保留静态水瓦片）。 */
+  private waterSurface?: WaterSurface;
+  /** 1.2 第 6 步瓦片 v2（默认；`?tiles=v1` 或素材缺失时为 undefined，走 1.1 地形）。 */
+  private tilesV2?: TerrainV2Layer;
+  private tilesV2Active = false;
+  /** 1.2 打磨 c：墙顶挡人（玩家在墙顶下时局部淡出、被遮对象画描边剪影）；只在瓦片 v2 下存在。 */
+  private wallTopFade?: WallTopFade;
   private sandboxSprites = new Map<string, Phaser.GameObjects.Image[]>();
   private surfaceGraphics?: Phaser.GameObjects.Graphics;
   private oilGraphics?: Phaser.GameObjects.Graphics;
@@ -666,7 +725,15 @@ export class GameScene extends Phaser.Scene {
     this.itemContactGate.reset();
     this.itemPairGate.reset();
     this.grid = grid;
-    const terrainLayer = factory.createTerrainLayer(grid, activeMap.layerOne?.surface, activeMap.layerOne?.themes);
+    const caps = renderCapsOf(this.game);
+    const tilesRequested = typeof window === 'undefined' ? 'v2' : tilesModeOf(window.location.search);
+    this.tilesV2Active = tilesRequested === 'v2' && terrainV2TexturesReady(this);
+    const terrainLayer = factory.createTerrainLayer(
+      grid,
+      activeMap.layerOne?.surface,
+      activeMap.layerOne?.themes,
+      this.tilesV2Active ? { visuals: 'collisionOnly', staticWater: !caps.shaders } : undefined,
+    );
     this.terrainLayer = terrainLayer;
     const { count: terrainTiles, blockers } = terrainLayer;
     const spawnX = (level.spawn.x_tiles + 0.5) * TILE_SIZE;
@@ -702,7 +769,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
     this.input.mouse?.disableContextMenu();
     this.createCombat(blockers, factory);
-    this.enemyTelegraphs = this.add.graphics().setDepth(ENEMY_DEPTH - 1);
+    this.enemyTelegraphs = this.add.graphics().setDepth(ENEMY_TELEGRAPH_DEPTH);
     this.createInteractions(grid, factory, level, blockers);
     this.grantDebugSupply();
     this.createInteractMarker();
@@ -727,7 +794,38 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(playerSprite, true, 1, 1);
     this.cameras.main.setZoom(WORLD_CAMERA_ZOOM);
     this.cameras.main.setBackgroundColor(BACKGROUND_COLOR);
+    const withLighting = lightingEnabled();
+    const tilesV2 = this.tilesV2Active ? this.buildTilesV2(grid, activeMap, withLighting) : undefined;
+    this.tilesV2 = tilesV2;
+    this.registry.set('scene.tilesV2', {
+      requested: tilesRequested,
+      active: this.tilesV2Active,
+      reason: this.tilesV2Active ? null : tilesRequested === 'v1' ? 'url' : 'textures_missing',
+      stats: tilesV2?.stats ?? null,
+    });
     this.initTerrainCulling(terrainLayer);
+    this.waterSurface = renderCapsOf(this.game).shaders
+      ? WaterSurface.tryCreate(
+          this,
+          grid.widthTiles,
+          grid.heightTiles,
+          (x, y) => grid.terrainIdAt(x, y),
+          typeof window === 'undefined' ? 'none' : waterDebugViewOf(window.location.search),
+        ) ?? undefined
+      : undefined;
+    this.registry.set('scene.water', this.waterSurface ? this.waterSurface.stats : null);
+    this.lighting = withLighting
+      ? tilesV2
+        ? new LightingLayer(this, caps, tilesV2.lights, LIGHTING_PROFILE_V2, tilesV2.wallLight, tilesV2.waterLight)
+        : new LightingLayer(this, caps, glowLightsOf(terrainLayer.glowTiles))
+      : undefined;
+    if (tilesV2) this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.applyYSortDepths, this);
+    if (tilesV2) {
+      this.wallTopFade = new WallTopFade(this, tilesV2.wallTopLayers, (x, y) => tilesV2.isCovered(x, y), caps.webgl);
+      this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.applyWallTopFade, this);
+    }
+    this.registry.set('scene.displayObjects', this.children.list.length);
+    this.registry.set('scene.lighting', this.lighting ? { enabled: true, webgl: renderCapsOf(this.game).webgl } : { enabled: false });
 
     this.registry.set('scene.terrainTiles', terrainTiles);
     this.registry.set('scene.terrainBlockers', blockers.getLength());
@@ -739,6 +837,14 @@ export class GameScene extends Phaser.Scene {
       widthPx: bounds.width,
       heightPx: bounds.height,
     });
+    // 1.2 圆形小地图：开局时把地形压成「墙/地/浅水/深水」一字节一格交给 UIScene（只读，不随冻结等状态变化）。
+    this.registry.set(
+      'scene.minimapTerrain',
+      buildMinimapTerrain(grid.widthTiles, grid.heightTiles, (x, y) => ({
+        id: grid.terrainIdAt(x, y),
+        walkable: grid.isWalkable(x, y),
+      })),
+    );
     this.registerLayerOneDiagnostics(activeMap.layerOne);
     this.drawLayerOneMarkers(activeMap.layerOne);
     this.registry.set('scene.playerTile', { x: level.spawn.x_tiles, y: level.spawn.y_tiles });
@@ -974,7 +1080,7 @@ export class GameScene extends Phaser.Scene {
       maxHp: bossDefinition.stats.hp,
       body: bossBodyRaw,
       animations: { idle: 'idle', move: 'walk', hurt: 'hurt', death: 'death' },
-      depth: 12,
+      depth: BOSS_DEPTH,
       immovable: true,
       onChange,
     });
@@ -999,12 +1105,12 @@ export class GameScene extends Phaser.Scene {
         this.damagePlayer(this.boss.definition.stats.touch_damage);
       }
     });
-    this.bossEffects = this.add.graphics().setDepth(8);
+    this.bossEffects = this.add.graphics().setDepth(BOSS_EFFECTS_DEPTH);
 
     this.resourceRuntimes = layerOne.resourcePoints.map((point, index) => {
       const sprite = this.add
         .image((point.xTiles + 0.5) * TILE_SIZE, (point.yTiles + 0.5) * TILE_SIZE, 'resource_crystal_shard')
-        .setDepth(7);
+        .setDepth(PLACED_DEPTH);
       const baseX = sprite.x;
       const baseY = sprite.y;
       this.tweens.add({ targets: sprite, y: sprite.y - 3, yoyo: true, repeat: -1, duration: 900, delay: index * 70 });
@@ -1048,11 +1154,11 @@ export class GameScene extends Phaser.Scene {
     };
     world.setLineClearQuery((from, to) => hasPixelLineOfSight(wallSource, from, to));
     this.wallSource = wallSource;
-    this.launcherGraphics = this.add.graphics().setDepth(PLACED_DEPTH + 1);
+    this.launcherGraphics = this.add.graphics().setDepth(PLACED_OVERLAY_DEPTH);
     this.surfaceGraphics = this.add.graphics().setDepth(ICE_OVERLAY_DEPTH);
     this.oilGraphics = this.add.graphics().setDepth(OIL_OVERLAY_DEPTH);
-    this.steamGraphics = this.add.graphics().setDepth(PLACED_DEPTH + 1);
-    this.itemShadowGraphics = this.add.graphics().setDepth(PLACED_DEPTH - 1);
+    this.steamGraphics = this.add.graphics().setDepth(PLACED_OVERLAY_DEPTH);
+    this.itemShadowGraphics = this.add.graphics().setDepth(ITEM_SHADOW_DEPTH);
 
     for (const state of world.objects) {
       const anchor = factory.anchorOf(state.definition.asset_id);
@@ -1113,7 +1219,7 @@ export class GameScene extends Phaser.Scene {
       this.exitSprite = this.add
         .image((gate.xTiles + 0.5) * TILE_SIZE, (gate.yTiles + 0.5) * TILE_SIZE, 'object_layer_gate')
         .setOrigin(0.5, 1)
-        .setDepth(6)
+        .setDepth(EXIT_GATE_DEPTH)
         .setVisible(false);
     }
 
@@ -1123,7 +1229,7 @@ export class GameScene extends Phaser.Scene {
       this.exitSprite = this.add
         .image((exitTile.x + 0.5) * TILE_SIZE, (exitTile.y + 0.5) * TILE_SIZE, 'object_layer_gate')
         .setOrigin(0.5, 1)
-        .setDepth(6)
+        .setDepth(EXIT_GATE_DEPTH)
         .setVisible(false);
     }
 
@@ -1468,10 +1574,96 @@ export class GameScene extends Phaser.Scene {
     runtime.sprite.setVelocity(body.velocity.x * scale, body.velocity.y * scale);
   }
 
+  /**
+   * 1.2 第 6 步：建瓦片 v2 外观。保护区＝出生安全区、已经建好的交互物/敌人/资源/出口等场景对象、Boss 入口与落点；
+   * Boss 腔内部不放装饰精灵。只做视觉，不加碰撞。
+   */
+  private buildTilesV2(grid: TerrainGrid, activeMap: ActiveMap, withLighting: boolean): TerrainV2Layer {
+    const level = activeMap.level;
+    const zones: ProtectedZone[] = [{ xTiles: level.spawn.x_tiles, yTiles: level.spawn.y_tiles, radiusTiles: 4 }];
+    for (const child of this.children.list) {
+      if (!(child instanceof Phaser.GameObjects.Image) && !(child instanceof Phaser.GameObjects.Sprite)) continue;
+      if (child.depth < 5 || child.depth > 13.5) continue;
+      zones.push({ xTiles: Math.floor(child.x / TILE_SIZE), yTiles: Math.floor((child.y - 1) / TILE_SIZE), radiusTiles: 2 });
+    }
+    const layerOne = activeMap.layerOne;
+    const noSpriteRects: { xTiles: number; yTiles: number; widthTiles: number; heightTiles: number }[] = [];
+    if (layerOne) {
+      zones.push({ ...layerOne.exit, radiusTiles: 3 }, { ...layerOne.bossGate, radiusTiles: 4 }, { ...layerOne.bossSpawn, radiusTiles: 4 });
+      for (const encounter of layerOne.encounters) zones.push({ xTiles: encounter.x_tiles, yTiles: encounter.y_tiles, radiusTiles: 2 });
+      for (const point of layerOne.resourcePoints) zones.push({ ...point, radiusTiles: 2 });
+      for (const prop of layerOne.props) zones.push({ ...prop.point, radiusTiles: 2 });
+      for (const tip of layerOne.tipContents) zones.push({ ...tip.point, radiusTiles: 2 });
+      const boss = layerOne.nodes.find((node) => node.role === 'boss');
+      if (boss) noSpriteRects.push(boss.interior);
+    }
+    const layer = createTerrainV2Layer(this, {
+      grid,
+      themes: layerOne?.themes,
+      seed: activeMap.seed,
+      protectedZones: zones,
+      noSpriteRects,
+      spawnLantern: layerOne ? { xTiles: level.spawn.x_tiles, yTiles: level.spawn.y_tiles } : null,
+      sandbox: !layerOne,
+      lighting: withLighting,
+      groundAmbient: LIGHTING_V2.ambient,
+      wallAmbient: LIGHTING_V2.wall.ambient,
+      wallLightScale: LIGHTING_V2.wall.lightScale,
+      wallEdgeKeep: LIGHTING_V2.wall.edgeKeep,
+      waterAmbient: LIGHTING_V2.water.ambient,
+      waterLightScale: LIGHTING_V2.water.lightScale,
+    });
+    const covered = zones.slice(1).filter((zone) => layer.isCovered(zone.xTiles, zone.yTiles)).length;
+    this.registry.set('scene.tilesV2Covered', covered);
+    return layer;
+  }
+
+  /** 1.2 第 6 步：物件/角色按脚点 y 排序（墙顶 10.5 在排序带之上）；站在发光植物前面时把它的发光层藏起来，免得亮点画在角色身上。 */
+  private applyYSortDepths(): void {
+    const player = this.playerSprite;
+    if (player) player.setDepth(ySortDepth(player.y));
+    for (const enemy of this.enemies) enemy.target.sprite.setDepth(ySortDepth(enemy.target.sprite.y));
+    if (this.boss) this.boss.target.sprite.setDepth(ySortDepth(this.boss.target.sprite.y));
+    const decor = this.tilesV2?.decor;
+    if (!decor || !player) return;
+    const half = 10;
+    for (const item of decor) {
+      const emissive = item.emissive;
+      if (!emissive || !emissive.visible) continue;
+      const bounds = item.sprite;
+      const overlaps = player.x + half > bounds.x - bounds.displayWidth / 2
+        && player.x - half < bounds.x + bounds.displayWidth / 2
+        && player.y > bounds.y - bounds.displayHeight * bounds.originY
+        && player.y - 30 < bounds.y + bounds.displayHeight * (1 - bounds.originY);
+      emissive.setAlpha(overlaps && player.y > item.sortY ? 0 : 0.95);
+    }
+  }
+
+  /**
+   * 1.2 打磨 c：墙顶挡人。PRE_RENDER（在伪高度与 Y 排序之后）按真实帧时间推进淡出强度；
+   * 剪影来源＝敌人/训练靶、Boss、出口、资源点、掉落物、场上道具、交互物件（被墙顶盖住才画）。
+   */
+  private applyWallTopFade(): void {
+    const fade = this.wallTopFade;
+    if (!fade) return;
+    const player = this.playerSprite;
+    const sources = new Set<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
+    for (const target of this.targets) sources.add(target.sprite);
+    if (this.boss) sources.add(this.boss.target.sprite);
+    if (this.exitSprite) sources.add(this.exitSprite);
+    for (const resource of this.resourceRuntimes) if (!resource.collected) sources.add(resource.sprite);
+    for (const loot of this.loots) sources.add(loot.sprite);
+    for (const item of this.itemRuntimes) sources.add(item.sprite);
+    for (const group of this.sandboxSprites.values()) for (const sprite of group) sources.add(sprite);
+    fade.update(this.game.loop.delta, player && player.active ? { x: player.x, y: player.y } : null, [...sources]);
+    this.registry.set('scene.wallTopFade', fade.stats);
+  }
+
   /** 分块显隐只在可见集合变化时写属性，每帧只重算视口矩形。 */
   private initTerrainCulling(layer: TerrainLayer): void {
     this.chunkRects = layer.chunks.map((chunk) => chunk.rect);
-    this.chunkObjects = layer.chunks.map((chunk) => chunk.objects);
+    const extra = this.tilesV2?.chunks;
+    this.chunkObjects = layer.chunks.map((chunk, index) => [...chunk.objects, ...(extra?.[index]?.objects ?? [])]);
     this.chunkVisible = layer.chunks.map(() => true);
     this.animatedTerrain = layer.animatedTiles;
     this.terrainFrameStep = 0;
@@ -1500,14 +1692,17 @@ export class GameScene extends Phaser.Scene {
     const chunks = this.chunkRects;
     if (chunks.length === 0) return;
     const camera = this.cameras.main;
-    const view = visibleWorldRect(
-      camera.scrollX,
-      camera.scrollY,
-      camera.width,
-      camera.height,
-      camera.zoom,
-    );
-    const visible = visibleChunkIndices(chunks, TILE_SIZE, view, TERRAIN_CULL_MARGIN_PX);
+    // v2：用相机真实可见区（worldView）＋小余量（墙顶上移 16px、高精灵 32px）；v1 保持 1.1 的滚动位置＋256 余量。
+    const view = this.tilesV2Active && camera.worldView.width > 0
+      ? { xPx: camera.worldView.x, yPx: camera.worldView.y, widthPx: camera.worldView.width, heightPx: camera.worldView.height }
+      : visibleWorldRect(
+        camera.scrollX,
+        camera.scrollY,
+        camera.width,
+        camera.height,
+        camera.zoom,
+      );
+    const visible = visibleChunkIndices(chunks, TILE_SIZE, view, this.tilesV2Active ? TILES_V2_CULL_MARGIN_PX : TERRAIN_CULL_MARGIN_PX);
     const next = chunks.map(() => false);
     for (const index of visible) next[index] = true;
     let changed = false;
@@ -1531,6 +1726,7 @@ export class GameScene extends Phaser.Scene {
           obj instanceof Phaser.GameObjects.Image
           || obj instanceof Phaser.GameObjects.Sprite
           || obj instanceof Phaser.GameObjects.Graphics
+          || obj instanceof Phaser.GameObjects.Blitter
         ) {
           obj.setVisible(shown);
           if (shown) visibleObjects += 1;
@@ -2218,7 +2414,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnAreaBurst(center, payloadBudget(definition.payload).radiusPx, definition);
     if (this.isFragile(definition)) {
       this.spawnEffect(GLASS_SHATTER_TEXTURE, center, {
-        depth: PLACED_DEPTH + 2,
+        depth: SHATTER_EFFECT_DEPTH,
         sizePx: 26,
       });
     }
@@ -2887,7 +3083,7 @@ export class GameScene extends Phaser.Scene {
       tile,
     };
     this.loots.push(loot);
-    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x, y: y - 6 }, { depth: PLACED_DEPTH + 3, sizePx: 18 });
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x, y: y - 6 }, { depth: PICKUP_EFFECT_DEPTH, sizePx: 18 });
     this.registry.set('scene.lastDrop', { ...record, spawned: true, lootId: loot.id, x: Math.round(x), y: Math.round(y), tile });
     this.publishLoots();
   }
@@ -2949,7 +3145,7 @@ export class GameScene extends Phaser.Scene {
     inventory.grantItem(loot.itemId, loot.quantity);
     const slotIndex = inventory.autoSlot(loot.itemId);
     this.tutorialCounters.pickups += 1;
-    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: loot.x, y: loot.y }, { depth: PLACED_DEPTH + 3, sizePx: 22 });
+    this.spawnEffect(PICKUP_EFFECT_TEXTURE, { x: loot.x, y: loot.y }, { depth: PICKUP_EFFECT_DEPTH, sizePx: 22 });
     this.audio?.playSfx('pickup');
     this.showPickupText(`+${loot.quantity} ${name}`, { x: loot.x, y: loot.y });
     this.registry.set('scene.lastPickup', {
@@ -2977,7 +3173,7 @@ export class GameScene extends Phaser.Scene {
     const slotIndex = inventory.autoSlot(itemId);
     this.tutorialCounters.pickups += 1;
     this.spawnEffect(PICKUP_EFFECT_TEXTURE, center, {
-      depth: PLACED_DEPTH + 3,
+      depth: PICKUP_EFFECT_DEPTH,
       sizePx: 22,
     });
     this.audio?.playSfx('pickup');
@@ -3666,10 +3862,10 @@ export class GameScene extends Phaser.Scene {
    * 未命中时按射程长画一段，让玩家看清钩子丢向了哪里。
    */
   private showTetherRope(from: Vector2, to: Vector2): void {
-    const rope = this.add.graphics().setDepth(THROW_DEPTH + 1);
+    const rope = this.add.graphics().setDepth(GRAPPLE_ROPE_DEPTH);
     rope.lineStyle(2, 0xd9c48c, 0.95);
     rope.lineBetween(from.x, from.y, to.x, to.y);
-    const hook = this.add.image(to.x, to.y, HOOK_TEXTURE).setDepth(THROW_DEPTH + 2);
+    const hook = this.add.image(to.x, to.y, HOOK_TEXTURE).setDepth(GRAPPLE_HOOK_DEPTH);
     const frame = this.frameSizeOf(HOOK_TEXTURE);
     hook
       .setRotation(Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2)
@@ -4206,7 +4402,7 @@ export class GameScene extends Phaser.Scene {
     const at = { x: center.x, y: center.y };
     if (texture) {
       this.spawnEffect(texture, at, {
-        depth: PLACED_DEPTH + 1,
+        depth: PLACED_OVERLAY_DEPTH,
         sizePx: Math.max(32, radiusPx * 2),
       });
       return;
@@ -4214,7 +4410,7 @@ export class GameScene extends Phaser.Scene {
     const color = 0xd8d8d8;
     const circle = this.add
       .circle(center.x, center.y, radiusPx, color, 0.28)
-      .setDepth(PLACED_DEPTH + 1)
+      .setDepth(PLACED_OVERLAY_DEPTH)
       .setStrokeStyle(2, color, 0.9);
     this.tweens.add({
       targets: circle,
@@ -4252,7 +4448,8 @@ export class GameScene extends Phaser.Scene {
         );
       }
     }
-    for (const cell of surface.frozenTiles) {
+    // 1.2：水面 shader 自己画冰（含冻结/解冻过渡）；Canvas 回退没有 shader 时仍画旧的冰面方块。
+    for (const cell of this.waterSurface ? [] : surface.frozenTiles) {
       const left = cell.x * TILE_SIZE;
       const top = cell.y * TILE_SIZE;
       graphics.fillStyle(0xbfe9ff, 0.72);
@@ -4480,14 +4677,66 @@ export class GameScene extends Phaser.Scene {
     this.events.off(Phaser.Scenes.Events.RESUME, this.handleSceneResume, this);
     this.events.off(Phaser.Scenes.Events.PRE_UPDATE, this.restoreItemGroundPositions, this);
     this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.applyItemDisplayHeights, this);
+    this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.applyYSortDepths, this);
+    this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.applyWallTopFade, this);
+    this.wallTopFade?.destroy();
+    this.wallTopFade = undefined;
+    this.tilesV2?.destroy();
+    this.tilesV2 = undefined;
     this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
     this.input.keyboard?.off('keydown-E', this.handleInteractKey, this);
     this.game.events.off(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
     // 重开/退出/回标题：取消预备、清理指示线、恢复倍率（cancelAim 内含 setSlowMotion(false)）。
     this.cancelAim('shutdown');
+    // 光影/水面对象随场景显示列表一起销毁；下一局 create 重新建立（水面数据贴图在这里移除）。
+    this.lighting = undefined;
+    this.waterSurface?.destroy();
+    this.waterSurface = undefined;
     this.playerPull = null;
     this.playerFlashTimer?.remove(false);
     this.playerFlashTimer = undefined;
+  }
+
+  /** 1.2 水面：喂世界时间、会起涟漪的对象（玩家与场上道具）和冻结格；内容变化时才写 registry。 */
+  private updateWaterSurface(): void {
+    const water = this.waterSurface;
+    if (!water) return;
+    const movers: WaterMover[] = [];
+    const player = this.playerSprite;
+    if (player) {
+      const body = player.body as Phaser.Physics.Arcade.Body | null;
+      movers.push({ id: 'player', x: player.x, y: player.y, airborne: false, moving: (body?.velocity.length() ?? 0) > 10 });
+    }
+    for (const runtime of this.itemRuntimes) {
+      if (!runtime.sprite.active) continue;
+      const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
+      movers.push({
+        id: runtime.id,
+        x: runtime.sprite.x,
+        y: runtime.sprite.y,
+        airborne: runtime.height.airborne,
+        moving: (body?.velocity.length() ?? 0) > 20,
+      });
+    }
+    water.update({ worldTimeMs: this.worldNow, movers, frozenTiles: this.surfaceGrid?.frozenTiles ?? [] });
+    const stats = water.stats;
+    const key = `${stats.ripples}|${stats.frozen}`;
+    if (key !== this.waterStatsKey) {
+      this.waterStatsKey = key;
+      this.registry.set('scene.water', stats);
+    }
+  }
+
+  /** 1.2 光影：每帧把视野内光源画进光照贴图（暂停时本场景 update 不跑，画面停在暂停前一帧）。 */
+  private updateLighting(): void {
+    const lighting = this.lighting;
+    if (!lighting) return;
+    const player = this.playerSprite;
+    lighting.update({
+      player: player ? { x: player.x, y: player.y } : null,
+      fires: this.interactionWorld?.fireZones ?? [],
+      worldTimeMs: this.worldNow,
+    });
   }
 
   private setSlowMotion(active: boolean): void {
@@ -4552,7 +4801,7 @@ export class GameScene extends Phaser.Scene {
       BULLET_TEXTURE,
     ) as Phaser.Physics.Arcade.Image;
     projectile
-      .setDepth(12)
+      .setDepth(BULLET_DEPTH)
       .setRotation(Math.atan2(direction.y, direction.x))
       .setVelocity(direction.x * speed, direction.y * speed);
     projectile.setData('bulletId', `bullet-${this.attackSequence}`);
@@ -4671,7 +4920,7 @@ export class GameScene extends Phaser.Scene {
       rotation?: number;
     } = {},
   ): void {
-    const depth = options.depth ?? 12;
+    const depth = options.depth ?? EFFECT_DEFAULT_DEPTH;
     const rotation = options.rotation ?? 0;
     const frameSize = this.frameSizeOf(texture);
     const scale = options.sizePx === undefined ? 1 : options.sizePx / Math.max(1, frameSize.width);
@@ -4815,7 +5064,7 @@ export class GameScene extends Phaser.Scene {
       this.runState.progress.defeatBoss();
       this.runState.progress.activateExit();
       if (this.exitSprite) this.exitSprite.setVisible(true);
-      this.spawnEffect('effect_boss_death', { x: target.x, y: target.y - 32 }, { sizePx: 96, depth: 13 });
+      this.spawnEffect('effect_boss_death', { x: target.x, y: target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
       this.audio?.playSfx('boss_death');
       this.registry.set('scene.exitActive', true);
       return;
@@ -4961,7 +5210,7 @@ export class GameScene extends Phaser.Scene {
       );
       if (state.phase !== boss.phase) {
         boss.phase = state.phase;
-        this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: 13 });
+        this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
       }
       const attackDefinition = boss.combatConfig.attacks[state.attack];
       const multiplier = boss.combatConfig.phases[state.phase].timeMultiplier;
@@ -5518,6 +5767,8 @@ export class GameScene extends Phaser.Scene {
     this.updateDemoContent(advancedMs);
     this.updateTutorial();
     this.updateGuidance();
+    this.updateLighting();
+    this.updateWaterSurface();
 
     const controller = this.playerController;
     if (!controller || !this.runState.health.alive) {

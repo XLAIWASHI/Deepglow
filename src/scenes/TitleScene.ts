@@ -2,10 +2,23 @@ import Phaser from 'phaser';
 import type { RunState } from '../game/RunState';
 import { AudioDirector } from '../systems/audio/AudioDirector';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../game/scaling';
+import { FULLSCREEN_KEY_LABEL, toggleFullscreen } from '../game/fullscreen';
+import { CAVE_COLORS, CAVE_TEXT, caveTextStyle } from '../game/ui/caveTheme';
+import { addCrystal, addRockPanel, applyTextGlow, keycapTexture, rockPanelTexture, SKIN_PAD } from '../ui/caveSkin';
 import { GAME_SCENE_KEY } from './GameScene';
 import { UI_SCENE_KEY } from './UIScene';
 
 export const TITLE_SCENE_KEY = 'TitleScene';
+
+/**
+ * 标题构图的设计画布（＝1.1 的 1024×576，bg_title 也是这个尺寸）。本场景所有坐标都写在设计画布里，
+ * 相机滚动到设计画布中心对准屏幕中心（960×540 下滚动 (32,18)），背景 1:1 居中、四边等量裁掉，不缩放。
+ * 输入命中由相机自动换算。萤火虫按实际可见区域分布，保证都在画面内。
+ */
+const TITLE_DESIGN_WIDTH = 1024;
+const TITLE_DESIGN_HEIGHT = 576;
+const TITLE_VIEW_X = (TITLE_DESIGN_WIDTH - LOGICAL_WIDTH) / 2;
+const TITLE_VIEW_Y = (TITLE_DESIGN_HEIGHT - LOGICAL_HEIGHT) / 2;
 
 /** 结算界面写入 registry 的只读契约；标题页只展示，不修改本局进度。 */
 export interface DemoSettlementRecord {
@@ -75,7 +88,8 @@ export class TitleScene extends Phaser.Scene {
     this.audio = new AudioDirector(this);
     this.audio.setPaused(false);
     this.audio.setMusic('title');
-    this.cameras.main.setBackgroundColor(0x101c15);
+    this.cameras.main.setBackgroundColor(CAVE_COLORS.rockDeep);
+    this.cameras.main.setScroll(TITLE_VIEW_X, TITLE_VIEW_Y);
 
     this.drawBackdrop();
     this.drawPanel();
@@ -96,6 +110,7 @@ export class TitleScene extends Phaser.Scene {
       primary: false,
       onStart: () => this.startMode('tutorial'),
     });
+    this.createFullscreenOption();
     this.drawLastRun();
     this.createKeyboardShortcuts();
 
@@ -104,20 +119,22 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private drawBackdrop(): void {
-    this.add.image(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2, 'bg_title').setDepth(0);
+    this.add.image(TITLE_DESIGN_WIDTH / 2, TITLE_DESIGN_HEIGHT / 2, 'bg_title').setDepth(0);
     const shade = this.add.graphics().setDepth(1);
-    shade.fillStyle(0x10251a, 0.16);
-    shade.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-    shade.fillStyle(0x07110c, 0.2);
-    shade.fillRect(0, 0, 150, LOGICAL_HEIGHT);
-    shade.fillRect(LOGICAL_WIDTH - 150, 0, 150, LOGICAL_HEIGHT);
+    // 1.2：整体压向蓝绿（用户 11-26 22:46 定的色调），两侧再压暗，让岩板与发光标题更突出。
+    shade.fillStyle(0x04141a, 0.38);
+    shade.fillRect(0, 0, TITLE_DESIGN_WIDTH, TITLE_DESIGN_HEIGHT);
+    shade.fillStyle(CAVE_COLORS.overlay, 0.3);
+    shade.fillRect(0, 0, 150, TITLE_DESIGN_HEIGHT);
+    shade.fillRect(TITLE_DESIGN_WIDTH - 150, 0, 150, TITLE_DESIGN_HEIGHT);
 
-    // 固定位置的火蝇只做轻微明暗漂移，不随机改变标题构图。
+    // 固定位置的孢子只做轻微明暗漂移，不随机改变标题构图。
     for (let index = 0; index < 24; index += 1) {
-      const x = 28 + ((index * 173 + 47) % 968);
-      const y = 34 + ((index * 97 + 31) % 454);
+      // 1.1 的分布公式（边距 28/34，范围 宽−56/高−122）套在实际可见区域上。
+      const x = TITLE_VIEW_X + 28 + ((index * 173 + 47) % (LOGICAL_WIDTH - 56));
+      const y = TITLE_VIEW_Y + 34 + ((index * 97 + 31) % (LOGICAL_HEIGHT - 122));
       const glow = this.add
-        .circle(x, y, index % 4 === 0 ? 2 : 1, index % 3 === 0 ? 0xd7e89a : 0x83d9b4, 0.68)
+        .circle(x, y, index % 4 === 0 ? 2 : 1, index % 3 === 0 ? CAVE_COLORS.glowCore : CAVE_COLORS.glow, 0.68)
         .setDepth(1)
         .setBlendMode(Phaser.BlendModes.ADD);
       this.tweens.add({
@@ -133,74 +150,42 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private drawPanel(): void {
-    const shadow = this.add.graphics().setDepth(2);
-    shadow.fillStyle(0x030805, 0.42);
-    shadow.fillRect(156, 46, 712, 500);
+    // 1.2 D 轻量：暗岩面板＋上沿荧光苔＋台阶外发光；三个角长晶簇。坐标仍是 1.1 的设计画布。
+    addRockPanel(this, 170, 50, 684, 476, { moss: true, outerGlow: true }).setDepth(2);
+    addCrystal(this, 176, 60, 'teal', false, 2).setDepth(3);
+    addCrystal(this, 848, 60, 'teal', true, 2).setDepth(3);
+    addCrystal(this, 180, 524, 'teal').setDepth(3);
+    const band = this.add.graphics().setDepth(3);
+    band.fillStyle(CAVE_COLORS.rockDeep, 0.55);
+    band.fillRect(186, 66, 652, 88);
 
-    // 交付 UI 边框提供像素角饰；内层使用棕绿配色统一标题生态氛围。
-    this.add
-      .nineslice(512, 288, 'ui_menu_panel', undefined, 704, 496, 4, 4, 4, 4)
-      .setTint(0xc2d09a)
-      .setDepth(2);
-
-    const panel = this.add.graphics().setDepth(3);
-    panel.fillStyle(0x2c2b20, 0.97);
-    panel.fillRect(170, 50, 684, 476);
-    panel.fillStyle(0x3b3526, 0.92);
-    panel.fillRect(178, 58, 668, 96);
-    panel.lineStyle(2, 0x7f9155, 0.9);
-    panel.strokeRect(171, 51, 682, 474);
-    panel.lineStyle(1, 0xa38b58, 0.65);
-    panel.strokeRect(178, 58, 668, 96);
-    panel.fillStyle(0xc4d38b, 0.9);
-    panel.fillRect(170, 50, 8, 8);
-    panel.fillRect(846, 50, 8, 8);
-    panel.fillRect(170, 518, 8, 8);
-    panel.fillRect(846, 518, 8, 8);
-
-    this.add
-      .text(512, 91, '地下世界', {
-        fontFamily: 'monospace',
-        fontSize: '46px',
-        fontStyle: 'bold',
-        color: '#f5e8b5',
-        stroke: '#172015',
-        strokeThickness: 6,
-      })
+    applyTextGlow(
+      this.add.text(512, 91, '地下世界', { ...caveTextStyle('title', CAVE_TEXT.glowCore), fontSize: '46px', strokeThickness: 6 }),
+      CAVE_TEXT.glow,
+      12,
+    )
       .setOrigin(0.5)
       .setDepth(4);
     this.add
-      .text(512, 136, '像素探索冒险 · DEMO', {
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        color: '#c4d69a',
-        letterSpacing: 2,
-      })
+      .text(512, 136, '像素探索冒险 · DEMO', { ...caveTextStyle('small', CAVE_TEXT.secondary), letterSpacing: 2 })
       .setOrigin(0.5)
       .setDepth(4);
 
     const divider = this.add.graphics().setDepth(4);
-    divider.lineStyle(1, 0x86965b, 0.75);
-    divider.lineBetween(244, 160, 490, 160);
-    divider.lineBetween(534, 160, 780, 160);
-    divider.fillStyle(0xc8ae6c, 1);
+    divider.fillStyle(CAVE_COLORS.glow, 0.5);
+    divider.fillRect(244, 160, 246, 1);
+    divider.fillRect(534, 160, 246, 1);
+    divider.fillStyle(CAVE_COLORS.crystal, 1);
     divider.fillRect(507, 157, 10, 6);
+    divider.fillStyle(CAVE_COLORS.crystalHighlight, 1);
     divider.fillRect(511, 155, 2, 10);
 
     this.add
-      .text(512, 491, 'WASD 移动 · 鼠标攻击 · 右键使用 · E 交互', {
-        fontFamily: 'monospace',
-        fontSize: '11px',
-        color: '#b7c59a',
-      })
+      .text(512, 491, `WASD 移动 · 鼠标攻击 · 右键使用 · E 交互 · ${FULLSCREEN_KEY_LABEL} 全屏`, caveTextStyle('tiny', CAVE_TEXT.secondary))
       .setOrigin(0.5)
       .setDepth(4);
     this.add
-      .text(512, 514, '地下生态 · 随机地图 · 像素探索', {
-        fontFamily: 'monospace',
-        fontSize: '10px',
-        color: '#7f936d',
-      })
+      .text(512, 512, '地下生态 · 随机地图 · 像素探索', caveTextStyle('tiny', CAVE_TEXT.muted))
       .setOrigin(0.5)
       .setDepth(4);
   }
@@ -208,102 +193,92 @@ export class TitleScene extends Phaser.Scene {
   private createMenuButton(options: MenuButtonOptions): void {
     const width = 432;
     const height = 70;
+    const idleKey = rockPanelTexture(this, width, height, { variant: options.primary ? 'buttonPrimary' : 'button', moss: options.primary });
+    const hoverKey = rockPanelTexture(this, width, height, { variant: 'buttonHover', outerGlow: true, moss: options.primary });
     const button = this.add.container(512, options.y).setDepth(5);
-    const shadow = this.add.graphics();
-    shadow.fillStyle(0x10170e, 0.55);
-    shadow.fillRect(-width / 2 + 4, -height / 2 + 5, width, height);
-    const body = this.add.graphics();
-    const keycap = this.add
-      .image(-width / 2 + 34, 0, 'ui_prompt_keycap')
-      .setDisplaySize(30, 30)
-      .setTint(options.primary ? 0xd6e6a5 : 0xc8b47c);
+    const body = this.add.image(-width / 2 - SKIN_PAD, -height / 2 - SKIN_PAD, idleKey).setOrigin(0);
+    const keycap = this.add.image(-width / 2 + 34, 0, keycapTexture(this, 26));
     const keyText = this.add
-      .text(-width / 2 + 34, 0, options.keyLabel, {
-        fontFamily: 'monospace',
-        fontSize: '14px',
-        fontStyle: 'bold',
-        color: '#1d2818',
-      })
+      .text(-width / 2 + 34, 0, options.keyLabel, caveTextStyle('heading', CAVE_TEXT.glowCore))
       .setOrigin(0.5);
     const title = this.add
       .text(-width / 2 + 62, -10, options.title, {
-        fontFamily: 'monospace',
+        ...caveTextStyle('heading', options.primary ? CAVE_TEXT.glowCore : CAVE_TEXT.primary),
         fontSize: '21px',
-        fontStyle: 'bold',
-        color: options.primary ? '#f2edcb' : '#e5dcc0',
       })
       .setOrigin(0, 0.5);
+    if (options.primary) applyTextGlow(title, CAVE_TEXT.glow, 6).setPosition(title.x - 6, title.y);
     const hint = this.add
-      .text(-width / 2 + 62, 17, options.hint, {
-        fontFamily: 'monospace',
-        fontSize: '11px',
-        color: options.primary ? '#c2d39b' : '#b9ad8c',
-      })
+      .text(-width / 2 + 62, 17, options.hint, caveTextStyle('tiny', CAVE_TEXT.secondary))
       .setOrigin(0, 0.5);
-    button.add([shadow, body, keycap, keyText, title, hint]);
+    button.add([body, keycap, keyText, title, hint]);
     button.setSize(width, height).setInteractive({ useHandCursor: true });
 
-    const redraw = (hovered: boolean): void => {
-      body.clear();
-      body.fillStyle(
-        options.primary ? (hovered ? 0x617642 : 0x506238) : hovered ? 0x5a4932 : 0x45392a,
-        1,
-      );
-      body.fillRect(-width / 2, -height / 2, width, height);
-      body.fillStyle(options.primary ? 0x91a865 : 0xa58b5d, 0.5);
-      body.fillRect(-width / 2 + 3, -height / 2 + 3, width - 6, 3);
-      body.lineStyle(2, hovered ? 0xd7e6a5 : options.primary ? 0x9aad6d : 0x9b835b, 1);
-      body.strokeRect(-width / 2 + 1, -height / 2 + 1, width - 2, height - 2);
+    const onOver = (): void => {
+      body.setTexture(hoverKey);
     };
-    const onOver = (): void => redraw(true);
-    const onOut = (): void => redraw(false);
+    const onOut = (): void => {
+      body.setTexture(idleKey);
+    };
     const onDown = (): void => {
       this.audio?.playSfx('ui_click');
       options.onStart();
     };
-    redraw(false);
     button.on(Phaser.Input.Events.POINTER_OVER, onOver);
     button.on(Phaser.Input.Events.POINTER_OUT, onOut);
     button.on(Phaser.Input.Events.POINTER_DOWN, onDown);
     this.inputCleanups.push(() => button.removeAllListeners());
   }
 
+  /**
+   * 1.2：浏览器不允许网页自动全屏，标题给出提示＋可点击的全屏开关（F 键由 main.ts 的原生监听处理）。
+   * 位置在第二个按钮与上次结算框之间的空隙（设计画布 y 356）。
+   */
+  private createFullscreenOption(): void {
+    const label = this.add
+      .text(512, 356, '', caveTextStyle('tiny', CAVE_TEXT.secondary))
+      .setOrigin(0.5)
+      .setDepth(5)
+      .setInteractive({ useHandCursor: true });
+    const refresh = (): void => {
+      label.setText(
+        this.scale.isFullscreen
+          ? `按 ${FULLSCREEN_KEY_LABEL} 退出全屏 · 点此切换`
+          : `按 ${FULLSCREEN_KEY_LABEL} 全屏 · 点此切换`,
+      );
+    };
+    refresh();
+    label.on(Phaser.Input.Events.POINTER_DOWN, () => toggleFullscreen(this.scale));
+    label.on(Phaser.Input.Events.POINTER_OVER, () => label.setColor(CAVE_TEXT.glowCore));
+    label.on(Phaser.Input.Events.POINTER_OUT, () => label.setColor(CAVE_TEXT.secondary));
+    this.scale.on(Phaser.Scale.Events.ENTER_FULLSCREEN, refresh);
+    this.scale.on(Phaser.Scale.Events.LEAVE_FULLSCREEN, refresh);
+    this.inputCleanups.push(() => {
+      label.removeAllListeners();
+      this.scale.off(Phaser.Scale.Events.ENTER_FULLSCREEN, refresh);
+      this.scale.off(Phaser.Scale.Events.LEAVE_FULLSCREEN, refresh);
+    });
+  }
+
   private drawLastRun(): void {
     const settlement = readSettlementRecord(this.registry.get('demo.settlement'));
+    addRockPanel(this, 244, 370, 536, 92, { variant: 'chip' }).setDepth(4);
     const panel = this.add.graphics().setDepth(4);
-    panel.fillStyle(0x1e281c, 0.96);
-    panel.fillRect(244, 370, 536, 92);
-    panel.lineStyle(1, 0x667b49, 0.9);
-    panel.strokeRect(245, 371, 534, 90);
 
     if (!settlement) {
       this.add
-        .text(512, 398, '新冒险', {
-          fontFamily: 'monospace',
-          fontSize: '19px',
-          fontStyle: 'bold',
-          color: '#d7e4ae',
-        })
+        .text(512, 398, '新冒险', { ...caveTextStyle('heading', CAVE_TEXT.primary), fontSize: '19px' })
         .setOrigin(0.5)
         .setDepth(4);
       this.add
-        .text(512, 429, '开始冒险进入随机第一层，或先玩独立教学', {
-          fontFamily: 'monospace',
-          fontSize: '12px',
-          color: '#9eaf89',
-        })
+        .text(512, 429, '开始冒险进入随机第一层，或先玩独立教学', caveTextStyle('small', CAVE_TEXT.secondary))
         .setOrigin(0.5)
         .setDepth(4);
       return;
     }
 
     this.add
-      .text(262, 383, '上次远征结算', {
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#d7e4ae',
-      })
+      .text(262, 381, '上次远征结算', { ...caveTextStyle('small', CAVE_TEXT.primary), fontStyle: 'bold' })
       .setOrigin(0, 0)
       .setDepth(4);
     const stats = [
@@ -316,25 +291,16 @@ export class TitleScene extends Phaser.Scene {
       const stat = stats[index]!;
       const centerX = 322 + index * 128;
       this.add
-        .text(centerX, 411, stat.label, {
-          fontFamily: 'monospace',
-          fontSize: '10px',
-          color: '#8fa47b',
-        })
+        .text(centerX, 411, stat.label, caveTextStyle('tiny', CAVE_TEXT.secondary))
         .setOrigin(0.5)
         .setDepth(4);
       this.add
-        .text(centerX, 438, stat.value, {
-          fontFamily: 'monospace',
-          fontSize: '19px',
-          fontStyle: 'bold',
-          color: '#f0e4b8',
-        })
+        .text(centerX, 438, stat.value, { ...caveTextStyle('heading', CAVE_TEXT.gold), fontSize: '19px' })
         .setOrigin(0.5)
         .setDepth(4);
       if (index > 0) {
-        panel.lineStyle(1, 0x536840, 0.65);
-        panel.lineBetween(centerX - 64, 407, centerX - 64, 447);
+        panel.fillStyle(CAVE_COLORS.rockLight, 0.9);
+        panel.fillRect(centerX - 64, 407, 1, 40);
       }
     }
   }

@@ -1,6 +1,8 @@
 import type Phaser from 'phaser';
 import { TILE_SIZE } from '../game/scaling';
 import {
+  GROUND_DEPTH,
+  PLAYER_DEPTH,
   WALL_SHADOW_DEPTH,
   WALL_SIDE_DEPTH,
   WALL_TOP_DEPTH,
@@ -15,6 +17,7 @@ import {
   fluorescentTerrainFrame,
 } from '../systems/map/fluorescentTerrain';
 import type { Anchor, FrameSize } from '../types/common';
+import { glowKindForFluorescentFrame } from '../game/lighting/lightingConfig';
 import type { AssetFile } from '../types/assets';
 import type { PlayerDefinition } from '../types/gameplay';
 
@@ -45,7 +48,26 @@ export interface TerrainLayer {
   blockerByTile: ReadonlyMap<string, Phaser.Physics.Arcade.Sprite>;
   chunks: readonly TerrainChunk[];
   animatedTiles: readonly AnimatedTerrainTile[];
+  /** 1.2 光影：荧光地表里会发光的格（只记录位置与帧号，不改变选帧与绘制）。 */
+  glowTiles: readonly GlowTerrainTile[];
 }
+
+export interface GlowTerrainTile {
+  readonly xTiles: number;
+  readonly yTiles: number;
+  readonly frame: number;
+}
+
+/**
+ * 1.2 第 6 步：瓦片 v2 接管地形外观时，这里只建碰撞体（不显示），外观由 TerrainV2Layer 画。
+ * staticWater：没有水面 shader（Canvas）时仍显示 1.1 的静态水瓦片。
+ */
+export interface TerrainLayerOptions {
+  readonly visuals: 'v1' | 'collisionOnly';
+  readonly staticWater: boolean;
+}
+
+const V1_TERRAIN_OPTIONS: TerrainLayerOptions = { visuals: 'v1', staticWater: true };
 
 /** 分块边长（格）：16 格 = 256 逻辑像素，正好是 2 倍缩放下视口的一半。 */
 export const DEFAULT_TERRAIN_CHUNK_TILES = 16;
@@ -148,10 +170,13 @@ export class SpriteFactory {
     grid: TerrainGrid,
     surface?: BiomeSurfacePlan,
     themes?: ThemeDistribution,
+    options: TerrainLayerOptions = V1_TERRAIN_OPTIONS,
   ): TerrainLayer {
+    const collisionOnly = options.visuals === 'collisionOnly';
     const blockers = this.scene.physics.add.staticGroup();
     const blockerByTile = new Map<string, Phaser.Physics.Arcade.Sprite>();
     const animatedTiles: AnimatedTerrainTile[] = [];
+    const glowTiles: GlowTerrainTile[] = [];
     const chunks = planTerrainChunks(grid.widthTiles, grid.heightTiles, DEFAULT_TERRAIN_CHUNK_TILES);
     const objects: Phaser.GameObjects.GameObject[][] = chunks.map(() => []);
     const shadows: (Phaser.GameObjects.Graphics | undefined)[] = chunks.map(() => undefined);
@@ -210,8 +235,34 @@ export class SpriteFactory {
           ? fluorescentTerrainFrame({ terrainId: terrainId ?? '', biome, xTiles: x, yTiles: y })
           : undefined;
         const { frame, frameCount, animated } = tileFrame(assetId, x, y, selectedFrame);
+        const isWater = terrainId === 'deep_water' || terrainId === 'shallow_water';
+        if (collisionOnly) {
+          // v2：可走的地面不建对象；水格只在没有 shader 时显示静态水；墙与深水只要碰撞体（隐藏，不进分块显隐）。
+          const showWater = isWater && options.staticWater;
+          if (grid.isWalkable(x, y)) {
+            if (!showWater) continue;
+            const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(GROUND_DEPTH).setTint(tint);
+            if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame, baseFrame: 0 });
+            pushToChunk(x, y, tile);
+            count += 1;
+            continue;
+          }
+          if (isWall && !bordersWalkable(grid, x, y)) continue;
+          const blocker = blockers.create(centerX, centerY, assetId, frame) as Phaser.Physics.Arcade.Sprite;
+          blocker.setDepth(GROUND_DEPTH);
+          blockerByTile.set(tileKey(x, y), blocker);
+          if (showWater) {
+            if (animated) animatedTiles.push({ sprite: blocker, frameCount, offset: frame, baseFrame: 0 });
+            pushToChunk(x, y, blocker);
+            count += 1;
+          } else {
+            blocker.setVisible(false);
+          }
+          continue;
+        }
         if (grid.isWalkable(x, y)) {
-          const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(0).setTint(tint);
+          if (usesFluorescentTerrain && glowKindForFluorescentFrame(frame) !== null) glowTiles.push({ xTiles: x, yTiles: y, frame });
+          const tile = this.scene.add.image(centerX, centerY, assetId, frame).setDepth(GROUND_DEPTH).setTint(tint);
           if (animated) animatedTiles.push({ sprite: tile, frameCount, offset: frame, baseFrame: 0 });
           pushToChunk(x, y, tile);
         } else if (isWall && !bordersWalkable(grid, x, y)) {
@@ -222,7 +273,7 @@ export class SpriteFactory {
           );
         } else {
           const blocker = blockers.create(centerX, centerY, assetId, frame) as Phaser.Physics.Arcade.Sprite;
-          blocker.setDepth(isWall ? WALL_TOP_DEPTH : 0);
+          blocker.setDepth(isWall ? WALL_TOP_DEPTH : GROUND_DEPTH);
           if (isWall) blocker.setTint(tint);
           blockerByTile.set(tileKey(x, y), blocker);
           if (animated && !isWall) animatedTiles.push({ sprite: blocker, frameCount, offset: frame, baseFrame: 0 });
@@ -231,6 +282,17 @@ export class SpriteFactory {
         }
         count += 1;
       }
+    }
+
+    if (collisionOnly) {
+      return {
+        count,
+        blockers,
+        blockerByTile,
+        chunks: chunks.map((rect, index) => ({ rect, objects: objects[index] ?? [] })),
+        animatedTiles,
+        glowTiles,
+      };
     }
 
     const wallFaces = planWallFaces({
@@ -274,6 +336,7 @@ export class SpriteFactory {
       blockerByTile,
       chunks: chunks.map((rect, index) => ({ rect, objects: objects[index] ?? [] })),
       animatedTiles,
+      glowTiles,
     };
   }
 
@@ -288,6 +351,6 @@ export class SpriteFactory {
     return this.scene.physics.add
       .sprite(x, y, definition.asset_id)
       .setOrigin(anchor.x, anchor.y)
-      .setDepth(10);
+      .setDepth(PLAYER_DEPTH);
   }
 }

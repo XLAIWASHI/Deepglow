@@ -6,6 +6,8 @@
  * 纯数据模块，不依赖 Phaser。
  */
 
+import { AIM_INDICATOR_DEPTH } from '../../game/depths';
+
 /** I17：两段式右键预备。慢动作比例沿用 DEMO_TIMING_CONFIG.rightClickSlowMotionScale（设计已定 35%）。 */
 export const AIM_CONFIG = {
   /** 确认失败/无法进入预备时的原因提示停留时长（真实毫秒，工程值）。 */
@@ -40,7 +42,7 @@ export const AIM_VISUALS = {
   reasonStroke: '#0b0d10',
   reasonOffsetY: -8,
   /** 指示层深度（高于道具与 E 标记之下的世界元素）。 */
-  depth: 39,
+  depth: AIM_INDICATOR_DEPTH,
   /** 投射器炮口方向：从中心沿炮口画一条细线。 */
   launcherLineLengthPx: 12,
   launcherLineWidthPx: 1,

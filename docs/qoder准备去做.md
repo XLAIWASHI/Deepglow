@@ -249,3 +249,122 @@ npm run qa:pacing
 - 素材：`enemy_peach_slime.png` 未交付（validate:assets / strict 已知 exit 1），桃金用绿史莱姆动画＋tint。
 - 视觉待用户：§6「待用户确认（视觉）」1–19 条；画面升级（地形/光影/瓦片，另一个对话）未接入、需用户批准并升设计 1.2。
 - 未提交：检查点 1–5 全部改动都在工作区，提交须用户授权（每检查点一个提交，先看完整 diff 含未跟踪）。
+
+### 2026-11-27 · 1.2 画面准备（不改外观）
+
+- 范围：只做不改变画面的工程准备与 1.1 基线截图；用户 18:54 已定 1080p 走方案 C（逻辑分辨率 960×540），本次只出改动清单、不改分辨率。未提交。
+- 改动文件（首改前原件在 `temp/qw/backup/v12_prep/`，新文件标 `.NEW`）：
+  - `src/game/depths.ts`：原 4 个常量不动，追加世界层 25 个常量与 `UI_DEPTH`（22 项）。**数值与 1.1 完全一致**。
+  - 调用方改为引用常量，逻辑不变：`src/scenes/GameScene.ts`（删 7 个本地深度常量，20 处字面量/表达式换成常量）、`src/scenes/UIScene.ts`（44 处 `setDepth(数字)`＋长按 R 的 2 处）、`src/world/SpriteFactory.ts`（地面 0 两处、玩家 10 一处；只换引用，不动选帧/瓦片/墙/tint）、`src/systems/combat/CombatTarget.ts`（默认 8、标签偏移 5）、`src/systems/interaction/gadgetConfig.ts`（`AIM_VISUALS.depth` 39）。TitleScene 内部 0–5 是独立场景，没动。
+  - 新增 `src/game/renderCaps.ts`（`rendererKindOf`/`isWebGL`/`renderCapsOf`：kind、webgl、postFX/shaders/lights 开关、MAX_TEXTURE_SIZE；非 WebGL 全部关闭；不 import Phaser）。**没有接任何特效**。
+  - 新增测试 `tests/depths.test.ts`（数值快照、关键顺序、UI 顺序、5 个调用方文件里不许再出现数字字面量深度）、`tests/renderCaps.test.ts`（常量与 node_modules/phaser/src/const.js 一致、各种 renderer/config 组合、gl 异常时的降级）。
+- 检查结果（常驻 watch 日志）：三个 watch 11-27 13:11:27 曾停止（日志尾 `^C`），源码改动在 18:57–19:00 期间没有类型检查；用户 19:20 重启 `temp/qw/启动测试环境.cmd` 后：`temp/qw/tsc.log` 19:20:48 `Found 0 errors`；`temp/qw/vitest.log` 重启首轮 Start at 19:20:44 与原样重写 `vite.config.ts` 触发的全量 Start at 19:21:16 均为 Test Files 56 passed (56)、Tests 842 passed (842)（基线 54/827 ＋ depths 7 ＋ renderCaps 8），vitest.json success=true。另做的核对：逐行比对备份，常量换回数值后除 import 与常量定义行外逐字相同；dev 服务器实跑标题/正式局/背包/暂停/Boss/结算/教学全程控制台 0 报错，运行时深度分布全部落在原数值集合内；renderCaps 实机返回 webgl/16384。未运行 build/validate/qa:pacing（本环境不能执行 npm）。
+- 基线截图：`temp/画面讨论/基线_1.1/` 10 张＋`README_基线数据.md`（会话 artifacts 另有一份）。自动化浏览器窗口只有 987×639（屏幕 1600×1000、DPR 2.5），用 CSS 1920×1080 的同源 iframe 承载游戏，按画布实际位置合成整窗图。数据：WebGL（Intel Iris OpenGL，WebGL 1.0，MAX_TEXTURE_SIZE 16384）；zoom 1；画布 1024×576；名义黑边左右 448/上下 252；setTimeout 驱动约 60 FPS（原生 rAF 在自动化窗口被节流到 1 FPS）；一屏 32×18 格；正式图地形瓦片 36,864、分块对象约 38,186、显示对象总数约 38,760；教学场 2,599。
+- 新发现（未修，属显示问题，建议 1.2 一起处理并登记问题清单）：**画布双重居中**——`src/game/config.ts` 的 `autoCenter: CENTER_BOTH` 给画布设了 margin-left/top，`index.html` 的 `#app` 又用 flex 居中，结果 1920×1080 下画布在 (672,378)：左 672/右 224、上 378/下 126，画面偏右下；987×639 窗口也偏下 21px。改法二选一：`autoCenter` 改 `NO_CENTER`，或去掉 `#app` 的 flex 居中。
+- 1080p 三方案（一屏格数按世界相机 2 倍；「整数」指世界美术像素是否为整数个 CSS 像素）：
+
+| 窗口 | A 1024×576 整数倍 | B 1024×576 小数倍 | C 960×540 整数倍 |
+|---|---|---|---|
+| 1920×1080 | ×1，黑边 448/252，占屏 28%，32×18 格 | ×1.875 满屏，世界 3.75 不整 | **×2 满屏，世界 4 整**，30×16.875 格 |
+| 2560×1440 | ×2，黑边 256/144，占屏 64% | ×2.5 满屏，世界 5 整（UI 2.5 不整） | ×2，黑边 320/180，占屏 56% |
+| 1366×768 | ×1，黑边 171/96，占屏 56% | ×1.333 满屏，世界 2.67 不整 | ×1，黑边 203/114，占屏 49% |
+| 1280×720 | ×1，黑边 128/72，占屏 64% | ×1.25 满屏，世界 2.5 不整 | ×1，黑边 160/90，占屏 56% |
+| 987×639（本机自动化窗口） | ×0.964 小数（装不下） | ×0.964 | ×1 整，黑边 13.5/49.5 |
+
+  注：倍率都按 CSS 像素算；高 DPR 屏（本机 2.5、常见 Windows 1.25/1.5）上物理像素本来就不是整数倍，属问题 7（目标设备）范围。
+
+#### 960×540（方案 C）改动清单——下一个实现任务按此改（本次未改；行号为 11-27 19:15 当前文件）
+
+1. 常量与缩放
+   - `src/game/scaling.ts:2` `LOGICAL_WIDTH = 1024` → `960`；`:3` `LOGICAL_HEIGHT = 576` → `540`；`:6`、`:30` 注释里的 1024×576/32×18 同步。
+   - `:7` `WORLD_CAMERA_ZOOM = 2` **建议保持 2**：1920×1080 下世界每个美术像素正好 4×4 屏幕像素；一屏变成 480×270 逻辑像素＝30×16.875 格。想保留 32×18 格只能用 1.875 倍（不整，否决）；16:9 下 16px 格无法得到整数行，16.875 行可接受（相机本来就按小数滚动）。
+   - `src/game/config.ts`、`src/main.ts:41`：都从常量推导，无需改。画布双重居中（见上）建议同批修。
+2. `src/scenes/UIScene.ts`
+   - 已从 LOGICAL_* 推导、自动适配（不用改）：`PANEL_X`:40、`HP_BAR_X`:59、`BOSS_BAR_X`:63、`slotsLeft`:107、E 提示 x:518、Boss 名 x:561、死亡层 :662–691、长按 R :744/:765、死亡进度条 :778–779、暂停/结算/背包遮罩 :792/:862/:1021、教学面板 x:913、底部帮助 y（`LOGICAL_HEIGHT − 18/− 34`）:497/:507。背包面板 720×460 在 y 24 起，底边 484 < 540，内部全部按 PANEL_* 推导，不用改。
+   - 必须改的写死坐标（13 处）：`:37 SLOT_TOP = 506` → `470`（底边原 550 会出界；470 保持与底边距离不变，帮助文字压在快捷栏上的现状原样保留；想顺手消除重叠就用 460，属外观，需用户点头）；`:914` 教学面板 `y = 392` → `356`（与快捷栏间距不变）；暂停 `:799` 164→146、`:802` 202→184、`:806–808` 按钮 250/306/362→232/288/344；结算 `:872` 142→124、`:876` 205→187、`:877` 254→236、`:878` 303→285、`:880` 378→360。建议都改写成 `LOGICAL_HEIGHT / 2 ± 偏移`，以后再改分辨率不用逐个找。
+3. `src/scenes/TitleScene.ts`（全部是 1024×576 设计坐标，约 40 个数字、30 行）：`:84/:92` 按钮 y 220/308、`:211` 按钮 x 512；`:117–118` 萤火虫范围 968/454（→ `LOGICAL_WIDTH − 56`/`LOGICAL_HEIGHT − 122`）；`:138` 阴影 (156,46,712,500)；`:142` 面板 nineslice(512,288,704×496)；`:148–159` 面板矩形 170/50/684/476、178/58/668/96、四角 170/846×50/518；`:162/:173` 标题 (512,91)/(512,136)；`:184–188` 分隔线 244–490/534–780、y 155–163、x 507/511；`:191/:199` 页脚 y 491/514；`:275–290` 上次结算框 (244,370,536×92)、文字 (512,398)/(512,429)；`:301` (262,383)；`:317` `322 + index*128`；`:319/:327/:337` y 411/438/407–447。改法：全部 x −32、y −18（704×496 面板放得下，纵向 28–528）。省事做法二选一：① 定义 `TITLE_OFFSET_X = (LOGICAL_WIDTH − 1024) / 2`、`TITLE_OFFSET_Y = (LOGICAL_HEIGHT − 576) / 2` 加到每个字面量上（约 40 处）；② TitleScene 相机 `setScroll(32, 18)`、背景放在设计中心 (512,288)，侧边暗条/萤火虫改用设计尺寸 1024×576（约 5 处，输入坐标随相机自动换算）。`:107` 背景 `bg_title` 是 1024×576：按 1:1 放中心会自动裁掉左右各 32、上下各 18；**不要缩放到 0.9375**（像素会糊）。
+4. 素材：`public/assets/backgrounds/` 6 张都是 1024×576（只有 bg_title 在用，其余 5 张零引用）；960×540 下裁边即可，或以后按 960×540 重出。`ui_menu_panel` 64×64 九宫格不受影响。
+5. 世界与玩法影响（不改代码，需用户知道）：一屏面积 −12%（半屏宽 256→240、半屏高 144→135 逻辑像素）。普通敌人 `aggroRangePx: 240`（`src/systems/combat/enemyRoster.ts:28/37/46`）正好等于新半屏宽；Boss 警戒 `DEMO_BOSS_AGGRO_RANGE_PX = 280`（GameScene.ts:241）、出生安全距离 260（I40）都大于半屏宽——屏幕外的敌人先发现玩家的情况会略多。地形裁剪按相机自动算；GameScene 没有 `setScrollFactor(0)` 的屏幕坐标元素。
+6. 测试：`tests/game.test.ts:19–20` 期望 1024/576 → 960/540；`:23` `LOGICAL_HEIGHT % TILE_SIZE === 0` 会失败（540/16 = 33.75），改为只断言宽度整除并注明高度不是整格；`:29–32` integerZoomFor 用例 (1024,576)/(2048,1152)/(3072,1152)/(2047,4000) → (960,540)/(1920,1080)/(2880,1080)/(1919,4000)；`:48–51` displayZoomFor (1024,576)/(2048,1152) → (960,540)/(1920,1080)，(3000,1000)/(1366,768) 仍为 1；`:54–57` 标题「装不下 1024×576」与 `400/576` → 960×540、`400/540`；`:77–78` cameraBoundsFor 是纯格数换算，不用改。`tests/terrainChunks.test.ts:105` 用例标题「512×288」→「480×270」，其余按常量推导、`:133` 平移 480 仍成立。`temp/qw/cp5_browser_helpers.js` 的 `__qw_w2c` 写死 1024/576，浏览器实测前要改成读 `g.scale.width/height`。
+7. 文档：`docs/第一层Demo正式设计.md:207`（1.2 正文更新分辨率与可见格数）、`docs/ASSET_GUIDELINES.md:7`、`AGENTS.md`「工程与验证」第一条的 1024×576。
+8. 改动量估算：代码约 5 个文件、60–70 处（scaling 3、UIScene 13、TitleScene ~40＋背景处理、双重居中 1–2、测试 ~15）；纯坐标平移，半天内能改完；风险在 TitleScene 漏改和 UI 叠层，改后要按本节基线图逐张对比 1920×1080 与 1280×720。
+
+### 2026-11-27 · 1.2 第 1 步：960×540 收尾＋铺满窗口＋全屏
+
+- 范围：核对 19:28–19:30 已改的 960×540（scaling/config/UIScene/TitleScene/GameScene/terrainChunks＋两份测试，按上节清单逐项对过；TitleScene 改为「1024×576 设计画布＋相机滚动 (32,18) 居中裁边」而不是逐个改坐标，等效）；新增用户 19:42 要求的铺满与全屏。未提交。备份 `temp/qw/backup/v12_fill/`（960×540 本身的备份在 `v12_res/`）。
+- 改动：
+  - `src/game/scaling.ts`：`displayZoomFor` 改为 16:9 铺满（`min(宽/960, 高/540)`，允许小数倍；与整数的差 < `INTEGER_ZOOM_EPSILON`=1e-6 时取整数并标 integer）。`integerZoomFor` 保留未用。
+  - 新增 `src/game/fullscreen.ts`：`isFullscreenToggleKey`（只认物理 KeyF，忽略重复与 Ctrl/Alt/Meta）、`toggleFullscreen`、`installFullscreenHotkey`（window 原生 keydown，保证在用户手势内请求全屏）。F 在游戏里未被占用（WASD/E/Q/R/C/H/Tab/Esc/1-6/Enter/T/L 已查）。
+  - `src/game/config.ts`：`scale.fullscreenTarget: 'app'`（全屏的是 #app，flex 居中与黑底不变）；`index.html` #app 加黑底。
+  - `src/main.ts`：zoom 守卫改为按新 `displayZoomFor` 重算并在进出全屏时立即重算；装 F 键监听。
+  - `src/scenes/UIScene.ts`：暂停菜单加第 4 个按钮「全屏 / 退出全屏（F）」，面板加高 56（顶边不动）。`src/scenes/TitleScene.ts`：两个入口按钮与上次结算框之间加一行可点的「按 F 全屏 · 点此切换」（进出全屏时文字切换）。
+  - 测试：`tests/game.test.ts` displayZoomFor 用例改为铺满语义（整数倍、8 种窗口至少一边贴满且不超出、非 16:9 留黑边）；新增 `tests/fullscreen.test.ts`（3 条）。
+  - 文档：正式设计第 1 行版本说明、§9 分辨率行、§12 记录、新增 §14「1.2 画面/UI 升级」裁定表；`docs/ASSET_GUIDELINES.md` 两行；`AGENTS.md` 工程第一条。
+- 检查：tsc 19:57:30 Found 0 errors（之后只改文档）；重写 vite.config.ts 触发全量 Start at 19:58:37：Test Files 57 passed、Tests 849 passed（基线 56/842 ＋ fullscreen 3 ＋ displayZoomFor 用例净增 4），vitest.json success=true。
+- 浏览器（http://localhost:5174/ ，自动化窗口 987×639）：画布 987×555（zoom 1.028125，宽贴满，上下各 42 黑边）；1366×768 iframe → zoom 1.4222、画布 1365×768 贴满；1920×969 → 1.7944、1722×969 贴满高；1920×1080 → 整数 2、1920×1080 满屏（resize 后由去抖＋下一帧刷新生效）。小数倍下鼠标换算实测：真实左键点在 (700,200) 后 GameScene `activePointer` 逻辑坐标 (680.75,153.67)/世界坐标 (1356.38,1277.84) 与按画布矩形手算的值完全一致，手枪按该方向开火；暂停菜单「继续」「全屏」按钮真实点击命中。全屏：真实 F 键（isTrusted、userActivation 有效）与标题/暂停的全屏按钮都调用了 `#app.requestFullscreen()`，但自动化 Chrome 一律回 `fullscreenerror`（"not granted"，自动化环境拒绝全屏权限），**真实全屏效果需用户在自己浏览器里按 F 验证**。
+- 未做：960×540 旧 UI 下的 08 Boss 战/09 结算/10 教学截图——下一步 UI 全部换成 D 轻量版，改为在 UI 接入后统一拍「之后」图（与 `基线_1.1/` 同编号对比），旧 UI 的这三张不再补。
+
+### 2026-11-27 · 1.2 第 2 步：UI「D 轻量版」接入
+
+- 范围：用户 19:37 拍板的 D 轻量（B 布局＋D 荧光洞穴外观，平滑中文字体，红色血条），覆盖 HUD、快捷栏、背包制作、标题、暂停、结算、死亡、长按 R、教学面板、E 提示、Boss 条、已锁定标记。只换外观与布局，逻辑与 registry 契约不变（`ui.interactPrompt` 仍是「[E] …」、`ui.objective/ui.region` 原文不变）。未提交。备份 `temp/qw/backup/v12_ui/`。
+- 新文件：`src/game/ui/caveTheme.ts`（纯逻辑：D 配色、字体栈 `"Microsoft YaHei","PingFang SC","Noto Sans SC","Source Han Sans SC",sans-serif`、文字样式、`HUD_LAYOUT` 与 `hotbarGeometry`、岩板轮廓/杂点/苔藓的确定性生成）；`src/ui/caveSkin.ts`（Phaser：岩板/晶簇/符文键帽画成运行时纹理并按尺寸缓存、台阶发光框、已锁定晶片、像素进度条、文字发光补 padding）；`tests/caveTheme.test.ts`（8 条：布局在画面内且互不重叠、快捷栏几何、目标前缀、字体栈且两场景不再用 monospace、血条为红、随机/轮廓/杂点/苔藓确定性与边界）。不写任何 PNG，Canvas/WebGL 都能显示（`Graphics.generateTexture`）。
+- 改动：`src/scenes/UIScene.ts`（按方法整段换外观：快捷栏 40px 晶槽嵌带苔岩架、选中格发光＋顶部小晶簇、「场上」苔字、预备中锁定格 4 枚晶片＋「已锁定」；左上状态板＝红色血条＋数值、区域名、目标（换行时板子加高）；右上点数板＝点数＋击杀·资源（黄桃形态第三行）；Boss 条居中靠上、红晶两端、台阶红光；E 提示＝符文键帽＋文字；暂停/结算/死亡/背包/教学都换岩板＋晶簇；HUD 底部两行长说明移到暂停菜单，HUD 只留一行入口提示；背包打开时隐藏上方 HUD 与 Boss 条）；`src/scenes/TitleScene.ts`（岩板面板、发光标题、岩质按钮＋符文键帽，坐标仍是设计画布）；`src/game/depths.ts` 新增 `UI_DEPTH.minimap 28 / hudBackdrop 29 / hudOverlay 34`，`tests/depths.test.ts` 同步。
+- 检查：tsc 20:37:27 Found 0 errors；全量 Start at 20:37:30：Test Files 58 passed、Tests 857 passed，vitest.json success=true。
+- 浏览器（1920×1080 同源 iframe，整数 2 倍；setTimeout 驱动）：标题→L 正式局→Tab 背包（4 行库存、13 条配方、点数不足显示红价）→右键预备火瓶后按 2 切格（`ui.lockedSlot`=0、选中=1，锁定标记留在 1 号格）→Esc 取消预备→Esc 暂停（四按钮＋按键说明）→继续→自动驾驶走到 Boss（Boss 条显示）→击杀→出口 `[E] 离开第一层（结算）`→E 结算→Enter 标题→T 教学（教学面板）。两次完整通关都 settled，控制台无报错。
+- 截图：`temp/画面讨论/UI_D轻量_之后/` 01 标题、02 正式局 HUD、03 背包与制作、04 预备已锁定、05 暂停菜单、06 Boss 战、07 结算、08 教学（对照 `基线_1.1/` 同类图）。截图办法：宿主页 `temp/qw/v12_res_host.html`＋`temp/qw/v12_host_helpers.js` 合成→`browser_download_file` 存到 `C:/Users/XLAIWASHI/.quickwork/profiles/social-2d2ff2510f93/downloads/`→`file_copy` 到项目。
+- 未做/未实测：死亡界面只验证了创建与显示逻辑未改，外观没有在浏览器里实际死一次截图；字体文件未打包（系统字体栈）。
+
+### 2026-11-27 · 1.2 第 3 步：圆形小地图
+
+- 范围：用户 19:42（圆形、左上或左下）＋19:53 默认标记范围（只标玩家、出口〔Boss 死后〕、Boss 区方向；不标敌人/桃金/补给）。放在左上 `HUD_LAYOUT.minimap`（8,8,104×104），与 D 轻量状态板不冲突。未提交。备份 `temp/qw/backup/v12_minimap/`。
+- 新文件：`src/game/ui/minimap.ts`（纯逻辑：`MINIMAP_CONFIG` 圆心 (60,60)、半径 48、每格 2 逻辑像素、迷雾揭开半径 12 格；`classifyTerrain`/`buildMinimapTerrain` 墙/地/浅水/深水一字节一格；`ExplorationGrid.reveal` 只返回新揭开的格子；`minimapMarker` 圆内按比例、圆外贴圆边并给方向角）；`tests/minimap.test.ts`（5 条）。
+- 改动：`src/scenes/GameScene.ts` 开局写 `scene.minimapTerrain`（只读快照，紧跟 `scene.mapSize`）；`src/scenes/UIScene.ts` 新增小地图：深色圆底→1 格 1 像素的 RenderTexture（放大 2 倍、`GeometryMask` 圆形裁切、跟随玩家脚点平移）→标记 Graphics（玩家暖色点＋朝向短线；Boss 区红色、出口金色，圆内菱形、圆外圆边小三角）→暗岩外环纹理（`caveSkin.minimapFrameTexture`，上沿荧光苔、右下小晶簇）；只在走进新格时把新揭开的格子用一次 draw 增量画进贴图；背包/暂停/结算时隐藏；GameScene 重开（新地形对象）时重建贴图与迷雾。registry 只读调试键 `ui.minimapVisible/ui.minimapRevealed/ui.minimapMarkers`。
+- 检查：tsc 20:54:18 Found 0 errors；全量 Start at 20:54:17：Test Files 59 passed、Tests 862 passed。
+- 浏览器（1920×1080 iframe，seed 8）：开局揭开 489 格、标记 ["boss"]（Boss 区在圆外 → 圆边红三角）；按 D 1.5s＋S 1.2s 后 780 格；Tab 背包 / Esc 暂停时 `ui.minimapVisible`=false，恢复后 true；自动驾驶打 Boss 期间揭开到 5466 格，Boss 死后 `scene.exitActive`=true、标记变成 ["exit"]；E 结算后小地图隐藏；本局 settled（第三次完整通关）。截图 `temp/画面讨论/UI_D轻量_之后/09_小地图_1920x1080.png`。
+
+### 2026-11-27 · 1.2 第 4 步：光影第 1 步
+
+- 范围：用户 19:40 通过的光影方向（`temp/画面讨论/光影样图/`），按 AI工作记忆 §2 的 Phaser 路线实现；只接现有地形与物件，不换瓦片、不用 Light2D。未提交。备份 `temp/qw/backup/v12_light/`。
+- 新文件：`src/game/lighting/lightingConfig.ts`（纯逻辑：全部参数、衰减 (1−d/r)^1.5、渐变色阶、视野裁剪、火光半径与闪烁、荧光地表帧→光源种类）；`src/world/LightingLayer.ts`（与视野同大的光照 RenderTexture：每帧填环境色→把视野内光源的按色预生成径向渐变 ADD 上去→整层 MULTIPLY；WebGL 下另有 ADD 发光层（核心光晕 r×0.35＋很淡的整圈 wash）、45 个 ADD 孢子粒子（视野内出生、在世界里上飘）、camera.postFX 泛光＋暗角 0.5＋轻微青色调色矩阵；Canvas 只保留光照贴图）；`tests/lighting.test.ts`（5 条）。
+- 改动：`src/world/SpriteFactory.ts` 只额外记录荧光地表里帧 1/2/7 的格（`glowTiles`），选帧与绘制不变；`src/scenes/GameScene.ts` 建图后创建 LightingLayer（`?lighting=0` 可关闭对照）、每帧在 update 里喂玩家位置、火区（interactionWorld.fireZones）与世界时间（暂停时不动）；`src/game/depths.ts` 新增 LIGHT_MAP 30 / LIGHT_GLOW 31 / SPORE 32（实体之上、两段式指示层 39 与 E 提示 40 之下，指示线与交互提示不被压暗），`tests/depths.test.ts` 同步。
+- 光源：玩家暖光 110px（不画核心光晕，只加 0.16 wash，避免冲白）；荧光地表晶点（帧 2/7）48px 蓝青、小亮点（帧 1）22px 青绿；火区 半径×1.6＋16 橙色、两路正弦闪烁 ±12%。灯笼 64px 参数已备但地图里还没有灯笼物件；高茎荧光/球茎/蘑菇/垂藤的光要等瓦片 v2 装饰物接入后加。斜光束未做（可选）。
+- 环境光取舍：样图 (0.16,0.22,0.27) 是按瓦片 v2 更亮的地面定的，套在 1.1 暗色地表上光圈外几乎全黑；现用 (0.30,0.40,0.46)，样图值保留为 `ambientForTilesV2`，接瓦片 v2 后切换。
+- 检查：tsc 21:07:54 Found 0 errors；全量 Start at 21:12:19：Test Files 60 passed、Tests 867 passed。
+- 浏览器（1920×1080 iframe，WebGL，seed 8）：`scene.lighting`={enabled:true, webgl:true}，相机 postPipelines 3 个；出生点视野内光源 8、核心光晕 7；两段式右键扔火瓶后火区 1 个、光源 9；控制台无报错。帧率（自动化窗口 setTimeout 驱动）有光影 45/51、`?lighting=0` 45/52，几乎无差别。截图 `temp/画面讨论/光影_之后/`：00 无光影（lighting=0）、01 有光影、02 火瓶火光。
+
+### 2026-11-27 · 1.2 第 5 步：水面 shader
+
+- 范围：没有旧源码，按 AI工作记忆 §8 11-26 22:51 的记录（整片水一个连续表面：圆角＋亮边、焦散、离岸越远越深、蓝绿色；涟漪、冻结/解冻；跟随世界时间）和瓦片 v1/v2 README 约定重新实现。只换显示，不改碰撞与冻结规则。仅 WebGL；Canvas 不建，保留原静态水瓦片与旧冰面方块。未提交。备份 `temp/qw/backup/v12_water/`。
+- 新文件：`src/game/water/waterSurface.ts`（纯逻辑：`buildWaterData` 多源 BFS 求离岸距离、深度编码（浅水按离岸 1→5 格线性加深到 0.72，深水 1）；`RippleQueue`（上限 8、寿命 1.3s、按世界时间老化）；`WaterWakeTracker`（落水＝空中→落地且在水上、走水＝在水里移动进入新格或每 420ms、瓶子在水面上空消失＝碎在水上）；`stepIceLevels`（冻结 450ms、解冻 700ms 渐变）；`waterDebugViewOf`（只认 `?debug=1&water=depth|mask`））；`src/world/WaterSurface.ts`（Phaser：1 格 1 像素的数据贴图 R＝水、G＝深度、B＝冰，线性采样、×16 铺在世界上，挂自定义 PostFX 管线 `WaterSurfacePostFX`：阈值得到圆角软岸线、贴岸亮边、3 层迭代焦散、细噪声闪烁、浅→深蓝绿渐变、涟漪环、冰面（浅青白＋颗粒＋裂纹，同样保留软岸线）、两种调试视图）；`tests/waterSurface.test.ts`（7 条）。
+- 改动：`src/scenes/GameScene.ts`（建图后 `WaterSurface.tryCreate`；每帧 `updateWaterSurface` 喂世界时间、玩家与场上道具位置/空中状态、`surfaceGrid.frozenTiles`；有 shader 时不再画旧的冰面方块；shutdown 时销毁并移除数据贴图；registry 只读 `scene.water`）；`src/game/depths.ts` 新增 `WATER_SURFACE_DEPTH = 0.5`（地面 0 之上、墙顶 1 与冰/墙脚阴影 2 之下），`tests/depths.test.ts` 同步。
+- 踩坑：最初用 `Phaser.GameObjects.Shader` + iChannel0 采样，实测采样恒为 0（贴图没绑定上，原因未查清），改为 Image＋PostFX 管线（uMainSampler 就是数据图本身）后正常。
+- 检查：tsc 21:41:58 Found 0 errors（之后只改了 shader 字符串里两处系数，watch 未报错）；全量 Start at 21:41:59：Test Files 61 passed、Tests 874 passed，vitest.json success=true。
+- 浏览器（1920×1080 iframe，WebGL）：教学深水池 9 格显示为圆角连续水面并有焦散；冰瓶两段式右键扔进池子 → `scene.water.frozen`=9、碎瓶起 1 个涟漪，冰面渐变出现，冰层到期后回到 0；正式图 seed 8 水格 1181，A* 走进浅水最多同时 5 个涟漪；Esc 暂停期间 shader 时间不变（12.5149→12.5149），恢复后继续；`?debug=1&water=depth` 显示深度＋格线。控制台无报错。
+- 截图 `temp/画面讨论/水面_之后/`：01 教学深水池、02 正式图浅水走水涟漪、03 调试深度＋格线。
+- 未做：鼠标点击起涟漪（记录里的预览有此调试功能，游戏里没有对应玩法，未加）；浮萍（接瓦片 v2 时加）；慢动作 35% 未单独测（时间取 worldNow，与其他世界动画同源）。
+
+### 2026-11-27 · 1.2 第 6 步：瓦片 v2 接入（＋用户 21:47/22:10 水面重做并入）
+
+- 范围：用户 21:31 批准「按 v2 现在的样子接」`temp/画面讨论/瓦片_v2/`（三主题绿法、只用深蓝灰岩墙＋苔边、18 个装饰精灵全接）；21:47 把「水面重做」并入本步、22:10 修正水位只低 1/3 格。只改显示与湖内地形回填，不改玩法规则/碰撞语义。未提交。备份 `temp/qw/backup/v12_tiles/`。
+- 素材：`public/assets/terrain/v2/terrain_v2_ground|wall|decal|sprites.png`（瓦片_v2 原图原样复制，用户批准的原创程序绘制素材；生成脚本仍在 `temp/画面讨论/瓦片_v2/draw_tiles_v2.py`）；登记在新文件 `src/assets/terrainV2.assets.json`（不进 src/data），`AssetLoader.TERRAIN_V2_ASSET_SOURCES` 按 manifest 真实加载、URL＝assetUrl(path)＋BASE_URL，不生成占位——缺失/加载失败时 GameScene 回退 1.1 地形并在 registry `scene.tilesV2.reason` 写 `textures_missing`。`publicAssets.generated.json` 由 assets:manifest 的同一个函数重新生成（本环境跑不了 npm：临时测试文件调用 `writePublicAssetsManifest()` 一次后删除，22:10:50），现含 4 个 v2 文件。
+- 新文件：`src/systems/map/tilesV2.ts`（纯逻辑：帧表、双网格 code/选帧〔code15 主帧 30%、直边 50/50〕、主题→材质与湿泥/墙继承、深墙距离与压暗、扁墙〔1 格高横向通道〕、正面/阴影编码、墙层与水层光照合成、发光/墙边调色板、点缀与装饰精灵分布）；`src/world/TerrainV2Layer.ts`（每 16×16 格块用 Blitter 画 地面/点缀/浮萍/阴影＋正面/墙顶，ADD 发光与墙边保底层；装饰精灵按实际尺寸切帧；输出光源与墙/水光照遮罩）；`src/game/tilesMode.ts`（`?tiles=v1` 回退）；测试 `tests/tilesV2.test.ts`（19 条）、`tests/waterV2.test.ts`（5 条）。
+- 改动：`SpriteFactory.createTerrainLayer` 加 `collisionOnly`（v2 只建隐藏碰撞体；无 shader 时显示 1.1 静态水）；`GameScene`（建 v2 层、保护区＝出生 4 格＋已建交互物/敌人/资源/出口等对象 2 格＋Boss 入口/落点、Boss 腔内部不放精灵；PRE_RENDER 做 Y 排序＝玩家/敌人/Boss/装饰按脚点；v2 分块按 worldView＋48px 余量显隐；Blitter 参与显隐）；`LightingLayer` 支持 v1/v2 两套参数＋墙层/水层遮罩；`lightingConfig` 新增 `LIGHTING_V2`/`LIGHTING_PROFILE_V1/V2`（v2：衰减平方、光晕 0.20×exp(−(d/0.42r)²)、玩家 (1,0.56,0.20)＋橙色光晕 0.24、墙边保底 0.70、暗角 0.38、泛光 0.45、孢子 34；环境/墙/水层先按 README 的 (0.21,0.36,0.36)/(0.36,0.42,0.50)/(0.5,0.58,0.68)，22:4x 按主对话转达「有光照太暗」对照光影样图实测后上调为 (0.28,0.48,0.48)/(0.46,0.54,0.64)/(0.66,0.74,0.84)：同位置有光照截图均值从 (16.8,29.6,29.9) 升到 (17–19,33–39,35–42)，样图 (17.7,46.0,40.8)，约七八成；水岸北沿亮边提亮）；`depths.ts` 新增 v2 层级与 `ySortDepth`；`WaterSurface` shader 重写（见下）；`waterSurface.ts` 新增 `WATER_BANK`/`WATER_LOOK`/`classifyBankPixel`；`hydrology.ts` 新增 `fillLakeCauseways`/`fillEnclosedLakeIslands`，`layerOneGenerator` 在补岸线前后调用；`tests/depths.test.ts` 同步。
+- 层级：地面叠层 0 → 水面 shader 0.5 → 点缀 0.6／浮萍 0.62 → 墙脚阴影＋墙正面 4 → Y 排序带 9–9.98（玩家/敌人/Boss/装饰）→ 墙顶 10.5 → 空中投掷物 11、特效 12–13 → 光照 30、发光 30.2、墙边 30.3、光晕 31、孢子 32。v1 路径层级不变。
+- 水面重做：shader 不透明（岸线＝数据图线性插值 0.5 等值线，外 discard、内 alpha 1，水格下不再画任何旧水帧/地面帧——v2 下水格只有湿泥双网格边角垫在岸线下）；深暗靛蓝/深青、离岸越远越暗、贴岸内阴影、淡细波纹与稀疏闪点，不画焦散/水底；南向岸 5px 苔石/土崖面＋3px 接触暗影、东西 2px 侧沿、北岸 1px 亮边；冰面同为连续一片（B 通道线性插值）；涟漪、冻结/解冻、暂停、debug 视图保留。与 11-26 那张预览的差别：预览是半透明亮蓝绿＋焦散、能看到水底；现在按用户 21:47 改为近不透明的深色池塘、有岸沿高差、无焦散。
+- 湖内空洞：原因是湖全是浅水，路线/支路之后按地板开挖穿湖、节点保护区（半径＋2）不放水，留下 2–5 格宽的地板条与小块。回填规则：保护区外、只经过地板 ≤3 格就在相对两侧（南北或东西）碰到水的地板 → 浅水（最多 4 轮）；四邻全是水、≤64 格的非水小块 → 浅水；都受原水量预算约束。浅水可走，连通不变。
+- 检查：最后源码改动 22:43:48（光影/水岸亮边调参），tsc 22:43:48 Found 0 errors；重写 vite.config.ts 触发全量 Start at 22:54:10：Test Files 63 passed、Tests 898 passed，vitest.json success=true（基线 21:48:53 61/874；中间 22:24:10 也是 63/898）。
+- 多 seed 1–20（浏览器 import 生成器只读计算，2.1s）：20/20 failures 0、无回退（seed 3 两次尝试，同改前）、可达格＝可走格、深水 0、封闭小岛 0（含保护区内保留的 0 个）、遭遇 65–67、交互物 6。
+- 浏览器（1920×1080 同源 iframe，WebGL，setTimeout 驱动，真实键鼠＝向 iframe 派发 KeyboardEvent/MouseEvent）：`/?seed=8` 标题 L→WASD 走一段（位移 (1256,1336)→(1290,1274)）；无参数地址 Enter→新种子 3491502841 走一段；Boss 区：传送到 Boss 入口后真实 W 走进 Boss 腔（region＝Boss 区域，Boss 出招）、左键开枪；教学 T→走一段；冰瓶两段式右键扔进教学深水池 → frozen 9、冻结过渡截图。全程控制台 0 报错。`scene.tilesV2`：seed 8 Blitter 652、Bob 64198、点缀 1025、装饰精灵 314（18 种里 15 种在本图出现，seed 8/1/2 合计 18 种全有，测试钉住）、光源 43、扁墙 109；保护对象落在墙顶遮挡格 4 个（`scene.tilesV2Covered`）。
+- 性能：显示对象 seed 8 v2 5752（其中约 4.6 千是隐藏碰撞体）对 `?tiles=v1` 38552；教学 316。帧率（自动化 setTimeout 驱动，仅作相对比较）v2 47/47/51/51、v1 47/47/50/50、教学 49–52，与第 4 步 45/51 持平。没有用 RenderTexture 烘焙（Blitter 已足够）。
+- 截图（22:45–22:52 调光后全部重拍）：`temp/画面讨论/瓦片v2_接入后/` 01 岩窟、02 荧光菌林、03 地下水域、04 水边、05 窄通道（扁墙）、06 教学场（均为同位置「1.1／v2 无光照／v2 有光照」三联）、07 Boss 腔；`temp/画面讨论/水面_v2/` 01 正式图湖岸（无/有光照）、02 教学深水池（无光照/有光照/冻结过渡中）。「改前」水面用第 5 步存档 `temp/画面讨论/水面_之后/` 与用户 21:47 截图（旧 shader 已替换，未保留可切换的旧版）。
+- 未做/待用户：见问题清单 §6「1.2」11–22。旧 1.1 地形选帧（`?tiles=v1`）与旧素材都保留，等用户确认再删。
+
+### 2026-11-27/28 · 1.2 打磨（用户 22:57：冰面 / 岩面 / 墙顶挡人 / 灯光）
+
+- 范围：用户验收 1.2 第 6 步后拍板——穿湖路线变浅水、涉水通过**接受**；另做 4 项打磨（仍属 1.2，不改玩法规则/碰撞/地图生成可走性）。`?tiles=v1` 回退与旧素材按用户意思暂不删。未提交。备份 `temp/qw/backup/v12_polish/`（含 v2 四张 PNG、draw_tiles_v2.py、三份 docs、AI工作记忆）。基线 tsc 22:43:48 0、全量 22:54:10 63/898。按 a→b→c→d 串行，每项 tsc 0＋单独触发全量＋浏览器实测＋同位置前后对比图后再做下一项。
+- **a 冰面像冰**（`src/game/water/waterSurface.ts` 新增 `ICE_LOOK`＋`iceInterior/iceRevealThreshold/iceCoverage`；`src/world/WaterSurface.ts` shader）：冰仍由 B 通道线性插值成连续一片（无格线）；世界坐标程序生成：厚薄不均（深度×0.7＋两层噪声，薄白 (0.80,0.91,0.95)→厚深青 (0.30,0.57,0.70)）、两层 Voronoi 细裂纹（主 21px/细 8px，按噪声只显示部分边，下方 1px 暗影）、贴岸霜白边（岸线 0.5→0.76）、斜向「/」反光宽带＋细线（周期 52px）、稀疏气泡；冻结/解冻从岸向内扩散（每像素阈值＝离岸程度与噪声混合，冰缘一道霜白），冰层 level 仍按 freezeMs 450/thawMs 700 渐变。Canvas 回退不变。检查：tsc 23:18:07 0；全量 Start 23:22:32 63 文件/901 通过（新增 3 条在 tests/waterV2.test.ts）。浏览器：教学深水池两段式右键扔冰瓶（真实键鼠派发）冻结 9 格；扩散序列像素统计——冻上的像素 0/150/300/450ms 占 10/21/70/82%，其中贴边 10px 内的占比 56/45/25/24%（先岸后心）；站 6 格外扔、等状态解除后按 D 从 x660 走过冰面到 x814（走冰规则不变）；17.6s 后自动解冻；控制台 0 报错。图：`temp/画面讨论/1.2打磨/a_冰面_教学深水池_改前改后_扩散序列.png`（改前图是临时把备份 shader 换回拍的，拍完已换回）。
+- **b 岩面和墙拉开**：瓦片脚本复制为 `temp/画面讨论/瓦片_v2.1/draw_tiles_v2_1.py`（README 同目录），只改「岩面(苔斑)」：新调色板 r0–r4 暖灰褐 `#2f2a22 #443c31 #574d3f #6c604f #8a7b64`、卵石/南沿换 r 色、每变体多 1–2 处苔斑（独立随机源）；脚本自检其余材质/墙/点缀/精灵与 v2 逐像素相同（地面.png 只有第 16–47 行变化）。`地面.png` 覆盖 `public/assets/terrain/v2/terrain_v2_ground.png`（同名，manifest 无需重生成；浏览器读纹理像素确认新色 (87,77,63) 已加载）。`src/systems/map/tilesV2.ts`：新噪声 `MATERIAL_NOISE.rockScale 0.4`（2 层 fbm）＋`ROCK_PATCH`（岩窟 rock<0.42 且 patch<0.62；无主题 rock<0.30 且 patch<0.45），`themeMaterial` 加可选 rock 参数——只改显示用材质分配。120×80 开阔测试图（seed 42/8/5）岩面连通块平均 95–111 格→14–26 格（无主题 21–25→8–9）、面积 30–34%→24–28%；新测试钉住平均≤20、最大≤260。墙保持深蓝灰＋苔边。检查：tsc 23:28:31 0；全量 Start 23:35:38 63/902 通过。图（seed 8 岩窟 (169,42)／菌林 (16,17)／水域 (19,44)／教学场 (20,12)，改前改后同位置）：`b_岩面_三主题＋教学场_无光照_改前改后.png`、`b_岩面_三主题＋教学场_有光照_改前改后.png`。
+- **c 墙顶挡人**（主对话定默认，待用户确认）：新 `src/game/occlusion/wallTopFade.ts`（纯逻辑：`WALL_TOP_FADE`、`OCCLUSION_OUTLINE`、渐变/判定函数）＋`src/world/WallTopFade.ts`；`TerrainV2Layer` 输出 `wallTopLayers`（墙顶与亮边分块 Blitter）；`GameScene` 加 PRE_RENDER `applyWallTopFade`（在伪高度与 Y 排序之后；registry `scene.wallTopFade`）；`depths.ts` 新增 `WALL_OCCLUSION_OUTLINE_DEPTH` 30.25。玩家脚点（左右各探 5px）所在格被上移墙顶盖住时，以脚点上方 6px 为心的横椭圆（横半径 30px、竖×0.6；14px 内保持最低）把墙顶淡到 35%，淡入 180ms/淡出 260ms；WebGL 用 64×64 渐变图做反相 BitmapMask，只挂在玩家附近的墙顶/亮边分块上、强度回 0 时摘掉；Canvas 降级为附近分块整块 alpha（未在真实 Canvas 实测）。交互物件/资源点/掉落/场上道具/敌人与训练靶/出口/Boss 的脚点格被盖住时，画 4 向 1px 浅青描边＋暗色填充的剪影（光照之上、亮边之下，只在被遮时显示，120ms 渐显渐隐）。检查：tsc 23:51:32 0；全量 Start 23:53:51 64 文件/907 通过（新 tests/wallTopFade.test.ts 5 条＋depths 一项）。浏览器 seed 8：(158,48) 墙顶下 strength=1、挂遮罩 8 块；真实 S/W 键走进走出 strength 0→0.18→0.55→0.92→1 / 1→0.74→0.49→0.23→0，碰撞不变；4 个被遮保护点（资源 (91,61)、发光蘑菇 (90,41)/(116,73)、古代残骸 (77,16)）剪影都可见。帧率（setTimeout 驱动，相对值）挂遮罩 37–47、不挂 50–55。图：`c_墙顶挡人_玩家淡出＋4个被遮保护点_改前改后.png`（改前＝临时换回备份 GameScene 拍）。
+- **d 灯光再调亮**（`src/game/lighting/lightingConfig.ts` `LIGHTING_V2`）：环境 (0.28,0.48,0.48)→(0.34,0.61,0.59)；墙层 (0.46,0.54,0.64)→(0.48,0.57,0.67)（只略提，墙地分界更清楚）；水层 (0.66,0.74,0.84)→(0.68,0.77,0.87)（水仍深色）；调色 (0.95,1.01,1.05)→(0.95,1.02,1.04)；玩家光/光晕/泛光/暗角不变。同位置有光照整屏均值 G：岩窟 36.1→42.1、菌林 36.0→41.5、水域 36.1→42.4、湖岸 (127,22) 37.0→41.8（样图 45.9，约九成）；教学场 42.7→50.4。玩家区域（32×40）最亮 161–162→166–167、无纯白像素；偏蓝暗像素（水＋墙）B 41.9→43.2。检查：最后源码改动 00:06:03（注释），tsc 00:06:04 0；**全量 Start 00:06:06 64 文件/907 通过**。图：`d_灯光_四处同位置_改前改后_均值.png`、`d_灯光_湖岸同位置_改前改后.png`（湖岸改前＝临时换回备份 lightingConfig 拍）。
+- 收尾冒烟（d 之后）：`/?seed=8` L、无参数地址 Enter（新种子 1843616228）、教学 T 各走一段，控制台 0 报错，帧率 47/47/51/51、教学 49–52（与第 6 步持平），显示对象 seed 8 5771。
+- 未做/待用户：问题清单 §6「1.2」23–30。没做：删 `?tiles=v1` 与旧素材、玩法 1.3、git 提交。辅助脚本 `temp/qw/v12_polish_helpers.js`，换回备份拍「改前」用的暂存在 `temp/qw/v12_polish_stash/`。

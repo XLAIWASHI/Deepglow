@@ -3,6 +3,7 @@ import {
   chunkIndexOf,
   chunkPixelBounds,
   planTerrainChunks,
+  TERRAIN_CULL_MARGIN_PX,
   visibleChunkIndices,
   visibleWorldRect,
 } from '../src/systems/map/terrainChunks';
@@ -102,7 +103,7 @@ describe('planTerrainChunks', () => {
 describe('视口可见块', () => {
   const chunks = planTerrainChunks(WIDTH, HEIGHT, CHUNK_TILES);
 
-  it('2 倍缩放下视口覆盖 512×288 逻辑像素', () => {
+  it('2 倍缩放下视口覆盖 480×270 逻辑像素', () => {
     const view = visibleWorldRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT, WORLD_CAMERA_ZOOM);
     expect(view).toEqual({ xPx: 0, yPx: 0, widthPx: LOGICAL_WIDTH / 2, heightPx: LOGICAL_HEIGHT / 2 });
   });
@@ -144,6 +145,49 @@ describe('视口可见块', () => {
     const loose = visibleChunkIndices(chunks, TILE_SIZE, view, 256);
     expect(loose.length).toBeGreaterThan(tight.length);
     for (const index of tight) expect(loose).toContain(index);
+  });
+
+  it('Phaser 中心缩放的真实可见区域与它摸到的每一格都在裁剪结果里（540 非整格，按向上取整覆盖）', () => {
+    // Phaser Camera.preRender：worldView 左上＝scroll＋(视口−视口/zoom)/2，大小＝视口/zoom（按中心缩放）。
+    const realWidth = LOGICAL_WIDTH / WORLD_CAMERA_ZOOM;
+    const realHeight = LOGICAL_HEIGHT / WORLD_CAMERA_ZOOM;
+    const offsetX = (LOGICAL_WIDTH - realWidth) / 2;
+    const offsetY = (LOGICAL_HEIGHT - realHeight) / 2;
+    const maxScrollX = WIDTH * TILE_SIZE - LOGICAL_WIDTH + offsetX;
+    const maxScrollY = HEIGHT * TILE_SIZE - LOGICAL_HEIGHT + offsetY;
+    // 含小数滚动（跟随相机按小数滚动）与相机边界两端。
+    const samples = [-offsetX, -offsetX + 7.5, 0, 123.4, 1000.875, maxScrollX - 0.25, maxScrollX];
+    const samplesY = [-offsetY, -offsetY + 3.3, 0, 77.7, 600.125, maxScrollY - 0.5, maxScrollY];
+    for (const scrollX of samples) {
+      for (const scrollY of samplesY) {
+        const visible = new Set(
+          visibleChunkIndices(
+            chunks,
+            TILE_SIZE,
+            visibleWorldRect(scrollX, scrollY, LOGICAL_WIDTH, LOGICAL_HEIGHT, WORLD_CAMERA_ZOOM),
+            TERRAIN_CULL_MARGIN_PX,
+          ),
+        );
+        const left = scrollX + offsetX;
+        const top = scrollY + offsetY;
+        const firstCol = Math.max(0, Math.floor(left / TILE_SIZE));
+        const lastCol = Math.min(WIDTH - 1, Math.ceil((left + realWidth) / TILE_SIZE) - 1);
+        const firstRow = Math.max(0, Math.floor(top / TILE_SIZE));
+        const lastRow = Math.min(HEIGHT - 1, Math.ceil((top + realHeight) / TILE_SIZE) - 1);
+        // 270/16＝16.875：小数滚动时一屏最多摸到 18 行，必须全部有块。
+        expect(lastRow - firstRow + 1).toBeLessThanOrEqual(18);
+        for (const y of [firstRow, lastRow]) {
+          for (let x = firstCol; x <= lastCol; x += 1) {
+            expect(visible.has(chunkIndexOf(chunks, x, y)), `滚动 (${scrollX},${scrollY}) 格 (${x},${y}) 未渲染`).toBe(true);
+          }
+        }
+        for (const x of [firstCol, lastCol]) {
+          for (let y = firstRow; y <= lastRow; y += 1) {
+            expect(visible.has(chunkIndexOf(chunks, x, y)), `滚动 (${scrollX},${scrollY}) 格 (${x},${y}) 未渲染`).toBe(true);
+          }
+        }
+      }
+    }
   });
 
   it('地图右下角也能取到可见块', () => {

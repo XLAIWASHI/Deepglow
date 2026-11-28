@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { animationKeyFor } from '../../assets/animations';
 import type { ArcadeBodyGeometry } from '../physics/arcadeBody';
 import { Damageable, type DamageResult } from './health';
+import { COMBAT_LABEL_DEPTH_OFFSET, COMBAT_TARGET_DEFAULT_DEPTH } from '../../game/depths';
 
 export interface CombatTargetAnimations {
   idle?: string;
@@ -41,7 +42,7 @@ export interface CombatTargetSnapshot {
 }
 
 const DEFAULT_FLASH_MS = 80;
-const LABEL_DEPTH_OFFSET = 5;
+const LABEL_DEPTH_OFFSET = COMBAT_LABEL_DEPTH_OFFSET;
 
 /**
  * 训练靶/敌人的通用受伤、死亡、显隐与可选复活组件。
@@ -93,7 +94,7 @@ export class CombatTarget {
     this.sprite = scene.physics.add
       .sprite(options.x, options.y, options.texture)
       .setOrigin(0.5, 1)
-      .setDepth(options.depth ?? 8);
+      .setDepth(options.depth ?? COMBAT_TARGET_DEFAULT_DEPTH);
     const body = this.sprite.body;
     if (!body) throw new Error(`战斗目标缺少物理 body：${options.id}`);
     this.body = body as Phaser.Physics.Arcade.Body;
@@ -118,7 +119,7 @@ export class CombatTarget {
           padding: { x: 4, y: 2 },
         })
         .setOrigin(0.5, 1)
-        .setDepth((options.depth ?? 8) + LABEL_DEPTH_OFFSET);
+        .setDepth((options.depth ?? COMBAT_TARGET_DEFAULT_DEPTH) + LABEL_DEPTH_OFFSET);
     }
     this.restoreTint();
     this.playAnimation(this.animations?.idle);

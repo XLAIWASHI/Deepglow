@@ -10,6 +10,7 @@ import playerAssets from '../data/assets/player.json';
 import terrainAssets from '../data/assets/terrain.json';
 import audioAssets from '../data/assets/audio.json';
 import uiAssets from '../data/assets/ui.json';
+import terrainV2Assets from './terrainV2.assets.json';
 import type { AssetFile, AssetsFileName } from '../types/assets';
 import { collectAnimationPlans, registerAnimations } from './animations';
 import { assetUrl } from './assetUrl';
@@ -46,6 +47,15 @@ export const ASSET_FILES: readonly AssetFile[] = ASSET_FILE_SOURCES.map(({ file 
 export const ASSET_SOURCES: readonly AssetSource[] = ASSET_FILE_SOURCES.map(
   ({ group, file }) => ({ group, entries: file.entries }),
 );
+
+/**
+ * 1.2 第 6 步：瓦片 v2（用户 2026-11-27 21:31 批准的原创程序绘制素材）。登记在 src/assets/terrainV2.assets.json，
+ * 不进 src/data（那是 data:build 的生成物）；只做真实加载、不生成占位——缺失或加载失败时 GameScene 回退 1.1 地形并如实写 registry。
+ */
+export const TERRAIN_V2_ASSET_FILE: AssetFile = assetFile(terrainV2Assets);
+export const TERRAIN_V2_ASSET_SOURCES: readonly AssetSource[] = [
+  { group: 'terrain', entries: TERRAIN_V2_ASSET_FILE.entries },
+];
 
 export interface PublicAssetsManifest {
   schema_version: number;
@@ -148,7 +158,10 @@ export interface RealAssetPreloadResult {
 
 /** BootScene.preload 调用：只把 manifest 中真实存在的视觉素材与 WAV 加入 Loader。 */
 export function preloadRealAssets(scene: Phaser.Scene): RealAssetPreloadResult {
-  const plans = planRealAssetLoads(PUBLIC_ASSET_MANIFEST.files);
+  const plans = [
+    ...planRealAssetLoads(PUBLIC_ASSET_MANIFEST.files),
+    ...planRealAssetLoads(PUBLIC_ASSET_MANIFEST.files, TERRAIN_V2_ASSET_SOURCES),
+  ];
   for (const plan of plans) {
     const url = assetUrl(plan.path);
     if (plan.kind === 'image') {

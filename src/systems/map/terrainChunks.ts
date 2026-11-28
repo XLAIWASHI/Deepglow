@@ -10,6 +10,13 @@ export interface ChunkRect extends TileRect {
   readonly index: number;
 }
 
+/**
+ * 墙侧面与阴影要越过分块边界显示，因此视口向四周多留一段余量再判定可见块（1.1 起 256，原在 GameScene）。
+ * 注意：visibleWorldRect 以 scrollX/scrollY 为左上角，而 Phaser 相机按视口中心缩放，真实可见区域是
+ * 「滚动位置＋(视口−视口/zoom)/2」起的一块；这段余量同时兜住了这个偏移（960×540、2 倍时右/下各余 16/121px）。
+ */
+export const TERRAIN_CULL_MARGIN_PX = 256;
+
 export interface ViewRect {
   readonly xPx: number;
   readonly yPx: number;

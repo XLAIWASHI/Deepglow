@@ -28,7 +28,7 @@ import {
 import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } from './growthCarver';
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
-import { generateHydrology, reinforceShoreline, waterSourcePoints, type HydrologyResult } from './hydrology';
+import { fillEnclosedLakeIslands, fillLakeCauseways, generateHydrology, reinforceShoreline, waterSourcePoints, type HydrologyResult } from './hydrology';
 import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
 import { relaxCaveWalls } from './caveRelaxation';
 import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
@@ -336,7 +336,17 @@ function buildCandidate(
   // 只保留从出生点连得上的一块：生长残留的碎洞、被湖切断的分支都回填成墙，因此不存在走不到的洞穴。
   keepComponentAt(grid, { xTiles: 0, yTiles: 0, widthTiles: grid.widthTiles, heightTiles: grid.heightTiles }, spawn);
   if (!usedFallback) {
+    // 1.2（用户 21:47）：湖里被水完全包围的小块地板/岩块回填成浅水；出生/节点保护区与支路末端附近保留。
+    // 先于补岸线做（优先占用水量预算），补岸线之后再做一次（补岸线可能新围出小块）。
+    const islandZones = [
+      ...hydrologyZones,
+      { point: spawn, radiusTiles: 3 },
+      ...branchTips.map((tip) => ({ point: tip, radiusTiles: 2 })),
+    ];
+    fillLakeCauseways(grid, config, islandZones);
+    fillEnclosedLakeIslands(grid, config, islandZones);
     reinforceShoreline(grid, config, hydrologyZones);
+    fillEnclosedLakeIslands(grid, config, islandZones);
     const finalCounts = grid.counts();
     hydrology = {
       ...hydrology,
