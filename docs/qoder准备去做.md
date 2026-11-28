@@ -434,3 +434,11 @@ npm run qa:pacing
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实右键/左键输入）：保龄球 aim 终点与实际 `scene.lastThrowLanding` 均为 `(1304,1336)`；冰瓶 aim 终点与实际 `scene.lastPayload.center` 均为 `(1342,1328)`。食用黄桃后待机为 `player_milk_dragon_idle:idle`，跑动为 `player_milk_dragon_run:run_right`；真实鼠标四向攻击依次为 `attack_down/up/left/right`，无浏览器异常。临时脚本与截图仅在 gitignored `temp/effects_v2/`。
 - 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 184 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1052 测试通过；`git diff --check` exit 0。`npm run validate:data` 为 0 error/14 warning；`npm run validate:assets` exit 1，仍只有既有 `enemy_peach_slime.png` 缺失（174 条目/173 存在），不称全绿。
 - 本轮单独提交，不推送远端；未改正式设计正文，未伪造缺失素材。
+
+### 2026-11-28 · 投掷规则修正：仅瓶子跟随鼠标，其他道具恢复原初速
+
+- 用户复核后修正：指示线恢复原来的固定最大长度；只有瓶子继续按鼠标位置预览并实际在落点破裂。保龄球等其他道具不设置鼠标落点，初始速度、射程与滚动/反弹行为全部恢复原配置。
+- 实现：`throwPreviewDistance` 仅对 fragile 瓶子取 `min(鼠标距离, 最大射程)`，其他道具固定返回原最大预览长度；删除按距离降低初速的 `throwSpeedForDistance`。瓶子仍使用原配置初速并在选定落点破裂；磁铁恢复原初速且不设置落点目标。
+- 定向检查：`tests/aimPreparation.test.ts` 17/17 通过，覆盖瓶子近距离/远距离/重合预览，以及其他道具固定最大长度。
+- 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实右键）：保龄球在开阔方向指示线固定约 242px，不随 48px 近处鼠标缩短；出手记录 `speed=200`、`rangePx=240`、`throwTarget=null`，初速恢复。冰瓶近处指示线终点与鼠标重合，出手记录 `speed=220` 且 `throwTarget` 为鼠标落点，最终 `lastPayload.center=(1298,1328)` 与瞄准终点一致；控制台无异常。
+- 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 184 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1050 测试通过；`npm run validate` exit 1，数据部分 0 error/14 warning，素材部分仍只有既有 `enemy_peach_slime.png` 缺失（174 条目/173 存在）。本轮单独提交，不推送远端。

@@ -63,9 +63,8 @@ import {
 import {
   AIM_CANCEL_EVENT,
   AimPreparation,
-  clampedAimDistance,
   throwBlockDistance,
-  throwSpeedForDistance,
+  throwPreviewDistance,
   aimEntryRejection,
   aimModeOf,
   type AimCancelReason,
@@ -3918,12 +3917,13 @@ export class GameScene extends Phaser.Scene {
         const throwAim = normalizeAimVector(pointer.x - spawn.x, pointer.y - spawn.y);
         if (!throwAim) return { ...base, aim: null, valid: false, reason: '瞄准方向无效' };
         const maxLength = this.throwPreviewLength(definition, lock.mode);
-        const length = clampedAimDistance(spawn, pointer, maxLength);
+        const fragile = this.isFragile(definition);
+        const length = throwPreviewDistance(spawn, pointer, maxLength, fragile);
         const ray = this.wallSource
           ? raycastWalls(this.wallSource, spawn, throwAim, length)
           : { distance: length, blocked: false };
         // 瓶子在第一个有效目标（敌人/训练靶/场景对象/场上道具）处破碎：指示线停在墙与目标中较近者（最近阻挡）。
-        const reach = this.isFragile(definition)
+        const reach = fragile
           ? Math.min(ray.distance, this.firstThrowBlocker(spawn, throwAim, ray.distance))
           : ray.distance;
         const to = { x: spawn.x + throwAim.x * reach, y: spawn.y + throwAim.y * reach };
@@ -4026,25 +4026,18 @@ export class GameScene extends Phaser.Scene {
       case 'throw': {
         const aim = evaluation.aim;
         if (!aim) return;
-        const configuredSpeed = definition.use.speed ?? 200;
+        const speed = definition.use.speed ?? 200;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
-        const landing = evaluation.endMark;
-        if (!landing) return;
-        const landingDistance = Math.hypot(landing.x - spawn.x, landing.y - spawn.y);
         const fragile = this.isFragile(definition);
-        const speed = fragile
-          ? configuredSpeed
-          : throwSpeedForDistance(
-              landingDistance,
-              definition.physical.friction,
-              configuredSpeed,
-              INTERACTION_PLACEHOLDERS.rollingStopSpeed,
-            );
+        const landing = fragile ? evaluation.endMark : null;
+        if (fragile && !landing) return;
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
-          rangePx: fragile ? landingDistance : (definition.use.range_px ?? 160),
+          rangePx: fragile && landing
+            ? Math.hypot(landing.x - spawn.x, landing.y - spawn.y)
+            : (definition.use.range_px ?? 160),
           settleToPlace: !fragile,
           thrownByPlayer: true,
-          landingPoint: landing,
+          landingPoint: landing ?? undefined,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastThrow', {
@@ -4062,22 +4055,13 @@ export class GameScene extends Phaser.Scene {
         // 磁铁按「扔出去」处理：先当投掷物滚动，停稳后才开始吸引（寿命从此计）。
         const aim = evaluation.aim;
         if (!aim) return;
-        const configuredSpeed = definition.use.speed ?? MAGNET_THROW_SPEED;
+        const speed = definition.use.speed ?? MAGNET_THROW_SPEED;
         const rangePx = definition.use.range_px ?? MAGNET_THROW_RANGE_PX;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
-        const landing = evaluation.endMark;
-        if (!landing) return;
-        const speed = throwSpeedForDistance(
-          Math.hypot(landing.x - spawn.x, landing.y - spawn.y),
-          definition.physical.friction,
-          configuredSpeed,
-          INTERACTION_PLACEHOLDERS.rollingStopSpeed,
-        );
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
           rangePx,
           settleToPlace: true,
           thrownByPlayer: true,
-          landingPoint: landing,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {

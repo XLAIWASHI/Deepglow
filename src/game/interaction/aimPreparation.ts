@@ -110,20 +110,14 @@ export interface Vector2Like {
   readonly y: number;
 }
 
-/** 指示线终点跟随鼠标，但不超过该道具原有的最大预览距离。 */
-export function clampedAimDistance(from: Vector2Like, pointer: Vector2Like, maxDistance: number): number {
-  return Math.min(maxDistance, Math.hypot(pointer.x - from.x, pointer.y - from.y));
-}
-
-/** 按目标距离降低初速，使滚动道具在鼠标落点附近自然停稳；上限仍取道具原初速。 */
-export function throwSpeedForDistance(
-  distance: number,
-  friction: number,
-  configuredSpeed: number,
-  stopSpeed: number,
+/** 瓶子预览跟随鼠标且不超过最大射程；其他道具固定使用原最大预览长度。 */
+export function throwPreviewDistance(
+  from: Vector2Like,
+  pointer: Vector2Like,
+  maxDistance: number,
+  followPointer: boolean,
 ): number {
-  if (distance <= 0) return 0;
-  return Math.min(configuredSpeed, Math.max(stopSpeed + 1, distance * Math.max(0.05, friction) + stopSpeed));
+  return followPointer ? Math.min(maxDistance, Math.hypot(pointer.x - from.x, pointer.y - from.y)) : maxDistance;
 }
 
 /**

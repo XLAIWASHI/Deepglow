@@ -3,9 +3,8 @@ import {
   AimPreparation,
   aimEntryRejection,
   aimModeOf,
-  clampedAimDistance,
   throwBlockDistance,
-  throwSpeedForDistance,
+  throwPreviewDistance,
   type AimLock,
 } from '../src/game/interaction/aimPreparation';
 import { ITEM_CATALOG } from '../src/game/inventory/defaultInventory';
@@ -106,31 +105,22 @@ describe('I17 能否进入预备', () => {
   });
 });
 
-describe('投掷指示线跟随鼠标', () => {
-  it('鼠标在最大预览距离内时，终点距离等于出手点到鼠标距离', () => {
-    expect(clampedAimDistance({ x: 10, y: 20 }, { x: 40, y: 60 }, 160)).toBeCloseTo(50, 5);
+describe('投掷指示线长度', () => {
+  it('瓶子鼠标在最大预览距离内时，终点距离等于出手点到鼠标距离', () => {
+    expect(throwPreviewDistance({ x: 10, y: 20 }, { x: 40, y: 60 }, 160, true)).toBeCloseTo(50, 5);
   });
 
-  it('鼠标超过最大预览距离时，终点保持原有上限', () => {
-    expect(clampedAimDistance({ x: 0, y: 0 }, { x: 300, y: 400 }, 160)).toBe(160);
+  it('瓶子鼠标超过最大预览距离时，终点保持原有上限', () => {
+    expect(throwPreviewDistance({ x: 0, y: 0 }, { x: 300, y: 400 }, 160, true)).toBe(160);
   });
 
-  it('鼠标与出手点重合时距离为 0', () => {
-    expect(clampedAimDistance({ x: 12, y: 34 }, { x: 12, y: 34 }, 160)).toBe(0);
-  });
-});
-
-describe('投掷落点初速', () => {
-  it('近距离投掷降低初速，避免滚过鼠标落点', () => {
-    expect(throwSpeedForDistance(40, 2, 200, 6)).toBe(86);
+  it('瓶子鼠标与出手点重合时距离为 0', () => {
+    expect(throwPreviewDistance({ x: 12, y: 34 }, { x: 12, y: 34 }, 160, true)).toBe(0);
   });
 
-  it('远距离仍受道具原初速上限约束', () => {
-    expect(throwSpeedForDistance(300, 2, 200, 6)).toBe(200);
-  });
-
-  it('零距离不产生速度', () => {
-    expect(throwSpeedForDistance(0, 2, 200, 6)).toBe(0);
+  it('其他道具无论鼠标远近都固定使用原最大预览长度', () => {
+    expect(throwPreviewDistance({ x: 0, y: 0 }, { x: 30, y: 40 }, 160, false)).toBe(160);
+    expect(throwPreviewDistance({ x: 0, y: 0 }, { x: 300, y: 400 }, 160, false)).toBe(160);
   });
 });
 
