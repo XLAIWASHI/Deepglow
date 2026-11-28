@@ -5,6 +5,7 @@ import {
   aimModeOf,
   clampedAimDistance,
   throwBlockDistance,
+  throwSpeedForDistance,
   type AimLock,
 } from '../src/game/interaction/aimPreparation';
 import { ITEM_CATALOG } from '../src/game/inventory/defaultInventory';
@@ -116,6 +117,20 @@ describe('投掷指示线跟随鼠标', () => {
 
   it('鼠标与出手点重合时距离为 0', () => {
     expect(clampedAimDistance({ x: 12, y: 34 }, { x: 12, y: 34 }, 160)).toBe(0);
+  });
+});
+
+describe('投掷落点初速', () => {
+  it('近距离投掷降低初速，避免滚过鼠标落点', () => {
+    expect(throwSpeedForDistance(40, 2, 200, 6)).toBe(86);
+  });
+
+  it('远距离仍受道具原初速上限约束', () => {
+    expect(throwSpeedForDistance(300, 2, 200, 6)).toBe(200);
+  });
+
+  it('零距离不产生速度', () => {
+    expect(throwSpeedForDistance(0, 2, 200, 6)).toBe(0);
   });
 });
 

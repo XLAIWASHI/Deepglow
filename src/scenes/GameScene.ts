@@ -65,6 +65,7 @@ import {
   AimPreparation,
   clampedAimDistance,
   throwBlockDistance,
+  throwSpeedForDistance,
   aimEntryRejection,
   aimModeOf,
   type AimCancelReason,
@@ -419,6 +420,8 @@ interface ItemRuntime {
    * 只要瞄准带一点朝向脚点的分量，旧逻辑就把它判成「撞上玩家」并反向冲量，球当场停在脚边。
    */
   ownerGrace: boolean;
+  /** 玩家两段式投掷的明确落点；到位后精确停稳，磁铁随后才开始吸引。 */
+  throwTarget: Vector2 | null;
 }
 
 /** I39：出手点到「已离开投掷者身体」的距离（像素，工程值，略大于玩家 12px 脚部碰撞体）。 */
@@ -1584,6 +1587,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     runtime.direction = { x: body.velocity.x / speed, y: body.velocity.y / speed };
+    runtime.throwTarget = null;
     runtime.gravity = result.launch.gravity;
     runtime.height = launchHeight(result.launch.verticalVelocity);
     // 保留来源水平速度：弹簧只补充伪高度，不把球钉在原地。
@@ -1996,6 +2000,34 @@ export class GameScene extends Phaser.Scene {
       }
       this.applyItemContact(runtime);
 
+      if (runtime.throwTarget) {
+        const dx = runtime.throwTarget.x - current.x;
+        const dy = runtime.throwTarget.y - current.y;
+        const distance = Math.hypot(dx, dy);
+        const step = (this.itemSpeed(sprite) * Math.max(0, deltaMs)) / 1000;
+        if (distance <= Math.max(0.5, step)) {
+          const landing = { ...runtime.throwTarget };
+          this.teleportBody(sprite, landing.x, landing.y);
+          runtime.throwTarget = null;
+          if (this.isFragile(runtime.definition)) {
+            this.burstItem(runtime, 'range_end', landing);
+          } else {
+            this.settleItem(runtime, { x: sprite.x, y: sprite.y });
+            this.registry.set('scene.lastThrowLanding', {
+              itemId: runtime.definition.id,
+              runtimeId: runtime.id,
+              at: this.worldNow,
+              x: Math.round(sprite.x),
+              y: Math.round(sprite.y),
+            });
+          }
+          runtime.previous = { x: sprite.x, y: sprite.y };
+          continue;
+        }
+        const speed = Math.max(this.itemSpeed(sprite), INTERACTION_PLACEHOLDERS.rollingStopSpeed + 1);
+        sprite.setVelocity((dx / distance) * speed, (dy / distance) * speed);
+      }
+
       const terrain = this.terrainStateAt(current.x, current.y);
       if (this.isFragile(runtime.definition)) {
         if (terrain === 'wall' || terrain === 'water') {
@@ -2065,6 +2097,7 @@ export class GameScene extends Phaser.Scene {
     if (runtime.definition.inventory.mode !== 'recoverable') return;
     runtime.placed = false;
     runtime.settleToPlace = true;
+    runtime.throwTarget = null;
     runtime.sprite.setDepth(THROW_DEPTH);
     runtime.origin = { x: runtime.sprite.x, y: runtime.sprite.y };
     runtime.previous = { x: runtime.sprite.x, y: runtime.sprite.y };
@@ -2282,6 +2315,7 @@ export class GameScene extends Phaser.Scene {
   private captureItem(target: ItemRuntime, magnet: ItemRuntime): void {
     target.captured = true;
     target.capturedBy = magnet.id;
+    target.throwTarget = null;
     target.sprite.setVelocity(0, 0);
     target.placed = true;
     target.settleToPlace = false;
@@ -3571,6 +3605,7 @@ export class GameScene extends Phaser.Scene {
       thrownByPlayer?: boolean;
       /** M4：场地固定机关（Boss 腔预置投射器），见 ItemRuntime.siteFixed。 */
       siteFixed?: boolean;
+      landingPoint?: Vector2;
     } = {},
   ): ItemRuntime {
     const group = this.itemGroup;
@@ -3629,6 +3664,7 @@ export class GameScene extends Phaser.Scene {
       surfaceHeat: 0,
       siteFixed: options.siteFixed === true,
       ownerGrace: options.thrownByPlayer === true,
+      throwTarget: options.landingPoint ? { ...options.landingPoint } : null,
     };
     sprite.setData('runtimeId', runtime.id);
     this.itemRuntimes.push(runtime);
@@ -3990,13 +4026,25 @@ export class GameScene extends Phaser.Scene {
       case 'throw': {
         const aim = evaluation.aim;
         if (!aim) return;
-        const speed = definition.use.speed ?? 200;
+        const configuredSpeed = definition.use.speed ?? 200;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
-        const rangePx = definition.use.range_px ?? 160;
+        const landing = evaluation.endMark;
+        if (!landing) return;
+        const landingDistance = Math.hypot(landing.x - spawn.x, landing.y - spawn.y);
+        const fragile = this.isFragile(definition);
+        const speed = fragile
+          ? configuredSpeed
+          : throwSpeedForDistance(
+              landingDistance,
+              definition.physical.friction,
+              configuredSpeed,
+              INTERACTION_PLACEHOLDERS.rollingStopSpeed,
+            );
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
-          rangePx,
-          settleToPlace: !this.isFragile(definition),
+          rangePx: fragile ? landingDistance : (definition.use.range_px ?? 160),
+          settleToPlace: !fragile,
           thrownByPlayer: true,
+          landingPoint: landing,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastThrow', {
@@ -4014,13 +4062,22 @@ export class GameScene extends Phaser.Scene {
         // 磁铁按「扔出去」处理：先当投掷物滚动，停稳后才开始吸引（寿命从此计）。
         const aim = evaluation.aim;
         if (!aim) return;
-        const speed = definition.use.speed ?? MAGNET_THROW_SPEED;
+        const configuredSpeed = definition.use.speed ?? MAGNET_THROW_SPEED;
         const rangePx = definition.use.range_px ?? MAGNET_THROW_RANGE_PX;
         const spawn = { x: player.x, y: player.y + THROW_SPAWN_OFFSET_Y };
+        const landing = evaluation.endMark;
+        if (!landing) return;
+        const speed = throwSpeedForDistance(
+          Math.hypot(landing.x - spawn.x, landing.y - spawn.y),
+          definition.physical.friction,
+          configuredSpeed,
+          INTERACTION_PLACEHOLDERS.rollingStopSpeed,
+        );
         const runtime = this.spawnItemRuntime(definition, spawn, aim, speed, {
           rangePx,
           settleToPlace: true,
           thrownByPlayer: true,
+          landingPoint: landing,
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {
@@ -4220,6 +4277,7 @@ export class GameScene extends Phaser.Scene {
       hookAt = { x: target.sprite.x, y: target.sprite.y };
       this.wakeItem(target);
       target.sprite.setVelocity(0, 0);
+      target.throwTarget = null;
       target.pull = { target: { ...result.destination }, untilMs: this.worldNow + GRAPPLE_CONFIG.maxPullMs };
     } else {
       targetEntity = actorInteractionEntity(result.anchorId ?? 'terrain', result.hitPoint.x, result.hitPoint.y, {
@@ -5705,18 +5763,16 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** 受击闪白结束后恢复玩家底色：黄桃形态保持金色 tint（I25，视觉占位待确认），否则清除。 */
+  /** 受击闪白结束后恢复素材原色；黄桃形态使用实际变身素材，不再叠加金色 tint。 */
   private restorePlayerTint(): void {
-    const player = this.playerSprite;
-    if (!player) return;
-    if (this.transformed) player.setTint(PEACH_FORM_VISUAL.playerTint);
-    else player.clearTint();
+    this.playerSprite?.clearTint();
   }
 
-  /** I25：变身提示——玩家金色 tint＋一行飘字＋变身音效，并把形态写进 registry 供 HUD 常驻显示。 */
+  /** I25：变身提示——切换实际黄桃素材、一行飘字、变身音效，并把形态写进 registry 供 HUD 常驻显示。 */
   private announceTransform(player: Phaser.Physics.Arcade.Sprite): void {
     this.restorePlayerTint();
-    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（持续到本局结束，攻击不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
+    this.playerController?.setTransformed(true);
+    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（攻击动作替换，数值不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
     this.audio?.playSfx('transform');
     this.registry.set('scene.form', {
       active: true,
@@ -5724,6 +5780,7 @@ export class GameScene extends Phaser.Scene {
       name: PEACH_FORM.name,
       at: this.worldNow,
       attackOverride: PEACH_FORM.attackOverride,
+      visualAssetId: 'player_milk_dragon_attack',
       healHp: PEACH_FORM.healHp,
       speedMultiplier: PEACH_FORM.speedMultiplier,
       damageMultiplier: PEACH_FORM.damageMultiplier,

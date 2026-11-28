@@ -424,3 +424,13 @@ npm run qa:pacing
 - 浏览器实测：真实右键近处指示线终点与鼠标重合（1296, 1336）；远处指针（1436, 1336）时终点（1416, 1335），长度约 160px，保持原上限；遇墙时指针（1176, 1368）而终点提前截断至（1184, 1364）。真实放置炸弹 scale=1.25、显示 20×20、body/半径 17.5/8.75px，快捷栏图标 32×32；真实手枪引爆后 `effect_explosion_v2` 的 sizePx=78、显示约 54.6×54.6，无浏览器异常。临时脚本与截图仅在 gitignored `temp/effects_v2/`，不入库。
 - 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 180 files，仅主 chunk >500kB 警告）；`git diff --check` exit 0。默认并发全量测试曾出现 2 个地图重测试 5 秒超时（75 文件/1044 测试通过），未记为通过；两个文件单独重跑 21/21 通过后，`npx vitest run --maxWorkers=1` 全量 77 文件/1046 测试通过，确认是并发资源争用而非规则回归。
 - 未做：`validate:assets` 的既有 `enemy_peach_slime.png` 缺失仍未解决，不称全绿。本轮单独提交，不推送远端。
+
+### 2026-11-28 · 投掷实际落点跟随鼠标＋黄桃变身素材接入（已完成）
+
+- 用户要求：不仅指示线终点跟随鼠标，投掷道具实际落点也必须在鼠标位置；保留原最大距离、墙体/目标截断与滚动表现。黄桃变身先使用用户提供的黄色小龙同源素材，不改变攻击数值与命中规则。
+- 投掷实现：`AimPreparation.endMark` 作为明确落点传入道具运行时；近距离按摩擦降低初速，滚动过程中持续朝向落点，到达阈值后瞬移并精确停稳。易碎瓶子以选定距离作为破裂距离，到达鼠标落点后破裂；弹簧、抓钩、推动唤醒和磁铁捕获会清除落点目标，交还外部控制。放置与抓钩规则不变。
+- 黄桃素材：新增 `scripts/build-milk-dragon-assets.py`，从用户交付包的同源草案生成待机、跑动、站姿，并从 4×4 动作表裁剪四向攻击；右侧攻击镜像、左侧保持原方向。新增四张 PNG 到 `public/assets/characters/player/`，同步生成 `src/data/assets/player.json` 与 manifest。重建脚本仍依赖 gitignored 原始交付包，属已知素材迁移事项。
+- 运行时接入：黄桃形态替换旧金色 tint 占位，实际切换待机/跑动/站姿与四向攻击动画；受击结束恢复素材原色。只替换攻击表现，伤害、命中、回血、速度与增伤规则不变。数据契约由“恰好 7 张玩家表”改为“7 张基础表＋4 张明确登记的同源变身表”，没有放宽成任意数量。
+- 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实右键/左键输入）：保龄球 aim 终点与实际 `scene.lastThrowLanding` 均为 `(1304,1336)`；冰瓶 aim 终点与实际 `scene.lastPayload.center` 均为 `(1342,1328)`。食用黄桃后待机为 `player_milk_dragon_idle:idle`，跑动为 `player_milk_dragon_run:run_right`；真实鼠标四向攻击依次为 `attack_down/up/left/right`，无浏览器异常。临时脚本与截图仅在 gitignored `temp/effects_v2/`。
+- 检查：`npm run typecheck` exit 0；`npm run build` exit 0（manifest 184 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1052 测试通过；`git diff --check` exit 0。`npm run validate:data` 为 0 error/14 warning；`npm run validate:assets` exit 1，仍只有既有 `enemy_peach_slime.png` 缺失（174 条目/173 存在），不称全绿。
+- 本轮单独提交，不推送远端；未改正式设计正文，未伪造缺失素材。

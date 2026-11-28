@@ -60,7 +60,7 @@ function assetPathsOf(entry: Rec): string[] {
 const MIGRATED = readJson('src/data/gameplay/items.json').entries.some((entry) => entry['id'] === HEALING_ITEM_ID);
 
 const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
-  'src/data/assets/player.json': 7,
+  'src/data/assets/player.json': 11,
   'src/data/assets/enemies.json': 5,
   'src/data/assets/bosses.json': 1,
   'src/data/assets/items.json': 38,
@@ -276,9 +276,21 @@ describe('状态与素材骨架', () => {
     expect(states.some((state) => state['id'] === 'preview')).toBe(false);
   });
 
-  it('player 恰好 7 张 spritesheet，无 player_death', () => {
+  it('player 为 7 张基础表加 4 张黄桃同源表，无 player_death', () => {
     const player = readJson('src/data/assets/player.json').entries;
-    expect(player).toHaveLength(7);
+    expect(player.map((entry) => String(entry['id']))).toEqual([
+      'player_hurt',
+      'player_idle',
+      'player_knife_attack',
+      'player_pistol_attack',
+      'player_run',
+      'player_stand',
+      'player_throw',
+      'player_milk_dragon_idle',
+      'player_milk_dragon_run',
+      'player_milk_dragon_stand',
+      'player_milk_dragon_attack',
+    ]);
     expect(player.every((entry) => entry['kind'] === 'spritesheet')).toBe(true);
     expect(player.some((entry) => String(entry['id']).includes('death'))).toBe(false);
   });

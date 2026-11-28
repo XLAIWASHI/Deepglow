@@ -4,6 +4,7 @@ import {
   facingFromAim,
   facingFromMove,
   runAnimationKeyFor,
+  transformedAttackAnimationFor,
 } from '../src/entities/player/PlayerController';
 
 const DIAGONAL = Math.SQRT1_2;
@@ -51,5 +52,24 @@ describe('runAnimationKeyFor', () => {
     expect(runAnimationKeyFor('up')).toBe('player_run:run_up');
     expect(runAnimationKeyFor('left')).toBe('player_run:run_left');
     expect(runAnimationKeyFor('right')).toBe('player_run:run_right');
+  });
+
+  it('黄桃形态使用同源四向跑动动画', () => {
+    expect(runAnimationKeyFor('down', true)).toBe('player_milk_dragon_run:run_down');
+    expect(runAnimationKeyFor('up', true)).toBe('player_milk_dragon_run:run_up');
+    expect(runAnimationKeyFor('left', true)).toBe('player_milk_dragon_run:run_left');
+    expect(runAnimationKeyFor('right', true)).toBe('player_milk_dragon_run:run_right');
+  });
+});
+
+describe('黄桃攻击动作', () => {
+  it('四向使用动作表裁剪出的攻击动画', () => {
+    expect(transformedAttackAnimationFor('down')).toEqual({
+      assetId: 'player_milk_dragon_attack',
+      animationId: 'attack_down',
+    });
+    expect(transformedAttackAnimationFor('up').animationId).toBe('attack_up');
+    expect(transformedAttackAnimationFor('left').animationId).toBe('attack_left');
+    expect(transformedAttackAnimationFor('right').animationId).toBe('attack_right');
   });
 });

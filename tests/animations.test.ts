@@ -66,4 +66,13 @@ describe('animations 规划', () => {
     expect(PLANS.find((plan) => plan.key === 'player_hurt:hurt')?.repeat).toBe(0);
     expect(PLANS.find((plan) => plan.key === 'player_throw:throw')?.repeat).toBe(0);
   });
+
+  it('黄桃形态注册四向攻击与同源待机/跑动动画', () => {
+    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_attack:attack_down')?.frames).toEqual([0, 1, 2, 3]);
+    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_attack:attack_up')?.frames).toEqual([4, 5, 6, 7]);
+    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_attack:attack_left')?.frames).toEqual([12, 13, 14, 15]);
+    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_attack:attack_right')?.frames).toEqual([8, 9, 10, 11]);
+    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_idle:idle')?.repeat).toBe(-1);
+    expect(PLANS.filter((plan) => plan.textureKey === 'player_milk_dragon_run')).toHaveLength(4);
+  });
 });

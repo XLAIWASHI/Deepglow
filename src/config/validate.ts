@@ -9,6 +9,7 @@ import {
   SELECTOR_ATTRIBUTE_ROOTS,
   PLAYER_SPRITE_SHEET_IDS,
   SPRITE_SHEET_ALLOWED_IDS,
+  TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
 } from './enums';
 import { validateAssetPath } from './pathRules';
 import { ICON_REUSE, SUPPLEMENTARY_ITEMS_LABEL } from './supplementaryItems';
@@ -1182,12 +1183,19 @@ export class Validator {
     }
     const playerFile = files.get('player');
     if (playerFile) {
-      const sheets = playerFile.entries.filter((entry) => entry['kind'] === 'spritesheet').length;
-      if (sheets !== PLAYER_SPRITE_SHEET_IDS.length) {
+      const expectedPlayerSheetIds = [...PLAYER_SPRITE_SHEET_IDS, ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS];
+      const sheetIds = playerFile.entries
+        .filter((entry) => entry['kind'] === 'spritesheet')
+        .map((entry) => strOf(entry['id']))
+        .filter((id): id is string => id !== null);
+      if (
+        sheetIds.length !== expectedPlayerSheetIds.length ||
+        expectedPlayerSheetIds.some((id) => !sheetIds.includes(id))
+      ) {
         this.report.error(
           playerFile.label,
           '$.entries',
-          `玩家 spritesheet 必须恰好 ${PLAYER_SPRITE_SHEET_IDS.length} 条，实际 ${sheets}`,
+          `玩家 spritesheet 必须为 ${PLAYER_SPRITE_SHEET_IDS.length} 张基础表加 ${TRANSFORMED_PLAYER_SPRITE_SHEET_IDS.length} 张已登记变身表，实际 ${sheetIds.length}`,
         );
       }
       if (playerFile.entries.some((entry) => strOf(entry['id']) === 'player_death')) {

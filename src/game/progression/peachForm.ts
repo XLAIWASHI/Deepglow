@@ -3,7 +3,7 @@ import { PEACH_FORM_CONFIG } from './demoConfig';
 
 /**
  * I25（检查点 4a，设计 1.1 §7）：吃黄桃后的形态。状态持续到本局结束（重开/退出由 GameScene 新建场景清零），
- * 攻击不变，不回血、不加速、不增伤。forms.json 里旧的 attack_override / stat_overrides 一律不执行，
+ * 攻击数值不变（攻击动作使用用户提供的黄桃素材），不回血、不加速、不增伤。forms.json 里旧的 attack_override / stat_overrides 一律不执行，
  * 只在 ignoredOverrides 里如实列出，避免数据迁移后旧 Excel 口径悄悄生效。
  */
 

@@ -278,11 +278,11 @@ describe('spritesheet 登记门禁（计划 1.7 / 1.4）', () => {
     ).toBe(true);
   });
 
-  it('玩家 spritesheet 必须恰好 7 条', () => {
+  it('玩家 spritesheet 必须包含 7 张基础表和 4 张登记变身表', () => {
     const { report } = runBundle(
       bundleWith({ assets: { player: [spritesheetEntry('player_idle', 4, [0, 1, 2, 3])] } }),
     );
-    expect(hasError(report, PLAYER_ASSETS, '$.entries', '玩家 spritesheet 必须恰好 7 条，实际 1')).toBe(
+    expect(hasError(report, PLAYER_ASSETS, '$.entries', '玩家 spritesheet 必须为 7 张基础表加 4 张已登记变身表，实际 1')).toBe(
       true,
     );
   });

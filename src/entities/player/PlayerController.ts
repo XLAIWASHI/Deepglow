@@ -13,6 +13,9 @@ export interface PlayerSnapshot {
 
 const RUN_ASSET_ID = 'player_run';
 const DIRECTIONAL_ATTACK_ASSET_ID = 'player_stand';
+const MILK_DRAGON_RUN_ASSET_ID = 'player_milk_dragon_run';
+const MILK_DRAGON_IDLE_ASSET_ID = 'player_milk_dragon_idle';
+const MILK_DRAGON_STAND_ASSET_ID = 'player_milk_dragon_stand';
 const IDLE_ANIMATION_ID = 'idle';
 
 export function facingFromMove(
@@ -26,8 +29,8 @@ export function facingFromMove(
   return move.y < 0 ? 'up' : 'down';
 }
 
-export function runAnimationKeyFor(facing: PlayerFacing): string {
-  return animationKeyFor(RUN_ASSET_ID, `run_${facing}`);
+export function runAnimationKeyFor(facing: PlayerFacing, transformed = false): string {
+  return animationKeyFor(transformed ? MILK_DRAGON_RUN_ASSET_ID : RUN_ASSET_ID, `run_${facing}`);
 }
 
 export function facingFromAim(
@@ -53,6 +56,10 @@ export function attackAnimationFor(mode: 'projectile' | 'melee'): { assetId: str
     : { assetId: 'player_knife_attack', animationId: 'knife_attack' };
 }
 
+export function transformedAttackAnimationFor(facing: PlayerFacing): { assetId: string; animationId: string } {
+  return { assetId: 'player_milk_dragon_attack', animationId: `attack_${facing}` };
+}
+
 /** 只写 body 速度与动画；位移和碰撞完全交给 Arcade。 */
 export class PlayerController {
   private readonly body: Phaser.Physics.Arcade.Body;
@@ -64,6 +71,7 @@ export class PlayerController {
   private actionTimer?: Phaser.Time.TimerEvent;
   private actionSerial = 0;
   private speedMultiplier = 1;
+  private transformed = false;
   private poseTween?: Phaser.Tweens.Tween;
 
   constructor(
@@ -89,7 +97,7 @@ export class PlayerController {
     this.body.setVelocity(move.x * speed, move.y * speed);
 
     if (!this.actionAnimation) {
-      if (moving) this.playAnimation(runAnimationKeyFor(this.facing));
+      if (moving) this.playAnimation(runAnimationKeyFor(this.facing, this.transformed));
       else this.playIdlePose();
     }
 
@@ -102,6 +110,23 @@ export class PlayerController {
 
   playAttack(mode: 'projectile' | 'melee', aim: MoveVector): void {
     this.facing = facingFromAim(aim, this.facing);
+    if (this.transformed) {
+      const action = transformedAttackAnimationFor(this.facing);
+      const key = animationKeyFor(action.assetId, action.animationId);
+      if (!this.sprite.scene.anims.exists(key)) return;
+      const serial = ++this.actionSerial;
+      this.actionTimer?.remove(false);
+      this.poseTween?.remove();
+      this.poseTween = undefined;
+      this.sprite.setFlipX(false);
+      this.sprite.setAngle(0);
+      this.sprite.setScale(1);
+      this.actionAnimation = key;
+      this.currentAnimation = key;
+      this.sprite.play(key, true);
+      this.sprite.once(`animationcomplete-${key}`, () => this.finishAction(serial));
+      return;
+    }
     const action = attackAnimationFor(mode);
     const key = animationKeyFor(action.assetId, action.animationId);
     if (!this.sprite.scene.anims.exists(key)) return;
@@ -152,6 +177,22 @@ export class PlayerController {
     });
   }
 
+  setTransformed(transformed: boolean): void {
+    if (this.transformed === transformed) return;
+    this.transformed = transformed;
+    this.actionSerial += 1;
+    this.actionTimer?.remove(false);
+    this.actionTimer = undefined;
+    this.poseTween?.remove();
+    this.poseTween = undefined;
+    this.actionAnimation = null;
+    this.currentAnimation = '';
+    this.sprite.setAngle(0);
+    this.sprite.setScale(1);
+    this.sprite.setFlipX(false);
+    this.playIdlePose();
+  }
+
   setSpeedMultiplier(multiplier: number): void {
     this.speedMultiplier = Math.max(0, multiplier);
   }
@@ -168,11 +209,11 @@ export class PlayerController {
     this.currentAnimation = '';
     this.sprite.setFlipX(false);
     this.body.setVelocity(0, 0);
-    this.playAnimation(this.idleKey);
+    this.playIdlePose();
     return {
       foot: { x: this.sprite.x, y: this.sprite.y },
       velocity: { x: 0, y: 0 },
-      animation: this.idleKey,
+      animation: this.currentAnimation,
     };
   }
 
@@ -186,7 +227,7 @@ export class PlayerController {
     this.sprite.setScale(1);
     this.currentAnimation = '';
     this.sprite.setFlipX(false);
-    this.playAnimation(this.idleKey);
+    this.playIdlePose();
   }
 
   private playAnimation(animation: string): void {
@@ -205,13 +246,19 @@ export class PlayerController {
    */
   private playIdlePose(): void {
     if (this.facing === 'down') {
-      this.playAnimation(this.idleKey);
+      this.playAnimation(animationKeyFor(
+        this.transformed ? MILK_DRAGON_IDLE_ASSET_ID : 'player_idle',
+        IDLE_ANIMATION_ID,
+      ));
       return;
     }
-    const poseKey = `${DIRECTIONAL_ATTACK_ASSET_ID}:idle_pose_${this.facing}`;
+    const poseKey = `${this.transformed ? MILK_DRAGON_STAND_ASSET_ID : DIRECTIONAL_ATTACK_ASSET_ID}:idle_pose_${this.facing}`;
     if (this.currentAnimation === poseKey) return;
     this.sprite.anims.stop();
-    this.sprite.setTexture(DIRECTIONAL_ATTACK_ASSET_ID, directionalAttackFrame(this.facing));
+    const frame = this.transformed
+      ? { up: 1, left: 2, right: 3 }[this.facing]
+      : directionalAttackFrame(this.facing);
+    this.sprite.setTexture(this.transformed ? MILK_DRAGON_STAND_ASSET_ID : DIRECTIONAL_ATTACK_ASSET_ID, frame);
     this.currentAnimation = poseKey;
   }
 }

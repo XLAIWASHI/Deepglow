@@ -115,6 +115,17 @@ export function clampedAimDistance(from: Vector2Like, pointer: Vector2Like, maxD
   return Math.min(maxDistance, Math.hypot(pointer.x - from.x, pointer.y - from.y));
 }
 
+/** 按目标距离降低初速，使滚动道具在鼠标落点附近自然停稳；上限仍取道具原初速。 */
+export function throwSpeedForDistance(
+  distance: number,
+  friction: number,
+  configuredSpeed: number,
+  stopSpeed: number,
+): number {
+  if (distance <= 0) return 0;
+  return Math.min(configuredSpeed, Math.max(stopSpeed + 1, distance * Math.max(0.05, friction) + stopSpeed));
+}
+
 /**
  * M0（修 I52）：出手点到候选点（相对位移 dx/dy）沿瞄准方向 aim 的最近碰撞距离。
  * 出手点本身若已落在命中半径 hitRadius 的圆内（重叠），直接返回 0（当场碰撞）——
