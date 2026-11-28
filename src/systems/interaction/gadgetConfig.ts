@@ -88,6 +88,8 @@ export const LAUNCHER_CONFIG = {
   airborneTags: ['detonatable'] as readonly string[],
   airborneVerticalVelocity: 120,
   airborneGravity: 240,
+  /** 投射器发射后的首个活体接触追加伤害；普通投掷不加成。 */
+  impactBonusByItemId: { bowling_ball: 8 } as Readonly<Record<string, number>>,
 } as const;
 
 /** I19：抓钩（设计 1.1 §5.6）。 */

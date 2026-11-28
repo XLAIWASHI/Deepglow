@@ -63,6 +63,10 @@ function living(id: string, x: number, y: number, states: InteractionEntity['sta
 const ORIGIN = { x: 4 * TILE_SIZE + 8, y: 4 * TILE_SIZE + 8 };
 
 describe('I05 冰瓶 5 秒冷区', () => {
+  it('基础冻结延长到 3.4 秒，与冷区、冰面寿命分别计时', () => {
+    expect(INTERACTION_PLACEHOLDERS.frozenDurationMs).toBe(3400);
+  });
+
   it('冷区持续 5 秒，与冻结时长、冰面寿命分别计时', () => {
     const world = makeWorld();
     const release = world.releasePayload(item('ice_bottle', ORIGIN), 'projectile_hit', ORIGIN, 1000);
@@ -116,6 +120,11 @@ describe('I05 风瓶定向有限风束', () => {
     expect(release.actorEffects[0]?.direction).toEqual({ x: 1, y: 0 });
     expect(release.windImpulse?.x).toBeGreaterThan(0);
     expect(release.windImpulse?.y).toBe(0);
+    expect(release.windBeams[0]).toMatchObject({
+      lengthPx: 144,
+      widthPx: 36,
+      impulse: 360,
+    });
   });
 
   it('沿反方向投掷时风向随之反转（不是玩家原地径向施法）', () => {

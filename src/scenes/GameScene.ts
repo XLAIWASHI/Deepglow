@@ -91,6 +91,7 @@ import { CombatTarget } from '../systems/combat/CombatTarget';
 import {
   BossBrain,
   bossCombatConfigFromDefinition,
+  bossRecoveryVelocity,
   type BossAttack,
   type BossCombatConfig,
 } from '../systems/combat/bossBrain';
@@ -165,7 +166,7 @@ import {
   type PlacementTerrain,
   type PlacementTile,
 } from '../systems/interaction/placement';
-import { LauncherContactGate, deflectLauncherAngle, isLauncherPayload, launcherDirection } from '../systems/interaction/launcher';
+import { LauncherContactGate, deflectLauncherAngle, isLauncherPayload, launcherDirection, launcherImpactDamageBonus } from '../systems/interaction/launcher';
 import {
   GRAPPLE_REASON_TEXT,
   resolveGrapple,
@@ -421,6 +422,8 @@ interface ItemRuntime {
   ownerGrace: boolean;
   /** 玩家两段式投掷的明确落点；到位后精确停稳，磁铁随后才开始吸引。 */
   throwTarget: Vector2 | null;
+  /** 投射器授予的首个活体接触增伤；结算后清零。 */
+  launcherDamageBonus: number;
 }
 
 /** I39：出手点到「已离开投掷者身体」的距离（像素，工程值，略大于玩家 12px 脚部碰撞体）。 */
@@ -537,6 +540,8 @@ interface BossRuntime {
   shape: BossAttackShape | null;
   /** M5：第二阶段骨甲纯逻辑状态机（阶段 1 恒为 none，不出现在 HUD）。 */
   armor: BossArmor;
+  /** 恢复期侧移方向；每次进入恢复时翻转。 */
+  recoveryStrafeSign: 1 | -1;
 }
 
 /** I17：预备中每帧/第二次右键共用的复查结果。 */
@@ -1170,8 +1175,10 @@ export class GameScene extends Phaser.Scene {
       hitSerial: 0,
       shape: null,
       armor: new BossArmor(BOSS_ARMOR_CONFIG),
+      recoveryStrafeSign: 1,
     };
     this.physics.add.collider(bossTarget.sprite, blockers);
+    (bossTarget.sprite.body as Phaser.Physics.Arcade.Body).moves = true;
     this.physics.add.overlap(player, bossTarget.sprite, () => {
       if (!this.boss?.target.alive) return;
       if (this.worldNow >= this.statusOf(bossTarget.id).frozenUntilMs) {
@@ -2123,6 +2130,7 @@ export class GameScene extends Phaser.Scene {
     if (runtime.definition.inventory.mode !== 'recoverable') return false;
     runtime.settleToPlace = false;
     runtime.placed = true;
+    runtime.launcherDamageBonus = 0;
     runtime.strandedSinceMs = null;
     runtime.sprite.setVelocity(0, 0);
     runtime.sprite.setDepth(PLACED_DEPTH);
@@ -3518,6 +3526,7 @@ export class GameScene extends Phaser.Scene {
     payload.direction = { ...direction };
     payload.rangePx = 0;
     payload.ownerGrace = false;
+    payload.launcherDamageBonus = launcherImpactDamageBonus(payload.definition.id);
     payload.magnetizedUntilMs = 0;
     payload.sprite.setDepth(THROW_DEPTH);
     // 「按载荷需要进入空中态」：炸弹以伪高度抛出，落地按冲量判定引爆（§5.7），不按名称无条件爆炸。
@@ -3674,6 +3683,7 @@ export class GameScene extends Phaser.Scene {
       siteFixed: options.siteFixed === true,
       ownerGrace: options.thrownByPlayer === true,
       throwTarget: options.landingPoint ? { ...options.landingPoint } : null,
+      launcherDamageBonus: 0,
     };
     sprite.setData('runtimeId', runtime.id);
     this.itemRuntimes.push(runtime);
@@ -4565,6 +4575,15 @@ export class GameScene extends Phaser.Scene {
     return runtime.height.airborne && runtime.height.height > INTERACTION_PLACEHOLDERS.airborneActorClearancePx;
   }
 
+  private consumeLauncherDamageBonus(runtime: ItemRuntime, effect: ActorRuleEffect): number {
+    const bonus = runtime.launcherDamageBonus;
+    if (bonus <= 0) return 0;
+    runtime.launcherDamageBonus = 0;
+    effect.damage += bonus;
+    effect.damageByKind.impact = (effect.damageByKind.impact ?? 0) + bonus;
+    return bonus;
+  }
+
   /**
    * 运动道具撞到玩家：与撞敌人同一套 §6.1 冲击模型与 R11 规则（统一友伤接口），
    * 接近速度为 0（例如刚从玩家手里飞出、正在远离）时不算撞击。
@@ -4611,6 +4630,7 @@ export class GameScene extends Phaser.Scene {
       { limiter: world.limiter, nowMs: this.worldNow },
     );
     if (effect.ruleIds.length === 0) return;
+    const launcherBonus = this.consumeLauncherDamageBonus(runtime, effect);
     this.applyActorEffects([effect]);
     const body = runtime.sprite.body as Phaser.Physics.Arcade.Body | null;
     const mass = Math.max(0.0001, runtime.definition.physical.mass);
@@ -4626,6 +4646,7 @@ export class GameScene extends Phaser.Scene {
       effectiveMass: impact.effectiveMass,
       impulse: Math.round(effect.impulse),
       damage: effect.damage,
+      launcherBonus,
       ruleIds: effect.ruleIds,
       designRuleIds: effect.designRuleIds,
     });
@@ -4678,6 +4699,7 @@ export class GameScene extends Phaser.Scene {
     );
     // 同一接触对在冷却内不重复结算（R11 contact_pair_cooldown）。
     if (effect.ruleIds.length === 0) return;
+    const launcherBonus = this.consumeLauncherDamageBonus(runtime, effect);
     this.applyActorEffects([effect]);
     // M6：甲虫俯冲中撞到质量 ≥ crashMinItemMass 的场上道具——翻倒（与碰撞伤害/冲量结算并行，不互相替代；
     // 撞到炸弹仍按上面已走的现有冲击规则可能引爆）。
@@ -4704,6 +4726,7 @@ export class GameScene extends Phaser.Scene {
       effectiveMass: Math.round(impact.effectiveMass * 100) / 100,
       impulse: Math.round(effect.impulse),
       damage: Math.round(effect.damage * 10) / 10,
+      launcherBonus,
       ruleIds: effect.ruleIds,
       designRuleIds: effect.designRuleIds,
     });
@@ -5835,6 +5858,7 @@ export class GameScene extends Phaser.Scene {
         const idleState = boss.brain.update(0, boss.target.hp / boss.target.maxHp, true);
         boss.lastAttack = null;
         boss.lastState = 'idle';
+        boss.recoveryStrafeSign = 1;
         boss.shape = null;
         this.registry.set('scene.bossAttack', null);
         boss.phase = idleState.phase;
@@ -5849,6 +5873,25 @@ export class GameScene extends Phaser.Scene {
         boss.target.hp / boss.target.maxHp,
         this.runState.health.alive,
       );
+      let recoveryVx = 0;
+      let recoveryVy = 0;
+      if (state.state === 'recover') {
+        if (boss.lastState !== 'recover') boss.recoveryStrafeSign = boss.recoveryStrafeSign === 1 ? -1 : 1;
+        const velocity = bossRecoveryVelocity(
+          { x: boss.target.x, y: boss.target.y },
+          { x: player.x, y: player.y },
+          state.state,
+          state.phase,
+          boss.recoveryStrafeSign,
+          !bossFrozen && !staggered && !knockbackActive,
+        );
+        const slowScale = bossSlowed ? 0.5 : 1;
+        recoveryVx = velocity.x * slowScale;
+        recoveryVy = velocity.y * slowScale;
+        boss.target.setVelocity(recoveryVx, recoveryVy);
+        boss.target.setMotion(recoveryVx, recoveryVy);
+        boss.target.syncLabel();
+      }
       if (state.phase !== boss.phase) {
         boss.phase = state.phase;
         this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
@@ -5909,9 +5952,12 @@ export class GameScene extends Phaser.Scene {
         }
       }
       boss.lastState = state.state;
+      const recoveryMoving = state.state === 'recover' && Math.hypot(recoveryVx, recoveryVy) > 0.5;
       const animation = state.state === 'windup' || state.state === 'active'
         ? boss.combatConfig.attacks[state.attack].animation_id
-        : 'idle';
+        : recoveryMoving
+          ? 'walk'
+          : 'idle';
       const key = animationKeyFor(boss.target.assetId, animation);
       if (this.anims.exists(key) && boss.target.sprite.anims.currentAnim?.key !== key) boss.target.sprite.play(key, true);
       if (!bossFrozen) this.drawBossAttack(boss, state.state, timing, sinceWindup, coverage);

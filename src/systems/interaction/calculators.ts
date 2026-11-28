@@ -46,7 +46,7 @@ export const INTERACTION_PLACEHOLDERS = {
   tetherForceScale: 0.9,
   windHeatScale: 0.25,
   slowDurationMs: 800,
-  frozenDurationMs: 2400,
+  frozenDurationMs: 3400,
   wetDurationMs: 2400,
   oilDurationMs: 60000,
   scaldedDurationMs: 800,
@@ -80,8 +80,10 @@ export const INTERACTION_PLACEHOLDERS = {
   carryHeatDissipationPerSecond: 4,
   /** 设计 §12 已定：冰瓶冷区 5 秒；与冻结时长、冰面寿命分别命名。 */
   coldZoneDurationMs: 5000,
-  /** I05 工程值：风瓶定向风束的宽度与目标上限（items.json 注释「最大8目标/风束」）。 */
-  windBeamWidthPx: 24,
+  /** I05 工程值：风瓶定向风束的基础宽度、长度/冲量倍率与目标上限。 */
+  windBeamWidthPx: 36,
+  windBeamLengthScale: 1.5,
+  windBeamImpulseScale: 1.5,
   windBeamMaxTargets: 8,
   windBeamStepPx: 4,
   /** I07 工程值：碰撞冲击能量 0.5·m_eff·vn² 超过门槛后换算伤害并限幅（设计 §6.1）。 */

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BossBrain,
   bossCombatConfigFromDefinition,
+  bossRecoveryVelocity,
   type BossCombatConfig,
 } from '../src/systems/combat/bossBrain';
 import { EnemyBrain } from '../src/systems/combat/enemyBehaviors';
-import { ENEMY_BEHAVIOR_CONFIG } from '../src/systems/combat/combatConfig';
+import { BOSS_MOVEMENT_CONFIG, ENEMY_BEHAVIOR_CONFIG } from '../src/systems/combat/combatConfig';
 import bossData from '../src/data/gameplay/bosses.json';
 import enemyData from '../src/data/gameplay/enemies.json';
 import type { BossAttackDefinition, BossDefinition, BossFile, EnemyFile } from '../src/types/gameplay';
@@ -468,6 +469,37 @@ describe('巨大骷髅 Boss 行为脑', () => {
     expect(brain.update(0, 0.25, true)).toMatchObject({ phase: 2, speedMultiplier: 2 });
     expect(brain.update(324, 1, true)).toMatchObject({ state: 'windup', attack: 'sweep', elapsedMs: 324 });
     expect(brain.update(1, 1, true)).toMatchObject({ state: 'active', attack: 'sweep', elapsedMs: 0 });
+  });
+
+  it('恢复期才移动：过远逼近、过近后撤、理想距离附近侧移', () => {
+    for (const state of ['idle', 'windup', 'active'] as const) {
+      expect(bossRecoveryVelocity({ x: 0, y: 0 }, { x: 300, y: 0 }, state, 1, 1)).toEqual({ x: 0, y: 0 });
+    }
+    const far = bossRecoveryVelocity({ x: 0, y: 0 }, { x: 300, y: 0 }, 'recover', 1, 1);
+    expect(far.x).toBe(BOSS_MOVEMENT_CONFIG.recoverSpeedPxPerSecond[1]);
+    expect(far.y).toBe(0);
+    const near = bossRecoveryVelocity({ x: 0, y: 0 }, { x: 30, y: 0 }, 'recover', 1, 1);
+    expect(near.x).toBe(-BOSS_MOVEMENT_CONFIG.recoverSpeedPxPerSecond[1]);
+    const ideal = bossRecoveryVelocity(
+      { x: 0, y: 0 },
+      { x: BOSS_MOVEMENT_CONFIG.preferredDistancePx, y: 0 },
+      'recover',
+      1,
+      1,
+    );
+    expect(ideal.x).toBe(0);
+    expect(Math.abs(ideal.y)).toBeCloseTo(
+      BOSS_MOVEMENT_CONFIG.recoverSpeedPxPerSecond[1] * BOSS_MOVEMENT_CONFIG.strafeSpeedScale,
+      9,
+    );
+  });
+
+  it('冻结/硬直/击退时零速；阶段 2 恢复移动更快；非法坐标不产生 NaN', () => {
+    expect(bossRecoveryVelocity({ x: 0, y: 0 }, { x: 300, y: 0 }, 'recover', 1, 1, false)).toEqual({ x: 0, y: 0 });
+    const phaseOne = bossRecoveryVelocity({ x: 0, y: 0 }, { x: 300, y: 0 }, 'recover', 1, 1);
+    const phaseTwo = bossRecoveryVelocity({ x: 0, y: 0 }, { x: 300, y: 0 }, 'recover', 2, 1);
+    expect(Math.hypot(phaseTwo.x, phaseTwo.y)).toBeGreaterThan(Math.hypot(phaseOne.x, phaseOne.y));
+    expect(bossRecoveryVelocity({ x: 0, y: 0 }, { x: Number.NaN, y: 0 }, 'recover', 1, 1)).toEqual({ x: 0, y: 0 });
   });
 
   it('拒绝缺少阶段、重复阶段或未知阶段 ID 的定义', () => {

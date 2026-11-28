@@ -1,4 +1,5 @@
 import type { BossAttackDefinition, BossDefinition } from '../../types/gameplay';
+import { BOSS_MOVEMENT_CONFIG } from './combatConfig';
 
 export type BossAttack = 'slam' | 'sweep' | 'spikes';
 
@@ -172,6 +173,32 @@ export function bossCombatConfigFromDefinition(definition: BossDefinition): Boss
 
 function nonNegativeDelta(deltaMs: number): number {
   return Number.isFinite(deltaMs) ? Math.max(0, deltaMs) : 0;
+}
+
+/** Boss 恢复期站位速度：过远逼近、过近后撤、理想距离附近侧移；其他状态恒为零。 */
+export function bossRecoveryVelocity(
+  position: { readonly x: number; readonly y: number },
+  target: { readonly x: number; readonly y: number },
+  state: BossState,
+  phase: BossPhase,
+  strafeSign: number,
+  canMove = true,
+): { x: number; y: number } {
+  if (state !== 'recover' || !canMove) return { x: 0, y: 0 };
+  const dx = target.x - position.x;
+  const dy = target.y - position.y;
+  const distance = Math.hypot(dx, dy);
+  if (!Number.isFinite(distance) || distance < 1e-9) return { x: 0, y: 0 };
+  const nx = dx / distance;
+  const ny = dy / distance;
+  const speed = BOSS_MOVEMENT_CONFIG.recoverSpeedPxPerSecond[phase];
+  const preferred = BOSS_MOVEMENT_CONFIG.preferredDistancePx;
+  const deadband = BOSS_MOVEMENT_CONFIG.distanceDeadbandPx;
+  if (distance > preferred + deadband) return { x: nx * speed, y: ny * speed };
+  if (distance < preferred - deadband) return { x: -nx * speed, y: -ny * speed };
+  const side = strafeSign < 0 ? -1 : 1;
+  const strafeSpeed = speed * BOSS_MOVEMENT_CONFIG.strafeSpeedScale;
+  return { x: -ny * side * strafeSpeed || 0, y: nx * side * strafeSpeed || 0 };
 }
 
 /** 巨大骷髅的纯时间行为脑；伤害与特效由调用方按 state/attack 执行。 */

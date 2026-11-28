@@ -101,6 +101,14 @@ export const BOSS_ATTACK_CONFIG = {
   spikesMinWarningMs: 600,
 } as const;
 
+/** Boss 只在恢复阶段调整站位；预警/生效阶段原地，保证提示形状与实际判定一致。 */
+export const BOSS_MOVEMENT_CONFIG = {
+  recoverSpeedPxPerSecond: { 1: 36, 2: 46 },
+  preferredDistancePx: 96,
+  distanceDeadbandPx: 12,
+  strafeSpeedScale: 0.55,
+} as const;
+
 /**
  * Boss 场环境优势（I27 / 设计 §7「例如可用油火/可燃环境持续伤害」）：火瓶火区（及其点燃的油面）对区内活体持续造成火焰伤害。
  * 生成规则表没有「火区伤害活体」规则（只有点燃可燃物），运行时以此执行，待数据迁移时补规则（I47）。
@@ -136,7 +144,7 @@ export const ENEMY_WEAKNESS_CONFIG = {
   },
   /**
    * M7（史莱姆冻住成可推冰块、怕火）：`frozenDurationScale` 乘在史莱姆本身解析出的冻结时长上
-   * （基准 `INTERACTION_PLACEHOLDERS.frozenDurationMs` 2400ms，含冰瓶等冷量换算后的结果，2400→3600ms）；
+   * （基准 `INTERACTION_PLACEHOLDERS.frozenDurationMs` 3400ms，含冰瓶等冷量换算后的结果，3400→5100ms）；
    * `pushImpulseScale` 乘在冰块受到的冲量换算速度上；`slideFriction` 是每秒速度衰减系数（复用
    * `calculators.rollingStep` 的指数衰减手法，不是新的物理模型）；`shatterSpeed`/`hitSpeed` 是像素/秒速度门槛。
    */
@@ -152,7 +160,7 @@ export const ENEMY_WEAKNESS_CONFIG = {
    * M8（蠕虫：爆炸/落地冲击震出、浅水钻不进）：`quakeRadiusPx` 是爆炸震出半径；`quakeLandingRadiusPx`/
    * `quakeMinLandingImpulse` 是道具落地冲量震出的半径与门槛（§6.1 mass×|vz|，保龄球弹簧落地实测 480 远超门槛）；
    * `stunMs` 复用同一套 `EnemyBrain.stun()`；`crawlSpeedScale` 是钻不进时改地面爬行的速度倍率。
-   * 湿地判定（M10）本轮未实现，只接了浅水；`canBurrowAt` 回调预留了湿地接入点。
+   * 湿地判定由场景的 `canBurrowAt` 回调接入；`crawlSpeedScale` 是钻不进时改地面爬行的速度倍率。
    */
   burrowing_worm: {
     quakeRadiusPx: 64,

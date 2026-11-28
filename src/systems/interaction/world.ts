@@ -1051,7 +1051,10 @@ export class InteractionWorld {
     const budget = payloadBudget(source.payload);
     if (budget.impulse <= 0) return { windImpulse: null, igniteTargets: [], ruleIds: [], beam: null };
     const axis = normalized(direction) ?? { x: 1, y: 0 };
-    const length = this.clearLength(center, axis, budget.lengthPx || INTERACTION_PLACEHOLDERS.steamRadiusPx * 3);
+    const impulse = budget.impulse * INTERACTION_PLACEHOLDERS.windBeamImpulseScale;
+    const maxLength = (budget.lengthPx || INTERACTION_PLACEHOLDERS.steamRadiusPx * 3)
+      * INTERACTION_PLACEHOLDERS.windBeamLengthScale;
+    const length = this.clearLength(center, axis, maxLength);
     this.zoneSequence += 1;
     const beam: WindBeam = {
       id: `wind-${this.zoneSequence}`,
@@ -1059,7 +1062,7 @@ export class InteractionWorld {
       direction: axis,
       lengthPx: length,
       widthPx: INTERACTION_PLACEHOLDERS.windBeamWidthPx,
-      impulse: budget.impulse,
+      impulse,
       expiresAtMs: nowMs + Math.max(1, budget.durationMs || INTERACTION_PLACEHOLDERS.elementTickMs),
       pushed: [],
     };
@@ -1100,7 +1103,7 @@ export class InteractionWorld {
       }
     }
     return {
-      windImpulse: { x: axis.x * budget.impulse, y: axis.y * budget.impulse },
+      windImpulse: { x: axis.x * impulse, y: axis.y * impulse },
       igniteTargets: ignited,
       ruleIds: [...new Set(ruleIds)],
       beam,

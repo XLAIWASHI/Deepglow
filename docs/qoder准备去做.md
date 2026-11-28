@@ -450,3 +450,12 @@ npm run qa:pacing
 - 冰冻瓶：一次性冰爆与玻璃碎片视觉寿命压到 240ms/180ms；持续冷区不再全程循环播放高亮动画，而是在约 400ms 后停留在 alpha=0.22 的静态冰痕。冷区 5 秒、伤害、冻结时长、半径或规则均不变。
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实键鼠）：黄桃待机为 `player_milk_dragon_idle`，攻击当帧为 `player_pistol_attack:pistol_attack`，结束后回到黄桃待机；冰冻瓶在 `(1320,1328)` 正常释放载荷并生成冷区，一次性冰爆/碎片实测约 233ms/153ms，随后冷区为 `repeat=0、alpha=0.22` 的静态冰痕；控制台无异常。
 - 检查：`npm run build` exit 0（含 `tsc --noEmit`，manifest 183 files，仅主 chunk >500kB 警告）；`npx vitest run --maxWorkers=1` exit 0，77 文件/1049 测试通过；`npm run validate` exit 1，数据部分 0 error/14 warning，素材部分仍只有既有 `enemy_peach_slime.png` 缺失（173 条目/172 存在）。本轮单独提交，不推送远端。
+
+### 2026-11-28–29 · 战斗收益与 Boss 移动集中优化（完成）
+
+- 用户要求：投射器发射的保龄球有伤害收益；Boss 不能完全不动；风道与推力加大；确认角色是否有温度体系，没有就不新增；若冻结不靠温度累积则延长 1–2 秒；实拍黄桃变身效果。
+- 已核实并实施：玩家/敌人没有持续累积的体温属性，只有对象热预算与独立计时状态；沿用定时冻结，不新增温度体系。基础冻结从 2400ms 调至 3400ms，冷区仍独立为 5 秒。
+- 已实施：投射器保龄球成功发射时授予首个活体接触 +8 `impact`，不叠乘，首次结算后清零；普通投掷不加成。Boss 只在恢复阶段按 36/46px/s 调整站位（逼近/后撤/侧移），预警/生效阶段零速且攻击形状仍在预警开始时锁定；CombatTarget 的 `immovable` 默认关闭 `body.moves`，Boss 显式恢复物理积分。风束基础宽度 24→36px，长度与冲量各 ×1.5，仍执行墙体截断、每束每目标一次与 8 目标上限。
+- 浏览器实测（seed 8、独立 Edge/CDP，无异常）：冻结 `frozenUntil-now=3380.01ms`；开阔风道实测 `144×36px / 360 冲量`，推动 1 个目标；Boss 恢复期位移 10.8px，预警期位移 0；投射器真实发射时 `bonusAtFire=8`，随后将同一载荷置于目标接触位并调用场景实际碰撞处理器，结算 `damage=28`（原碰撞 20＋8）、`launcherBonus=8`、消费后归零。**限制**：最后一项是成功发射后的运行时碰撞处理验收，不是完整自然飞行 overlap 复现，因此不声称已端到端验证飞行命中。
+- 黄桃实拍截图已保存并逐张查看：`temp/画面讨论/黄桃变身_2026-11-28/01_黄桃待机.png`、`02_黄桃跑动.png`、`03_黄桃攻击.png`；只在 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1054 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）；`npm run validate` exit 1，数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在）。未手改生成数据，按用户既有授权做单个检查点提交，不推送远端。

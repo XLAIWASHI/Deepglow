@@ -6,6 +6,7 @@ import {
   deflectLauncherAngle,
   isLauncherPayload,
   launcherDirection,
+  launcherImpactDamageBonus,
   normalizeAngle,
 } from '../src/systems/interaction/launcher';
 
@@ -81,6 +82,19 @@ describe('I18 可装填载荷（设计 1.1 §13#3）', () => {
     expect(isLauncherPayload('fire_bottle')).toBe(false);
     expect(ITEM_CATALOG.get('magnet')?.capabilities.launchable).not.toBe(true);
     expect(isLauncherPayload('magnet')).toBe(true);
+  });
+});
+
+describe('投射器保龄球接触增伤', () => {
+  it('只有投射器保龄球获得配置的固定追加伤害', () => {
+    expect(launcherImpactDamageBonus('bowling_ball')).toBe(LAUNCHER_CONFIG.impactBonusByItemId.bowling_ball);
+    expect(launcherImpactDamageBonus('bowling_ball')).toBeGreaterThan(0);
+  });
+
+  it('其他载荷与未知物品不获得增伤', () => {
+    for (const id of ['repulsion_ball', 'bomb', 'magnet', 'fire_bottle', 'unknown']) {
+      expect(launcherImpactDamageBonus(id), id).toBe(0);
+    }
   });
 });
 

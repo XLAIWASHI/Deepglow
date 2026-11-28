@@ -67,6 +67,12 @@ export function isLauncherPayload(itemId: string, payloadItemIds: readonly strin
   return payloadItemIds.includes(itemId);
 }
 
+/** 投射器成功发射时授予的接触增伤；未登记载荷为 0。 */
+export function launcherImpactDamageBonus(itemId: string): number {
+  const bonus = LAUNCHER_CONFIG.impactBonusByItemId[itemId];
+  return typeof bonus === 'number' && Number.isFinite(bonus) && bonus > 0 ? bonus : 0;
+}
+
 export interface LauncherContactOptions {
   readonly leaveMarginPx?: number;
   readonly launcherCooldownMs?: number;
