@@ -3,6 +3,8 @@ import { CELL_DEEP_WATER, CELL_FLOOR, CELL_SHALLOW_WATER, type TileCellGrid } fr
 import type { SeededRng } from './seededRandom';
 import { sampleFbm, sampleTerrainNoise } from './terrainNoise';
 import { buildDistanceField, type WalkabilitySource } from './connectivity';
+import { EMPTY_DEEP_WATER_RESULT, type DeepWaterResult } from './deepWater';
+import type { SeaResult } from './undergroundSea';
 
 export interface LakeBasin {
   readonly bounds: TileRect;
@@ -18,6 +20,10 @@ export interface HydrologyResult {
   readonly bridges: readonly TilePoint[];
   readonly icePoints: readonly TilePoint[];
   readonly waterRatio: number;
+  /** 1.3 先行（用户 11-28 09:47）：大水体内深水的放置统计；由 layerOneGenerator 在湖内回填之后写入。 */
+  readonly deepWater: DeepWaterResult;
+  /** 地下海（用户 11-28 09:51）：本图选的边与海带统计；回退布局/关闭时为 null。deepWater.deepTiles 只计湖里的深水。 */
+  readonly sea: SeaResult | null;
 }
 
 export interface Waterway {
@@ -560,6 +566,8 @@ export function generateHydrology(
     bridges: [],
     icePoints: [],
     waterRatio: countWater(grid) / (grid.widthTiles * grid.heightTiles),
+    deepWater: EMPTY_DEEP_WATER_RESULT,
+    sea: null,
   };
 }
 

@@ -3,6 +3,7 @@ import { animationKeyFor } from '../../assets/animations';
 import type { ArcadeBodyGeometry } from '../physics/arcadeBody';
 import { Damageable, type DamageResult } from './health';
 import { COMBAT_LABEL_DEPTH_OFFSET, COMBAT_TARGET_DEFAULT_DEPTH } from '../../game/depths';
+import { CAVE_COLORS } from '../../game/ui/caveTheme';
 
 export interface CombatTargetAnimations {
   idle?: string;
@@ -17,8 +18,14 @@ export interface CombatTargetOptions {
   x: number;
   y: number;
   maxHp: number;
+  /**
+   * 用户要求（2026-11-28）：敌人/训练靶头顶不再显示名字文字，只保留血条。
+   * 该字段不再用于文字内容，只作为“是否悬浮显示血条”的开关（沿用原有判断，
+   * 不强行改调用点传参）；未来如需按目标类型定制展示，可在此扩展。
+   */
   label?: string;
   labelOffsetY?: number;
+  /** 不再用于血条着色（颜色改为按 hp 比例从调色板取色），保留字段避免调用点类型报错。 */
   labelColor?: string;
   baseTint?: number;
   flashMs?: number;
@@ -44,12 +51,30 @@ export interface CombatTargetSnapshot {
 const DEFAULT_FLASH_MS = 80;
 const LABEL_DEPTH_OFFSET = COMBAT_LABEL_DEPTH_OFFSET;
 
+/** 头顶血条尺寸：16px 格子下取 1.5 格宽、不到半格高，避免遮挡视野。 */
+const HEALTH_BAR_WIDTH = 24;
+const HEALTH_BAR_HEIGHT = 4;
+const HEALTH_BAR_BORDER = 1;
+
+/**
+ * 血条按 hp 比例取色：高血量绿/青、中段金黄、低于 25% 变危险红——
+ * 阈值沿用 UIScene.ts 玩家血条文字"低于 25% 变危险色"的那套切换逻辑，只是这里连填充色一起换，
+ * 颜色全部取自已有的 CAVE_COLORS 调色板，不新编硬编码颜色。
+ */
+function healthBarColors(ratio: number): { fill: number; fillLight: number } {
+  if (ratio <= 0.25) return { fill: CAVE_COLORS.danger, fillLight: CAVE_COLORS.dangerLight };
+  if (ratio <= 0.5) return { fill: CAVE_COLORS.gold, fillLight: CAVE_COLORS.gold };
+  return { fill: CAVE_COLORS.moss, fillLight: CAVE_COLORS.mossLight };
+}
+
 /**
  * 训练靶/敌人的通用受伤、死亡、显隐与可选复活组件。
  *
  * I01 复核：受击闪白、死亡隐藏、训练靶复活都走场景 Clock 的 delayedCall。它只靠 TimerEvent 的
  * delta 推进——GameScene 慢动作时 `time.timeScale` 同步为 35%，场景暂停时 Clock 不推进，
  * 恢复不补算——与 worldNow 同一倍率，因此不改为手动计时；这里不读 `Clock.now` 做到期比较。
+ *
+ * 2026-11-28：头顶不再显示名字文字，改为一条跟随 sprite 的图形血条（Graphics 绘制，非 Text）。
  */
 export class CombatTarget {
   readonly id: string;
@@ -60,7 +85,7 @@ export class CombatTarget {
   private readonly scene: Phaser.Scene;
   private readonly state: Damageable;
   private readonly body: Phaser.Physics.Arcade.Body;
-  private readonly label?: Phaser.GameObjects.Text;
+  private readonly healthBar?: Phaser.GameObjects.Graphics;
   private readonly labelText?: string;
   private readonly labelOffsetY: number;
   private readonly baseTint: number | undefined;
@@ -110,16 +135,11 @@ export class CombatTarget {
     }
 
     if (this.labelText) {
-      this.label = scene.add
-        .text(options.x, options.y + this.labelOffsetY, this.labelValue(), {
-          fontFamily: 'monospace',
-          fontSize: '11px',
-          color: options.labelColor ?? '#ffd166',
-          backgroundColor: 'rgba(12,20,29,0.85)',
-          padding: { x: 4, y: 2 },
-        })
-        .setOrigin(0.5, 1)
+      this.healthBar = scene.add
+        .graphics()
+        .setPosition(options.x, options.y + this.labelOffsetY)
         .setDepth((options.depth ?? COMBAT_TARGET_DEFAULT_DEPTH) + LABEL_DEPTH_OFFSET);
+      this.drawHealthBar();
     }
     this.restoreTint();
     this.playAnimation(this.animations?.idle);
@@ -150,7 +170,7 @@ export class CombatTarget {
     if (result.appliedDamage <= 0) return result;
 
     this.flash();
-    this.updateLabel();
+    this.drawHealthBar();
     const animationId = result.died ? this.animations?.death : this.animations?.hurt;
     const animationKey = this.playAnimation(animationId);
     if (result.died) {
@@ -197,7 +217,7 @@ export class CombatTarget {
   }
 
   syncLabel(): void {
-    this.label?.setPosition(this.sprite.x, this.sprite.y + this.labelOffsetY);
+    this.healthBar?.setPosition(this.sprite.x, this.sprite.y + this.labelOffsetY);
   }
 
   hide(): void {
@@ -209,7 +229,7 @@ export class CombatTarget {
     this.sprite.anims.stop();
     this.sprite.setActive(false).setVisible(false);
     this.restoreTint();
-    this.label?.setVisible(false);
+    this.healthBar?.setVisible(false);
     this.onChange?.(this);
     if (this.respawnMs !== null) {
       this.respawnTimer?.remove(false);
@@ -226,8 +246,8 @@ export class CombatTarget {
     this.body.enable = true;
     this.body.reset(this.initialX, this.initialY);
     this.sprite.setActive(true).setVisible(true);
-    this.label?.setVisible(true);
-    this.updateLabel();
+    this.healthBar?.setVisible(true);
+    this.drawHealthBar();
     this.syncLabel();
     this.moving = false;
     this.playAnimation(this.animations?.idle);
@@ -251,7 +271,7 @@ export class CombatTarget {
     this.flashTimer?.remove(false);
     this.deathTimer?.remove(false);
     this.respawnTimer?.remove(false);
-    this.label?.destroy();
+    this.healthBar?.destroy();
     this.sprite.destroy();
   }
 
@@ -289,11 +309,34 @@ export class CombatTarget {
     if (this.baseTint !== undefined) this.sprite.setTint(this.baseTint);
   }
 
-  private labelValue(): string {
-    return `${this.labelText ?? this.id} HP ${this.state.hp}/${this.state.maxHp}`;
-  }
-
-  private updateLabel(): void {
-    this.label?.setText(this.labelValue());
+  /**
+   * 重绘头顶血条：外描边 + 底槽 + 按 hp/maxHp 比例填充的色块（不画名字）。
+   * 始终显示一条血条（哪怕满血）——训练靶/敌人出生或复活时一律可见，不做"满血隐藏"，
+   * 这样玩家不会误以为"没有血条=不可打"，也避免"血条忽隐忽现"的歧义，是最简单、最不会
+   * 产生误解的方案（项目里玩家自己的 HP 条同样是无论满血与否都常驻显示）。
+   */
+  private drawHealthBar(): void {
+    if (!this.healthBar) return;
+    const ratio = this.state.maxHp > 0 ? Math.max(0, Math.min(1, this.state.hp / this.state.maxHp)) : 0;
+    const { fill, fillLight } = healthBarColors(ratio);
+    const halfWidth = HEALTH_BAR_WIDTH / 2;
+    const g = this.healthBar;
+    g.clear();
+    g.fillStyle(CAVE_COLORS.rockShadow, 0.9);
+    g.fillRect(
+      -halfWidth - HEALTH_BAR_BORDER,
+      -HEALTH_BAR_BORDER,
+      HEALTH_BAR_WIDTH + HEALTH_BAR_BORDER * 2,
+      HEALTH_BAR_HEIGHT + HEALTH_BAR_BORDER * 2,
+    );
+    g.fillStyle(CAVE_COLORS.hpBack, 1);
+    g.fillRect(-halfWidth, 0, HEALTH_BAR_WIDTH, HEALTH_BAR_HEIGHT);
+    const filledWidth = Math.round(HEALTH_BAR_WIDTH * ratio);
+    if (filledWidth > 0) {
+      g.fillStyle(fill, 1);
+      g.fillRect(-halfWidth, 0, filledWidth, HEALTH_BAR_HEIGHT);
+      g.fillStyle(fillLight, 0.9);
+      g.fillRect(-halfWidth, 0, filledWidth, 1);
+    }
   }
 }

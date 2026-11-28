@@ -368,3 +368,14 @@ npm run qa:pacing
 - **d 灯光再调亮**（`src/game/lighting/lightingConfig.ts` `LIGHTING_V2`）：环境 (0.28,0.48,0.48)→(0.34,0.61,0.59)；墙层 (0.46,0.54,0.64)→(0.48,0.57,0.67)（只略提，墙地分界更清楚）；水层 (0.66,0.74,0.84)→(0.68,0.77,0.87)（水仍深色）；调色 (0.95,1.01,1.05)→(0.95,1.02,1.04)；玩家光/光晕/泛光/暗角不变。同位置有光照整屏均值 G：岩窟 36.1→42.1、菌林 36.0→41.5、水域 36.1→42.4、湖岸 (127,22) 37.0→41.8（样图 45.9，约九成）；教学场 42.7→50.4。玩家区域（32×40）最亮 161–162→166–167、无纯白像素；偏蓝暗像素（水＋墙）B 41.9→43.2。检查：最后源码改动 00:06:03（注释），tsc 00:06:04 0；**全量 Start 00:06:06 64 文件/907 通过**。图：`d_灯光_四处同位置_改前改后_均值.png`、`d_灯光_湖岸同位置_改前改后.png`（湖岸改前＝临时换回备份 lightingConfig 拍）。
 - 收尾冒烟（d 之后）：`/?seed=8` L、无参数地址 Enter（新种子 1843616228）、教学 T 各走一段，控制台 0 报错，帧率 47/47/51/51、教学 49–52（与第 6 步持平），显示对象 seed 8 5771。
 - 未做/待用户：问题清单 §6「1.2」23–30。没做：删 `?tiles=v1` 与旧素材、玩法 1.3、git 提交。辅助脚本 `temp/qw/v12_polish_helpers.js`，换回备份拍「改前」用的暂存在 `temp/qw/v12_polish_stash/`。
+
+### 2026-11-28 · 水体规则（浅水可冻＋深水＋地下海；1.3 先行）
+
+- 范围：用户 11-28 09:47 批准「浅水可冻＋大水体内生成深水」、09:51 批准「地图一侧的地下海」（正式设计 §6/§8 已改，§15 记录）。未做：其他 1.3 玩法、删 `?tiles=v1`、提交。未提交。备份 `temp/qw/backup/v13_water/`（扁平命名 `a__b__c`）。基线：用户 09:49 重启 watch，全量 Start 09:49:30 64/907。
+- 新文件：`src/systems/map/deepWater.ts`（湖深水：水体标号、最大全水正方形、切比雪夫离岸距离、5×5 开运算、占比上限、保护掩码、深水当不可走 0-1 BFS 清浅水通道）；`src/systems/map/undergroundSea.ts`（选边/深度、节点区域让出、弯曲海岸线绕开保护区成岬角、贴岸礁石、每段海岸一条通道、深海越界算海）；测试 `tests/deepWater.test.ts`（9）、`tests/thinIce.test.ts`（5）、`tests/undergroundSea.test.ts`（4）。
+- 改动：`mapConfig.ts`（`lakes.hydrology.deepWater`、`lakes.hydrology.sea` 及校验）；`layerOneGenerator.ts`（海带预留→节点平移、relax 后写海带与通道、回填预算加海带面积、湖内回填后放湖深水与深海、统一可达修复）；`hydrology.ts`（HydrologyResult 加 `deepWater`/`sea`）；`calculators.ts`（`thinIceMinCold`/`thinIceDurationRatio`/`shallowWaterSpeedMultiplier`）；`surfaceGrid.ts`（浅水薄冰 `thin`、`characterSpeedMultiplierAt`）；`GameScene.ts`（玩家速度乘地形倍率，registry `scene.playerStatus.terrainSpeed`）；`waterSurface.ts`/`WaterSurface.ts`（`DEEP_LOOK` 深浅区分＋交界渐变、`SEA_LOOK` 地图边渐暗与远海闪点、uniform `uWorld`）；`minimap.ts`（深水色）。测试断言按批准的规则变化改了 mapHydrology、themeDistribution、layerOneMap 各一处（注释写明）。
+- 检查：tsc 10:32:37 Found 0 errors（最后源码改动 10:29）；**全量 Start 10:34:11 67 文件/925 通过**（单独触发，vitest.json success=true）。
+- 多 seed 1–20：湖深水 16/20 张有（每张 1–2 个水体、68–363 格），最小浅水环 3；地下海四边都抽到（右 5／下 5／上 6／左 4），海带 1824–3404 格、深海 804–2504 格；可达格＝可走格全部成立，修通道 0 次；attempts 仅 seed 2 多一次、无回退。详见问题清单 §6「水体规则」2、9、10。
+- 浏览器（宿主页 v12_res_host.html＋`temp/qw/v13_water_helpers.js`，派发键鼠）：seed 8 浅水按 D 速度 ×0.86（terrainSpeed 0.85）；冰瓶两段式右键冻浅水 29 格薄冰，走上去恢复 1；深海边被挡在最后一格浅水，冻出 14 格深海冰后走上冰面；67 个敌人 804 次采样未站在未冻深水上；教学深水池 9 格冻结、可走过；控制台 0 报错。
+- 截图 `temp/画面讨论/水体规则/`：01 湖深水 无光照/有光照/冻结；02 地下海 右(seed8)/下(seed2)；03 上(seed5)/左(seed6)（各无光照/有光照）；04 小地图；05 站在海边往外看；06 早版（交界渐变前）湖＋深海冻结走冰。01 之后又改了远海闪点（更小更暗），02–06 是改前拍的。
+- 待用户确认：问题清单 §6「水体规则」4（敌人要不要也吃浅水 ×0.85）、5（深水落物沿用 6 秒搬回）、6（深水冰上的敌人）、7/10/11（深水形状偏方正、上下边海岸岬角处浅水连到地图边、地图外做成渐暗）以及全部工程值。

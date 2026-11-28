@@ -9,7 +9,9 @@ import { WATER_SURFACE_DEPTH } from '../game/depths';
 import { TILE_SIZE } from '../game/scaling';
 import {
   buildWaterData,
+  DEEP_LOOK,
   ICE_LOOK,
+  SEA_LOOK,
   RippleQueue,
   WATER_BANK,
   WATER_LOOK,
@@ -33,6 +35,7 @@ precision highp float;
 uniform sampler2D uMainSampler;
 uniform float uTime;
 uniform vec4 uView;
+uniform vec2 uWorld;
 uniform float uTile;
 uniform float uDebug;
 uniform float uRippleSpeed;
@@ -126,14 +129,31 @@ void main() {
   vec3 shallowCol = vec3(${WATER_LOOK.shallow.join(', ')});
   vec3 deepCol = vec3(${WATER_LOOK.deep.join(', ')});
   vec3 col = mix(shallowCol, deepCol, depth);
+  // 1.3 先行：深水更暗、几乎无反光；靠岸浅处隐约见底（DEEP_LOOK）。
+  float wob = (noise(world / ${f(DEEP_LOOK.edgeWobblePx)} + 17.0) - 0.5) * 2.0 * ${f(DEEP_LOOK.edgeWobble)};
+  float abyss = smoothstep(${f(DEEP_LOOK.abyssFrom)} + wob, 1.0 + wob * 0.5, depth);
+  col = mix(col, vec3(${v3(DEEP_LOOK.abyss)}), abyss);
+  // 修色：max 加个地板值，让深水内部（depth 恒为 1）仍保留一点水底噪声的微弱波动感，不至于变成完全均色的块。
+  float bottomFade = max(${f(DEEP_LOOK.bottomFloor)}, 1.0 - smoothstep(0.0, ${f(DEEP_LOOK.bottomDepth)}, depth));
+  float bottom = bottomFade * (noise(world / ${f(DEEP_LOOK.bottomNoisePx)} + 11.0) * 0.7 + 0.3);
+  col += vec3(${v3(DEEP_LOOK.bottomTint)}) * bottom * ${f(DEEP_LOOK.bottomStrength)};
+  float glint = 1.0 - abyss * ${f(DEEP_LOOK.glintCut)};
+  // 地下海：越靠地图边越暗、渐隐到接近全黑；靠边深海偶尔有极淡冷色闪光（SEA_LOOK）。
+  float edgeDist = min(min(world.x, world.y), min(uWorld.x - world.x, uWorld.y - world.y));
+  float seaFade = abyss * (1.0 - smoothstep(0.0, ${f(SEA_LOOK.edgeFadePx)}, edgeDist));
+  col *= 1.0 - seaFade * ${f(SEA_LOOK.edgeFadeStrength)};
+  float farSea = abyss * (1.0 - smoothstep(0.0, ${f(SEA_LOOK.glintRangePx)}, edgeDist));
+  vec2 gCell = floor(world / ${f(SEA_LOOK.glintCellPx)});
+  float gPulse = hash(gCell + floor(uTime * ${f(SEA_LOOK.glintRate)} + hash(gCell) * 7.0) * 13.0);
+  col += vec3(${v3(SEA_LOOK.glintColor)}) * step(${f(SEA_LOOK.glintChance)}, gPulse) * farSea * (1.0 - cover);
   float inner = 1.0 - smoothstep(THRESH, ${WATER_LOOK.innerShadowTo.toFixed(3)}, water);
   col *= 1.0 - inner * ${WATER_LOOK.innerShadowStrength.toFixed(3)};
   float t = uTime;
   float wave = noise(vec2(world.x / 11.0 + t * 0.12, world.y / 2.6 - t * 0.05));
   float streak = smoothstep(0.80, 0.83, wave) * (1.0 - smoothstep(0.83, 0.87, wave));
-  col += vec3(0.09, 0.20, 0.24) * streak * 0.55 * (1.0 - cover);
+  col += vec3(0.09, 0.20, 0.24) * streak * 0.55 * (1.0 - cover) * glint;
   float sparkleCell = hash(floor(world / 3.0) + floor(t * 0.6) * 17.0);
-  col += vec3(0.35, 0.55, 0.60) * step(0.9965, sparkleCell) * (1.0 - cover);
+  col += vec3(0.35, 0.55, 0.60) * step(0.9965, sparkleCell) * (1.0 - cover) * glint;
   col += vec3(0.30, 0.62, 0.66) * clamp(ring, 0.0, 1.2) * 0.55 * (1.0 - cover);
 
   // 冰（1.2 打磨 a）：厚薄不均＋Voronoi 细裂纹＋贴岸霜边＋斜向反光带＋气泡；全按世界坐标，连续一片、不逐格重复。
@@ -201,6 +221,7 @@ let dataTextureCounter = 0;
 /** 水面 PostFX 管线：每帧由 WaterSurface 写入视野、时间、涟漪与调试模式。 */
 class WaterSurfacePipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline {
   worldRect = { x: 0, y: 0, width: 480, height: 270 };
+  worldSize = { width: 1, height: 1 };
   timeSec = 0;
   debug = 0;
   ripples = new Float32Array(WATER_CONFIG.maxRipples * 4);
@@ -211,6 +232,7 @@ class WaterSurfacePipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipelin
 
   override onPreRender(): void {
     this.set4f('uView', this.worldRect.x, this.worldRect.y, this.worldRect.width, this.worldRect.height);
+    this.set2f('uWorld', this.worldSize.width, this.worldSize.height);
     this.set1f('uTime', this.timeSec);
     this.set1f('uTile', TILE_SIZE);
     this.set1f('uDebug', this.debug);
@@ -297,7 +319,10 @@ export class WaterSurface {
     const instance = this.image.getPostPipeline(PIPELINE_KEY);
     const pipeline = (Array.isArray(instance) ? instance[0] : instance) as WaterSurfacePipeline | undefined;
     this.pipeline = pipeline ?? null;
-    if (this.pipeline) this.pipeline.debug = debugView === 'depth' ? 1 : debugView === 'mask' ? 2 : 0;
+    if (this.pipeline) {
+      this.pipeline.debug = debugView === 'depth' ? 1 : debugView === 'mask' ? 2 : 0;
+      this.pipeline.worldSize = { width: widthTiles * TILE_SIZE, height: heightTiles * TILE_SIZE };
+    }
   }
 
   get stats(): { waterTiles: number; ripples: number; frozen: number; active: boolean } {

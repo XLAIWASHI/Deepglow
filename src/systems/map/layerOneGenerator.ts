@@ -13,6 +13,7 @@ import {
   type LayerOneMapConfig,
 } from './mapConfig';
 import {
+  CELL_DEEP_WATER,
   CELL_FLOOR,
   CELL_WALL,
   TileCellGrid,
@@ -29,6 +30,8 @@ import { carveGrownCaves, eraseWallBand, regionCaveBudgetFor, type PlacedCave } 
 import { carveNaturalRoute, type CarvedRoutePath } from './pathWalker';
 import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './branchCarver';
 import { fillEnclosedLakeIslands, fillLakeCauseways, generateHydrology, reinforceShoreline, waterSourcePoints, type HydrologyResult } from './hydrology';
+import { EMPTY_DEEP_WATER_RESULT, ensureReachableAroundDeepWater, placeDeepWater } from './deepWater';
+import { carveUndergroundSea, nodeAreaForSea, pickSeaBand, placeSeaDeep, type SeaResult } from './undergroundSea';
 import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
 import { relaxCaveWalls } from './caveRelaxation';
 import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
@@ -78,6 +81,8 @@ const RESOURCE_PICK_SALT = 31337;
 const TIP_CONTENT_PICK_SALT = 1299709;
 const SPECIAL_PICK_SALT = 15485863;
 const PROP_PICK_SALT = 32452843;
+/** 地下海（11-28 09:51）用独立派生随机流：选边/深度/礁石/通道不打乱主流程的随机序列。 */
+const SEA_PICK_SALT = 49979687;
 
 /** 生成结果里的节点：布局 + 半径 + 实际内壁面积，供内容分布、点位与诊断消费。 */
 export interface LayerOneNodeResult {
@@ -242,7 +247,21 @@ function buildCandidate(
   const inset = config.regionInsetTiles;
   const failures: string[] = [];
 
-  const placement = placeNodes(config, rng);
+  // 地下海（用户 11-28 09:51）：先按 seed 选边并预留海带，节点只放在去掉海带后的区域里（再平移回原图坐标）。
+  const seaRng = new SeededRng(mixSeeds(attemptSeed, SEA_PICK_SALT));
+  const seaBand = usedFallback ? null : pickSeaBand(config, seaRng);
+  const seaNodeArea = seaBand ? nodeAreaForSea(config, seaBand) : null;
+  const rawPlacement = placeNodes(seaNodeArea?.config ?? config, rng);
+  const placement = seaNodeArea
+    ? {
+        ...rawPlacement,
+        nodes: rawPlacement.nodes.map((node) => ({
+          ...node,
+          center: offset(node.center, seaNodeArea.offset.xTiles, seaNodeArea.offset.yTiles),
+          bounds: { ...node.bounds, xTiles: node.bounds.xTiles + seaNodeArea.offset.xTiles, yTiles: node.bounds.yTiles + seaNodeArea.offset.yTiles },
+        })),
+      }
+    : rawPlacement;
   failures.push(...placement.failures);
   if (!placement.nodes.some((node) => node.role === 'supply') || !placement.nodes.some((node) => node.role === 'boss')) {
     failures.push('节点布置缺少 supply 或 boss，本次候选作废');
@@ -254,7 +273,7 @@ function buildCandidate(
       branches: [],
       branchTips: [],
       tipContents: [],
-      hydrology: { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 },
+      hydrology: { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0, deepWater: EMPTY_DEEP_WATER_RESULT, sea: null },
       distToWater: distToWater(grid, []),
       themes: { widthTiles: grid.widthTiles, heightTiles: grid.heightTiles, regions: [], cells: new Uint8Array(grid.widthTiles * grid.heightTiles).fill(255) },
       surface: emptyBiomeSurfacePlan(grid.widthTiles, grid.heightTiles),
@@ -288,7 +307,7 @@ function buildCandidate(
   // 噪声湖泊在路由之前开挖；路由落笔为地板，因此主路线永远不会被深水截断。
   const hydrologyZones = nodes.map((node) => ({ point: node.center, radiusTiles: node.radiusTiles + 2 }));
   let hydrology: HydrologyResult = usedFallback
-    ? { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0 }
+    ? { mainLake: null, lakes: [], waterways: [], bridges: [], icePoints: [], waterRatio: 0, deepWater: EMPTY_DEEP_WATER_RESULT, sea: null }
     : generateHydrology(grid, config, rng, hydrologyZones);
 
   const trunkSpines: CarvedRoutePath[] = [];
@@ -329,6 +348,22 @@ function buildCandidate(
   // 只回填微型岩岛，不再全图盲目加宽洞穴边缘；保留支路和自然裂隙的轮廓。
   if (!usedFallback) relaxCaveWalls(grid, config.marginTiles, config.caveRelaxation);
 
+  // 地下海（用户 11-28 09:51）：海带写成浅水（节点腔/支路末端保护区不写），贴岸礁石；离海最近的节点各挖一条到海岸的通道，
+  // 让整条海岸浅水带连进洞穴网络（不做跨海路线）。深海在湖内回填之后统一放。
+  const seaCarve = seaBand
+    ? carveUndergroundSea(
+        grid,
+        config,
+        seaBand,
+        [...hydrologyZones, ...branchTips.map((tip) => ({ point: tip, radiusTiles: 3 }))],
+        nodes.map((node) => node.center),
+        seaRng,
+      )
+    : null;
+  if (seaCarve) {
+    for (const route of seaCarve.accessTargets) carveNaturalRoute(grid, route.from, route.to, config.paths, config.marginTiles, seaRng);
+  }
+
   // `supply` 是迁移期内部兼容名：职责是出生安全腔（设计 1.1 §8），不再放补给箱/治疗点（I13）。
   const supply = nodeByRole(nodes, 'supply');
   const boss = nodeByRole(nodes, 'boss');
@@ -343,14 +378,82 @@ function buildCandidate(
       { point: spawn, radiusTiles: 3 },
       ...branchTips.map((tip) => ({ point: tip, radiusTiles: 2 })),
     ];
-    fillLakeCauseways(grid, config, islandZones);
-    fillEnclosedLakeIslands(grid, config, islandZones);
-    reinforceShoreline(grid, config, hydrologyZones);
-    fillEnclosedLakeIslands(grid, config, islandZones);
+    // 1.3 先行（用户 11-28 09:47）：回填前是地板、回填后成了水的格＝穿湖涉水路线，不放深水。
+    const floorBefore = new Uint8Array(grid.widthTiles * grid.heightTiles);
+    for (let y = 0; y < grid.heightTiles; y += 1) {
+      for (let x = 0; x < grid.widthTiles; x += 1) if (grid.cellAt(x, y) === CELL_FLOOR) floorBefore[y * grid.widthTiles + x] = 1;
+    }
+    // 海带不占湖的水量预算：回填/补岸线用的预算加上海带面积。
+    const seaRatio = seaCarve ? seaCarve.zoneTiles / (grid.widthTiles * grid.heightTiles) : 0;
+    const fillConfig = seaRatio > 0
+      ? { ...config, lakes: { ...config.lakes, hydrology: { ...config.lakes.hydrology, maxWaterRatio: config.lakes.hydrology.maxWaterRatio + seaRatio } } }
+      : config;
+    fillLakeCauseways(grid, fillConfig, islandZones);
+    fillEnclosedLakeIslands(grid, fillConfig, islandZones);
+    reinforceShoreline(grid, fillConfig, hydrologyZones);
+    fillEnclosedLakeIslands(grid, fillConfig, islandZones);
+    const wadingRoutes = new Uint8Array(floorBefore.length);
+    for (let index = 0; index < floorBefore.length; index += 1) {
+      if (!floorBefore[index]) continue;
+      const x = index % grid.widthTiles;
+      if (grid.cellAt(x, (index - x) / grid.widthTiles) !== CELL_FLOOR) wadingRoutes[index] = 1;
+    }
+    // 深水：只在大水体内、四周至少一圈浅水；保护区（出生/节点腔/支路末端/Boss 腔＋出口落点/Boss 场入口）不放；
+    // 深水当不可走做可达校验，挡路的退回浅水（主路永不需要结冰）。
+    const bossGateGuess = nearestFloorPoint(grid, offset(boss.center, 0, boss.radiusTiles), config.marginTiles);
+    // 湖的深水不进海带（海带有自己的深海规则：越界算海，一直铺到地图边）。
+    const deepGuard = new Uint8Array(wadingRoutes);
+    if (seaCarve) for (let index = 0; index < deepGuard.length; index += 1) if (seaCarve.zone[index]) deepGuard[index] = 1;
+    const deepConfig = config.lakes.hydrology.deepWater;
+    const deepGuardPoints = [...islandZones, { point: bossGateGuess, radiusTiles: 2 }];
+    let deepWater = placeDeepWater(
+      grid,
+      deepConfig,
+      { rects: [boss.interior], points: deepGuardPoints, cells: deepGuard },
+      spawn,
+    );
+    let sea: SeaResult | null = null;
+    if (seaBand && seaCarve) {
+      // 深海：海带里的海水格（不含穿海涉水路线与保护点），离最近非水格隔着 ≥ 环宽 格水；随后统一可达校验。
+      const seaZone = new Uint8Array(seaCarve.zone);
+      for (let index = 0; index < seaZone.length; index += 1) {
+        if (wadingRoutes[index]) seaZone[index] = 0;
+        const x = index % grid.widthTiles;
+        const y = (index - x) / grid.widthTiles;
+        if (seaZone[index] && deepGuardPoints.some((zone) => Math.abs(zone.point.xTiles - x) <= zone.radiusTiles + deepConfig.protectBufferTiles && Math.abs(zone.point.yTiles - y) <= zone.radiusTiles + deepConfig.protectBufferTiles)) seaZone[index] = 0;
+      }
+      placeSeaDeep(grid, seaZone, deepConfig.minShallowRingTiles, deepConfig.minBlockTiles);
+      const repair = ensureReachableAroundDeepWater(grid, spawn, deepConfig);
+      deepWater = {
+        ...deepWater,
+        repairs: deepWater.repairs + repair.repairs,
+        repairedTiles: deepWater.repairedTiles + repair.repairedTiles,
+        abandoned: deepWater.abandoned || repair.abandoned,
+      };
+      let seaDeep = 0;
+      let lakeDeep = 0;
+      for (let index = 0; index < seaCarve.zone.length; index += 1) {
+        const x = index % grid.widthTiles;
+        if (grid.cellAt(x, (index - x) / grid.widthTiles) !== CELL_DEEP_WATER) continue;
+        if (seaCarve.zone[index]) seaDeep += 1;
+        else lakeDeep += 1;
+      }
+      deepWater = { ...deepWater, deepTiles: lakeDeep };
+      sea = {
+        side: seaBand.side,
+        depthTiles: seaBand.depthTiles,
+        zoneTiles: seaCarve.zoneTiles,
+        deepTiles: seaDeep,
+        reefs: seaCarve.reefs,
+        accessRoutes: seaCarve.accessTargets.length,
+      };
+    }
     const finalCounts = grid.counts();
     hydrology = {
       ...hydrology,
       waterRatio: (finalCounts.shallowWaterTiles + finalCounts.deepWaterTiles) / (grid.widthTiles * grid.heightTiles),
+      deepWater,
+      sea,
     };
   }
   // 距离场只在这里计算一次：主题/地表都读取清理与补岸线后的同一份水位快照。

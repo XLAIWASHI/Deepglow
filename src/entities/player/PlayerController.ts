@@ -41,7 +41,10 @@ export function facingFromAim(
 
 export function directionalAttackFrame(facing: Exclude<PlayerFacing, 'down'>): number {
   if (facing === 'up') return 0;
-  return facing === 'right' ? 1 : 2;
+  // player_stand 图集帧序（src/config/buildFromDesign.ts PLAYER_ASSETS 的
+  // stand_up/stand_left/stand_right 命名动画，对应素材清单 §2.4“上/左/右站姿各 1 帧”）：
+  // 帧0=上，帧1=左，帧2=右。此前 right/left 取反，导致朝左右攻击时站姿贴反。
+  return facing === 'left' ? 1 : 2;
 }
 
 export function attackAnimationFor(mode: 'projectile' | 'melee'): { assetId: string; animationId: string } {

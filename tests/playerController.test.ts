@@ -38,8 +38,10 @@ describe('attack facing', () => {
 
   it('非正面攻击使用真实站姿表的背面与左右侧面帧', () => {
     expect(directionalAttackFrame('up')).toBe(0);
-    expect(directionalAttackFrame('right')).toBe(1);
-    expect(directionalAttackFrame('left')).toBe(2);
+    // player_stand 帧序（buildFromDesign.ts PLAYER_ASSETS：stand_up=0/stand_left=1/
+    // stand_right=2，素材清单 §2.4）：帧1=左，帧2=右。
+    expect(directionalAttackFrame('left')).toBe(1);
+    expect(directionalAttackFrame('right')).toBe(2);
   });
 });
 

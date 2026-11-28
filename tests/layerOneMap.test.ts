@@ -485,16 +485,35 @@ describe('第一层地图生成：多 seed 验收', () => {
     const result = generateLayerOneMap(CONFIG, 60_606);
     expect(result.failures).toEqual([]);
     const grid = runtimeGrid(result);
+    // 用户 11-28 09:51 批准的地下海：选中的那条边是海（墙或海水，绝不是地面），其余三条边仍恒为墙。
+    const sea = result.hydrology.sea;
+    expect(sea).not.toBeNull();
+    // 海带厚度上限（基准深度＋噪声幅度）：其余三条边上，落在海带里的那一段（两个角）也是海。
+    const bandThick = (sea?.depthTiles ?? 0) + CONFIG.lakes.hydrology.sea.coastAmplitudeTiles;
+    const inBand = (x: number, y: number): boolean => {
+      switch (sea?.side) {
+        case 'left': return x < bandThick;
+        case 'right': return x >= CONFIG.widthTiles - bandThick;
+        case 'top': return y < bandThick;
+        case 'bottom': return y >= CONFIG.heightTiles - bandThick;
+        default: return false;
+      }
+    };
+    const edge = (x: number, y: number): void => {
+      const id = grid.terrainIdAt(x, y);
+      if (inBand(x, y)) expect(['wall', 'deep_water', 'shallow_water']).toContain(id);
+      else expect(id).toBe('wall');
+    };
     for (let x = 0; x < CONFIG.widthTiles; x += 1) {
       for (let ring = 0; ring < CONFIG.marginTiles; ring += 1) {
-        expect(grid.terrainIdAt(x, ring)).toBe('wall');
-        expect(grid.terrainIdAt(x, CONFIG.heightTiles - 1 - ring)).toBe('wall');
+        edge(x, ring);
+        edge(x, CONFIG.heightTiles - 1 - ring);
       }
     }
     for (let y = 0; y < CONFIG.heightTiles; y += 1) {
       for (let ring = 0; ring < CONFIG.marginTiles; ring += 1) {
-        expect(grid.terrainIdAt(ring, y)).toBe('wall');
-        expect(grid.terrainIdAt(CONFIG.widthTiles - 1 - ring, y)).toBe('wall');
+        edge(ring, y);
+        edge(CONFIG.widthTiles - 1 - ring, y);
       }
     }
   });

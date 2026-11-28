@@ -14,6 +14,14 @@ export const INTERACTION_PLACEHOLDERS = {
   iceReserveScale: 0.75,
   iceDurationMs: 20000,
   iceFrictionMultiplier: 0.15,
+  /**
+   * 1.3 先行（用户 2026-11-28 09:47）：浅水也能冻成薄冰。工程值：冷量 ≥ thinIceMinCold 才冻浅水
+   * （冰瓶 cold 80 满足）；薄冰寿命 = iceDurationMs × thinIceDurationRatio（比深水冰短）。冰面摩擦同深水冰。
+   */
+  thinIceMinCold: 40,
+  thinIceDurationRatio: 0.6,
+  /** 设计 1.1 §6/§12 已定：角色在浅水（未结冰）里速度 ×0.85，离水/走上冰面恢复。 */
+  shallowWaterSpeedMultiplier: 0.85,
   rollingStopSpeed: 6,
   springLaunchScale: 3.5,
   springMinSourceSpeed: 20,

@@ -105,7 +105,7 @@ export const LIGHTING_V2 = {
   vignette: { x: 0.5, y: 0.5, radius: 0.92, strength: 0.38 },
   bloom: { color: 0xffffff, offsetX: 1, offsetY: 1, blurStrength: 1, strength: 0.45, steps: 3 },
   colorTint: { r: 0.95, g: 1.02, b: 1.04 } as LightColor,
-  sporeCount: 34,
+  sporeCount: 16,
 } as const;
 
 export type LightKindId = keyof typeof LIGHTING_CONFIG.kinds | keyof typeof LIGHTING_V2.kinds;

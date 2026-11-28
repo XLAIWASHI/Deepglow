@@ -28,7 +28,8 @@ export const MINIMAP_COLORS: Record<MinimapCell, number> = {
   0: 0x4b6670,
   1: 0x1f4a3f,
   2: 0x2f7fa8,
-  3: 0x1d4f8a,
+  // 1.3 先行（11-28 09:47）：正式图有了深水，深水画成明显更深的蓝（工程值，视觉待确认）。
+  3: 0x123462,
 };
 
 export function classifyTerrain(terrainId: string | null, walkable: boolean): MinimapCell {

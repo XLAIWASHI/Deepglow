@@ -161,6 +161,59 @@ export interface HydrologyConfig {
   readonly waterwayCount: readonly [number, number];
   readonly waterwayWidthTiles: readonly [number, number];
   readonly waterwayMaxLengthTiles: number;
+  /** 1.3 先行（用户 2026-11-28 09:47）：大水体内的深水。全部是工程值，见 deepWater.ts 与问题清单 §6。 */
+  readonly deepWater: DeepWaterConfig;
+  /** 地下海（用户 2026-11-28 09:51 批准）：每张图一侧的海带。全部是工程值，见 undergroundSea.ts 与问题清单 §6。 */
+  readonly sea: SeaConfig;
+}
+
+/** 地下海参数（工程值，待实玩调；主对话 09:51 给的数）。深海外侧浅水环宽沿用 deepWater.minShallowRingTiles。 */
+export interface SeaConfig {
+  readonly enabled: boolean;
+  /** 选到左/右边时海岸线基准深度（格，从地图边算起）。 */
+  readonly depthTilesLeftRight: readonly [number, number];
+  /** 选到上/下边时海岸线基准深度（格）。 */
+  readonly depthTilesTopBottom: readonly [number, number];
+  /** 海岸线噪声幅度（± 格）与沿边噪声尺度。 */
+  readonly coastAmplitudeTiles: number;
+  readonly coastNoiseScale: number;
+  /** 贴岸礁石数量、半径与离两端的留白。 */
+  readonly reefCount: readonly [number, number];
+  readonly reefRadiusTiles: readonly [number, number];
+  readonly reefEndPaddingTiles: number;
+  /** 从离海最近的节点挖到海岸的通道数，以及通道之间沿边方向的最小间距。 */
+  readonly accessRoutes: number;
+  readonly accessRouteSpacingTiles: number;
+  /**
+   * 节点放置额外让出的厚度（格）：节点腔半径可达 24，只让海带厚度时大腔会把海岸线压成岬角甚至截断。
+   * 上下边单独取小值：144 格高的图再多让就少一整行节点格（节点 21→13、可走率 0.40→0.34，11-28 实测）。
+   */
+  readonly nodeClearanceTiles: number;
+  readonly nodeClearanceTilesTopBottom: number;
+  /** 海岸线绕开保护区（节点腔/支路末端）时多留的肩宽（格）。 */
+  readonly headlandShoulderTiles: number;
+}
+
+/**
+ * 深水生成参数（工程值，待实玩调；用户 11-28 09:47 批准规则、主对话给的数）。
+ * 深水只在大水体里、四周至少一圈浅水、主路永不需要结冰（深水当不可走做可达校验并清通道）。
+ */
+export interface DeepWaterConfig {
+  readonly enabled: boolean;
+  /** 4 连通水体里能放下的全水正方形边长下限；达不到的水体不放深水。 */
+  readonly minSquareTiles: number;
+  /** 深水外侧浅水环的最小宽度（格）：深水离最近非水格的切比雪夫距离 ≥ 此值＋1。 */
+  readonly minShallowRingTiles: number;
+  /** 深水块必须能容纳的方块边长；容不下的碎块退回浅水。 */
+  readonly minBlockTiles: number;
+  /** 单片水体深水格占比上限。 */
+  readonly maxBodyRatio: number;
+  /** 保护区/穿湖涉水路线外扩多少格内不放深水。 */
+  readonly protectBufferTiles: number;
+  /** 可达修复清出的浅水通道宽度（格）。 */
+  readonly repairChannelTiles: number;
+  /** 可达修复轮数上限；超过就撤销全部深水（保守兜底）。 */
+  readonly maxRepairRounds: number;
 }
 
 export interface LakeConfig {
@@ -493,6 +546,33 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
       waterwayCount: [2, 3],
       waterwayWidthTiles: [2, 3],
       waterwayMaxLengthTiles: 128,
+      // 1.3 先行（用户 11-28 09:47）：全部工程值，登记问题清单 §6「水体规则」。
+      deepWater: {
+        enabled: true,
+        minSquareTiles: 13,
+        minShallowRingTiles: 3,
+        minBlockTiles: 5,
+        maxBodyRatio: 0.4,
+        protectBufferTiles: 1,
+        repairChannelTiles: 2,
+        maxRepairRounds: 24,
+      },
+      // 地下海（用户 11-28 09:51）：全部工程值，登记问题清单 §6「水体规则」。
+      sea: {
+        enabled: true,
+        depthTilesLeftRight: [14, 18],
+        depthTilesTopBottom: [12, 14],
+        coastAmplitudeTiles: 3,
+        coastNoiseScale: 0.05,
+        reefCount: [0, 2],
+        reefRadiusTiles: [1, 2],
+        reefEndPaddingTiles: 12,
+        accessRoutes: 2,
+        accessRouteSpacingTiles: 40,
+        nodeClearanceTiles: 10,
+        nodeClearanceTilesTopBottom: 1,
+        headlandShoulderTiles: 1,
+      },
     },
   },
   noise: {
@@ -810,6 +890,48 @@ function validateHydrology(hydrology: HydrologyConfig): void {
   requireCountRange(hydrology.waterwayCount, 'lakes.hydrology.waterwayCount');
   requireSizeRange(hydrology.waterwayWidthTiles, 'lakes.hydrology.waterwayWidthTiles');
   if (hydrology.waterwayMaxLengthTiles < 1) throw new LayerOneMapConfigError('waterwayMaxLengthTiles 至少 1');
+  validateDeepWater(hydrology.deepWater);
+  validateSea(hydrology.sea);
+}
+
+function validateSea(sea: SeaConfig): void {
+  requireSizeRange(sea.depthTilesLeftRight, 'lakes.hydrology.sea.depthTilesLeftRight');
+  requireSizeRange(sea.depthTilesTopBottom, 'lakes.hydrology.sea.depthTilesTopBottom');
+  requireCountRange(sea.reefCount, 'lakes.hydrology.sea.reefCount');
+  requireSizeRange(sea.reefRadiusTiles, 'lakes.hydrology.sea.reefRadiusTiles');
+  for (const [value, name] of [
+    [sea.coastAmplitudeTiles, 'coastAmplitudeTiles'],
+    [sea.reefEndPaddingTiles, 'reefEndPaddingTiles'],
+    [sea.accessRoutes, 'accessRoutes'],
+    [sea.accessRouteSpacingTiles, 'accessRouteSpacingTiles'],
+    [sea.nodeClearanceTiles, 'nodeClearanceTiles'],
+    [sea.nodeClearanceTilesTopBottom, 'nodeClearanceTilesTopBottom'],
+    [sea.headlandShoulderTiles, 'headlandShoulderTiles'],
+  ] as const) {
+    if (!Number.isInteger(value) || value < 0) throw new LayerOneMapConfigError(`lakes.hydrology.sea.${name} 必须是非负整数：${value}`);
+  }
+  if (sea.enabled && sea.accessRoutes < 1) throw new LayerOneMapConfigError('sea.accessRoutes 至少 1：海岸浅水带必须连进洞穴网络');
+  if (!(sea.coastNoiseScale > 0)) throw new LayerOneMapConfigError('sea.coastNoiseScale 必须为正');
+}
+
+function validateDeepWater(deep: DeepWaterConfig): void {
+  const ints: Array<[number, string, number]> = [
+    [deep.minSquareTiles, 'minSquareTiles', 1],
+    [deep.minShallowRingTiles, 'minShallowRingTiles', 1],
+    [deep.minBlockTiles, 'minBlockTiles', 1],
+    [deep.protectBufferTiles, 'protectBufferTiles', 0],
+    [deep.repairChannelTiles, 'repairChannelTiles', 1],
+    [deep.maxRepairRounds, 'maxRepairRounds', 0],
+  ];
+  for (const [value, name, min] of ints) {
+    if (!Number.isInteger(value) || value < min) throw new LayerOneMapConfigError(`lakes.hydrology.deepWater.${name} 必须是 ≥${min} 的整数：${value}`);
+  }
+  if (deep.minSquareTiles < deep.minShallowRingTiles * 2 + deep.minBlockTiles) {
+    throw new LayerOneMapConfigError('deepWater.minSquareTiles 至少要放得下「浅水环×2＋最小深水块」');
+  }
+  if (!(deep.maxBodyRatio > 0 && deep.maxBodyRatio <= 1)) {
+    throw new LayerOneMapConfigError(`deepWater.maxBodyRatio 必须在 (0,1]：${deep.maxBodyRatio}`);
+  }
 }
 
 function validateNoise(noise: TerrainNoiseConfig): void {

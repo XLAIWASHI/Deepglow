@@ -14,6 +14,8 @@ export interface TileCoord {
 export interface IceCell extends TileCoord {
   reserve: number;
   expiresAtMs: number;
+  /** 1.3 先行（11-28 09:47）：true＝浅水冻成的薄冰（寿命更短，融化后仍是可走浅水）；false＝深水冰层。 */
+  thin: boolean;
 }
 
 export interface OilCell extends TileCoord {
@@ -28,6 +30,8 @@ export interface SurfaceChange extends TileCoord {
 export interface SurfaceGridOptions {
   iceDurationMs?: number;
   iceFrictionMultiplier?: number;
+  thinIceMinCold?: number;
+  thinIceDurationRatio?: number;
 }
 
 function tileKey(x: number, y: number): string {
@@ -45,6 +49,8 @@ export class SurfaceGrid {
   private readonly grid: TerrainGrid;
   private readonly iceDurationMs: number;
   private readonly iceFrictionMultiplier: number;
+  private readonly thinIceMinCold: number;
+  private readonly thinIceDurationMs: number;
   private readonly ice = new Map<string, IceCell>();
   private readonly oil = new Map<string, OilCell>();
 
@@ -53,11 +59,22 @@ export class SurfaceGrid {
     this.iceDurationMs = options.iceDurationMs ?? INTERACTION_PLACEHOLDERS.iceDurationMs;
     this.iceFrictionMultiplier =
       options.iceFrictionMultiplier ?? INTERACTION_PLACEHOLDERS.iceFrictionMultiplier;
+    this.thinIceMinCold = options.thinIceMinCold ?? INTERACTION_PLACEHOLDERS.thinIceMinCold;
+    this.thinIceDurationMs = Math.max(
+      1,
+      this.iceDurationMs * (options.thinIceDurationRatio ?? INTERACTION_PLACEHOLDERS.thinIceDurationRatio),
+    );
   }
 
   private isDeepWater(x: number, y: number): boolean {
     const definition = this.grid.definitionAt(x, y);
     return definition !== null && !definition.walkable && definition.swimmable;
+  }
+
+  /** 可走的水（浅水/浅滩）：1.3 先行起冷量够时冻成薄冰。 */
+  private isShallowWater(x: number, y: number): boolean {
+    const definition = this.grid.definitionAt(x, y);
+    return definition !== null && definition.walkable && definition.swimmable;
   }
 
   private tilesInRadius(center: { x: number; y: number }, radiusPx: number): TileCoord[] {
@@ -90,16 +107,19 @@ export class SurfaceGrid {
   ): SurfaceChange[] {
     const reserve = freezeBudget(cold);
     if (reserve <= 0) return [];
+    const freezesShallow = cold >= this.thinIceMinCold;
     const changes: SurfaceChange[] = [];
     for (const tile of this.tilesInRadius(center, radiusPx)) {
-      if (!this.isDeepWater(tile.x, tile.y)) continue;
+      const deep = this.isDeepWater(tile.x, tile.y);
+      if (!deep && !(freezesShallow && this.isShallowWater(tile.x, tile.y))) continue;
       const key = tileKey(tile.x, tile.y);
       const existing = this.ice.get(key);
       this.ice.set(key, {
         x: tile.x,
         y: tile.y,
         reserve: Math.max(existing?.reserve ?? 0, reserve),
-        expiresAtMs: nowMs + this.iceDurationMs,
+        expiresAtMs: Math.max(existing?.expiresAtMs ?? 0, nowMs + (deep ? this.iceDurationMs : this.thinIceDurationMs)),
+        thin: !deep,
       });
       if (!existing) changes.push({ ...tile, state: 'frozen' });
     }
@@ -216,6 +236,15 @@ export class SurfaceGrid {
 
   isWalkable(x: number, y: number): boolean {
     return this.ice.has(tileKey(x, y)) || this.grid.isWalkable(x, y);
+  }
+
+  /**
+   * 角色移动速度倍率（设计 1.1 §6：浅水 ×0.85，离水恢复；1.3 先行：薄冰/冰面上恢复 1，不加惯性滑行）。
+   * 只看地形与冰层，不含冻结/减速等状态。
+   */
+  characterSpeedMultiplierAt(x: number, y: number): number {
+    if (this.ice.has(tileKey(x, y))) return 1;
+    return this.isShallowWater(x, y) ? INTERACTION_PLACEHOLDERS.shallowWaterSpeedMultiplier : 1;
   }
 
   frictionAt(x: number, y: number): number {

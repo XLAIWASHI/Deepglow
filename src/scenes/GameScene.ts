@@ -104,6 +104,7 @@ import {
 import { FireHazardGate, type HazardActor } from '../systems/combat/environmentHazard';
 import { enemyHitDecision, type EnemyHitSource } from '../systems/combat/enemyHitGate';
 import { ENEMY_BEHAVIOR_CONFIG } from '../systems/combat/combatConfig';
+import { FIRE_HAZARD_CONFIG } from '../systems/combat/combatConfig';
 import { EnemyNavigator } from '../systems/combat/enemyNavigation';
 import {
   directionalEffectRotation,
@@ -216,6 +217,9 @@ const SLASH_ARC_TEXTURE = 'effect_slash_arc';
 const EXPLOSION_TEXTURE = 'effect_explosion';
 const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
 const PICKUP_EFFECT_TEXTURE = 'effect_pickup';
+/** 1128 特效美术：火区/冰冻区持续效果改用真实多帧动画精灵，取代原来的 Graphics 圆（见 AI 工作记忆）。 */
+const FIRE_ZONE_TEXTURE = 'effect_fire_loop';
+const COLD_ZONE_TEXTURE = 'effect_ice_burst';
 const FIRE_BURST_TEXTURE = 'effect_fire_burst';
 const ICE_BURST_TEXTURE = 'effect_ice_burst';
 const OIL_SPLASH_TEXTURE = 'effect_oil_splash';
@@ -314,6 +318,14 @@ const MAGNET_THROW_RANGE_PX = 140;
 const ITEM_STRANDED_MS = 6000;
 const ITEM_RETURN_OFFSET_X = 18;
 const ITEM_RETURN_OFFSET_Y = 6;
+/**
+ * 兜底保护（非修正冻结算法本身）：深水区域的冰如果在玩家脚下这一格被 protectedTile 保护、
+ * 但周围格子同一帧全部到期融化，玩家会被困在孤立的冰格上——四周深水格的 Arcade 碰撞体会挡住
+ * 任何移动方向。这里复用 FIRE_HAZARD_CONFIG.damagePerTick（环境伤害已有工程值）作为单次惊吓伤害，
+ * 不新编数值；冷却时间只是防止同一次卡住在多帧内反复触发。
+ */
+const DEEP_WATER_TRAP_DAMAGE = FIRE_HAZARD_CONFIG.damagePerTick;
+const DEEP_WATER_TRAP_COOLDOWN_MS = 1500;
 /** 抓钩绳索/钩头的表现时长：纯视觉，不影响拉拽判定。 */
 const TETHER_ROPE_MS = 260;
 const TETHER_HOOK_SIZE_PX = 16;
@@ -544,6 +556,8 @@ export class GameScene extends Phaser.Scene {
 
   private grid?: TerrainGrid;
   private terrainLayer?: TerrainLayer;
+  /** 兜底：上一次触发「深水冰坑困住玩家」保护的世界时间，用于防止同一次卡住反复结算伤害。 */
+  private lastDeepWaterTrapAtMs = -Infinity;
   /** cave_test 沙盒专属内容（训练靶、调试敌人、固定沙盒物体）不进正式第一层。 */
   private sandboxMode = true;
   private activeMap?: ActiveMap;
@@ -612,10 +626,15 @@ export class GameScene extends Phaser.Scene {
   private steamGraphics?: Phaser.GameObjects.Graphics;
   /** I06：空中道具的地面投影（显示高度与地面 XY 分离后的可读性提示）。 */
   private itemShadowGraphics?: Phaser.GameObjects.Graphics;
+  /** 1128 特效美术：按 zone.id 跟踪持续火区/冰冻区的动画精灵（zone 消失即销毁，不复用悬挂实例）。 */
+  private fireZoneSprites = new Map<string, Phaser.GameObjects.Sprite>();
+  private coldZoneSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly steamGate = new ContactAttackGate();
   private readonly itemContactGate = new ContactAttackGate();
   private playerFrozenUntilMs = 0;
   private playerSlowedUntilMs = 0;
+  /** 地形对玩家速度的倍率（浅水 0.85、冰面/地面 1），只读展示到 registry。 */
+  private playerTerrainSpeed = 1;
   private playerScaldedUntilMs = 0;
   private playerKnockbackUntilMs = 0;
   private playerKnockbackX = 0;
@@ -717,6 +736,7 @@ export class GameScene extends Phaser.Scene {
     this.transformed = false;
     this.playerFrozenUntilMs = 0;
     this.playerSlowedUntilMs = 0;
+    this.playerTerrainSpeed = 1;
     this.playerScaldedUntilMs = 0;
     this.playerKnockbackUntilMs = 0;
     this.playerKnockbackX = 0;
@@ -2722,7 +2742,11 @@ export class GameScene extends Phaser.Scene {
     if (controller) {
       const frozen = now < this.playerFrozenUntilMs;
       const slowed = now < this.playerSlowedUntilMs;
-      controller.setSpeedMultiplier(frozen ? 0 : slowed ? 0.5 : 1);
+      // 设计 1.1 §6：浅水 ×0.85；1.3 先行（11-28 09:47）：浅水/深水结冰后走在冰面上恢复 1（不加惯性滑行）。
+      const tile = this.playerTile();
+      const terrainMultiplier = tile && this.surfaceGrid ? this.surfaceGrid.characterSpeedMultiplierAt(tile.x, tile.y) : 1;
+      this.playerTerrainSpeed = terrainMultiplier;
+      controller.setSpeedMultiplier((frozen ? 0 : slowed ? 0.5 : 1) * terrainMultiplier);
     }
     this.registry.set('scene.playerStatus', {
       frozen: now < this.playerFrozenUntilMs,
@@ -2734,6 +2758,7 @@ export class GameScene extends Phaser.Scene {
         scaldedUntilMs: this.playerScaldedUntilMs,
       }),
       transformed: this.transformed,
+      terrainSpeed: this.playerTerrainSpeed,
     });
     this.registry.set('scene.actorStatuses', {
       enemies: this.enemies.filter((enemy) => enemy.target.alive).map((enemy) => ({
@@ -2813,18 +2838,9 @@ export class GameScene extends Phaser.Scene {
     const world = this.interactionWorld;
     if (!graphics || !world) return;
     graphics.clear();
-    for (const zone of world.fireZones) {
-      graphics.fillStyle(0xff7a2f, 0.18 + 0.22 * Math.min(1, zone.fuel / 40));
-      graphics.fillCircle(zone.x, zone.y, zone.radiusPx);
-      graphics.lineStyle(1, 0xffb35c, 0.7);
-      graphics.strokeCircle(zone.x, zone.y, zone.radiusPx);
-    }
-    for (const zone of world.coldZones) {
-      graphics.fillStyle(0x9fdcff, 0.14);
-      graphics.fillCircle(zone.x, zone.y, zone.radiusPx);
-      graphics.lineStyle(1, 0xd9f3ff, 0.75);
-      graphics.strokeCircle(zone.x, zone.y, zone.radiusPx);
-    }
+    // 1128 特效美术：火区/冰冻区不再用纯色 Graphics 圆，改成真实多帧动画精灵（见 syncHazardZoneSprites）。
+    // 判定/半径/寿命完全不变——仍读 world.fireZones/world.coldZones 的 x/y/radiusPx，只是视觉表现换成 sprite。
+    this.syncHazardZoneSprites();
     for (const beam of world.windBeams) {
       const half = beam.widthPx / 2;
       const nx = -beam.direction.y * half;
@@ -2847,6 +2863,50 @@ export class GameScene extends Phaser.Scene {
       graphics.fillCircle(cloud.x, cloud.y, cloud.radiusPx);
       graphics.lineStyle(1, 0xffffff, 0.55);
       graphics.strokeCircle(cloud.x, cloud.y, cloud.radiusPx);
+    }
+  }
+
+  /**
+   * 1128 特效美术：按 zone.id 维护火区/冰冻区的动画精灵池——
+   * zone 还在就按 x/y/radiusPx 跟随更新（含首次创建），zone 消失就销毁对应精灵，不留悬挂实例。
+   * 动画统一用 repeat:-1 + yoyo:true 在 play() 调用时覆盖 JSON 里的默认 repeat（JSON 本身不改，
+   * effect_ice_burst 的一次性爆发用途不受影响，因为那边播放时没有传这个 override）。
+   */
+  private syncHazardZoneSprites(): void {
+    const world = this.interactionWorld;
+    if (!world) return;
+    this.syncZoneSpriteGroup(world.fireZones, this.fireZoneSprites, FIRE_ZONE_TEXTURE, 1.6);
+    this.syncZoneSpriteGroup(world.coldZones, this.coldZoneSprites, COLD_ZONE_TEXTURE, 1.3);
+  }
+
+  private syncZoneSpriteGroup(
+    zones: readonly { id: string; x: number; y: number; radiusPx: number }[],
+    pool: Map<string, Phaser.GameObjects.Sprite>,
+    texture: string,
+    sizeRatio: number,
+  ): void {
+    const seen = new Set<string>();
+    const frameSize = this.frameSizeOf(texture);
+    const animationKey = EFFECT_ANIMATIONS.get(texture);
+    for (const zone of zones) {
+      seen.add(zone.id);
+      const scale = (zone.radiusPx * sizeRatio * 2) / Math.max(1, frameSize.width);
+      let sprite = pool.get(zone.id);
+      if (!sprite) {
+        sprite = this.add.sprite(zone.x, zone.y, texture).setDepth(PLACED_OVERLAY_DEPTH);
+        if (animationKey) {
+          sprite.play({ key: animationKey, repeat: -1, yoyo: true });
+        }
+        pool.set(zone.id, sprite);
+      }
+      sprite.setPosition(zone.x, zone.y);
+      sprite.setScale(scale);
+    }
+    for (const [id, sprite] of pool) {
+      if (!seen.has(id)) {
+        sprite.destroy();
+        pool.delete(id);
+      }
     }
   }
 
@@ -4522,6 +4582,7 @@ export class GameScene extends Phaser.Scene {
     const tick = world.tick(deltaMs, this.worldNow, this.playerTile());
     if (tick.iceChanges.length > 0) this.applySurfaceChanges(tick.iceChanges);
     if (tick.charred.length > 0) this.refreshSandboxVisuals();
+    this.checkDeepWaterTrap();
     this.updateAreaZones();
     this.updateItems(deltaMs);
     this.updateSteam();
@@ -4534,6 +4595,86 @@ export class GameScene extends Phaser.Scene {
     const player = this.playerSprite;
     if (!player) return undefined;
     return { x: tileIndexOf(player.x), y: tileIndexOf(player.y) };
+  }
+
+  /**
+   * 兜底保护，不修正 SurfaceGrid/InteractionWorld 的冻结通用算法：
+   * `expire()` 的 protectedTile 只保护玩家脚下这一格不融化——如果深水区域一次性冻了一片冰，
+   * 冰同时到期时玩家脚下那格被保护住，但四周格子瞬间变回深水（不可走，等同被 Arcade 碰撞体挡死），
+   * 玩家会被困在这一格「冰坑」里走不出去（冰本身因为一直被保护也永远不会消失，等于软锁）。
+   * 这里只检测「玩家当前所在格仍可走，但完全是靠冰保护 + 四周全部不可走」这一种异常，
+   * 不处理正常玩法里玩家在可走地形间穿行的情况（地图生成时已保证可达性，不会误伤）。
+   */
+  private checkDeepWaterTrap(): void {
+    if (!this.runState.health.alive) return;
+    if (this.worldNow - this.lastDeepWaterTrapAtMs < DEEP_WATER_TRAP_COOLDOWN_MS) return;
+    const surface = this.surfaceGrid;
+    const grid = this.grid;
+    const tile = this.playerTile();
+    if (!surface || !grid || !tile) return;
+    if (!this.isPlayerIsolatedByMeltedDeepWater(tile)) return;
+    const target = this.findNearestWalkableTile(tile);
+    if (!target) return;
+    this.lastDeepWaterTrapAtMs = this.worldNow;
+    this.damagePlayer(DEEP_WATER_TRAP_DAMAGE);
+    const sprite = this.playerSprite;
+    if (sprite) {
+      this.teleportBody(sprite, (target.x + 0.5) * TILE_SIZE, (target.y + 0.5) * TILE_SIZE);
+    }
+    this.registry.set('scene.lastDeepWaterTrap', {
+      atMs: this.worldNow,
+      fromTile: tile,
+      toTile: target,
+      damage: DEEP_WATER_TRAP_DAMAGE,
+    });
+  }
+
+  /** 当前格本身不可走（极端兜底），或当前格只靠冰保护但四周四格全部不可走——判定为被困。 */
+  private isPlayerIsolatedByMeltedDeepWater(tile: { x: number; y: number }): boolean {
+    const surface = this.surfaceGrid;
+    if (!surface) return false;
+    if (!surface.isWalkable(tile.x, tile.y)) return true;
+    if (!surface.iceAt(tile.x, tile.y)) return false;
+    const neighbors = [
+      { x: tile.x + 1, y: tile.y },
+      { x: tile.x - 1, y: tile.y },
+      { x: tile.x, y: tile.y + 1 },
+      { x: tile.x, y: tile.y - 1 },
+    ];
+    return neighbors.every((neighbor) => !surface.isWalkable(neighbor.x, neighbor.y));
+  }
+
+  /**
+   * 从 start 开始做一次不受「可走」限制的 BFS（可以穿过深水格搜索，只是不能把它当目的地以外的终点），
+   * 找到最近的一个 SurfaceGrid.isWalkable 为真的格子。地图点数有限，BFS 足够快，不需要完整寻路。
+   */
+  private findNearestWalkableTile(start: { x: number; y: number }): { x: number; y: number } | null {
+    const grid = this.grid;
+    const surface = this.surfaceGrid;
+    if (!grid || !surface) return null;
+    const visited = new Set<string>([`${start.x},${start.y}`]);
+    const queue: Array<{ x: number; y: number }> = [{ x: start.x, y: start.y }];
+    let head = 0;
+    while (head < queue.length) {
+      const current = queue[head];
+      head += 1;
+      if (!current) continue;
+      const neighbors = [
+        { x: current.x + 1, y: current.y },
+        { x: current.x - 1, y: current.y },
+        { x: current.x, y: current.y + 1 },
+        { x: current.x, y: current.y - 1 },
+      ];
+      for (const next of neighbors) {
+        if (!grid.inBounds(next.x, next.y)) continue;
+        const key = `${next.x},${next.y}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        if (surface.isWalkable(next.x, next.y)) return next;
+        queue.push(next);
+      }
+    }
+    return null;
   }
 
   private syncInteractionState(): void {
@@ -5326,6 +5467,10 @@ export class GameScene extends Phaser.Scene {
     const fill = spikes ? 0x9fd8ff : 0xff9b63;
     const edge = spikes ? 0x9fd8ff : 0xffb066;
     const { x, y } = shape.center;
+    // 2026-11-27 打磨：预警/生效的推进不再是线性插值，改用 ease-out（1-(1-t)^2），
+    // 越接近触发越快收缩/扩张，视觉上更像蓄力而不是机械匀速；生效瞬间加一层随时间脉动的光晕，
+    // 只是动画打磨，不改判定半径/时序（判定仍用 coverage/sinceWindupMs 原值）。
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 90);
     if (shape.kind === 'disc') {
       graphics.fillStyle(fill, hot ? 0.3 : 0.12);
       graphics.fillCircle(x, y, shape.radius);
@@ -5333,16 +5478,22 @@ export class GameScene extends Phaser.Scene {
       graphics.strokeCircle(x, y, shape.radius);
       if (!hot) {
         const opensAt = Math.max(1, bossHitOpensAtMs(shape.attack, timing));
-        const progress = Math.max(0, Math.min(1, sinceWindupMs / opensAt));
+        const linear = Math.max(0, Math.min(1, sinceWindupMs / opensAt));
+        const eased = 1 - (1 - linear) * (1 - linear);
         graphics.lineStyle(1, edge, 0.85);
-        graphics.strokeCircle(x, y, spikes ? shape.radius * (1 - progress) : shape.radius * progress);
-      } else if (spikes) {
-        graphics.lineStyle(5, 0xd9f3ff, 0.9);
-        for (let index = 0; index < 6; index += 1) {
-          const angle = (index * Math.PI) / 3;
-          const sx = x + Math.cos(angle) * shape.radius * 0.45;
-          const sy = y + Math.sin(angle) * shape.radius * 0.45;
-          graphics.lineBetween(sx, sy, sx + Math.cos(angle) * 14, sy + Math.sin(angle) * 14 - 18);
+        graphics.strokeCircle(x, y, spikes ? shape.radius * (1 - eased) : shape.radius * eased);
+      } else {
+        // 生效瞬间：外圈脉动光晕，强调「正在命中」的爆发感。
+        graphics.lineStyle(2, edge, 0.25 + 0.25 * pulse);
+        graphics.strokeCircle(x, y, shape.radius * (1.05 + 0.08 * pulse));
+        if (spikes) {
+          graphics.lineStyle(5, 0xd9f3ff, 0.75 + 0.25 * pulse);
+          for (let index = 0; index < 6; index += 1) {
+            const angle = (index * Math.PI) / 3;
+            const sx = x + Math.cos(angle) * shape.radius * 0.45;
+            const sy = y + Math.sin(angle) * shape.radius * 0.45;
+            graphics.lineBetween(sx, sy, sx + Math.cos(angle) * 14, sy + Math.sin(angle) * 14 - 18);
+          }
         }
       }
       return;
@@ -5366,6 +5517,12 @@ export class GameScene extends Phaser.Scene {
         graphics.slice(x, y, shape.radius, Math.min(startAngle, armAngle), Math.max(startAngle, armAngle), false);
         graphics.fillPath();
       }
+      // 骨臂运动轨迹：在当前角度后方叠 2 道渐暗残影，模拟横扫的动态模糊，不影响命中判定（判定仍用 coverage）。
+      for (let trail = 1; trail <= 2; trail += 1) {
+        const trailAngle = armAngle - shape.sweepSign * trail * 0.09;
+        graphics.lineStyle(3 - trail, 0xffe0b0, 0.35 / trail);
+        graphics.lineBetween(x, y, x + Math.cos(trailAngle) * shape.radius, y + Math.sin(trailAngle) * shape.radius);
+      }
     }
     graphics.lineStyle(hot ? 4 : 2, 0xffe0b0, hot ? 1 : 0.8);
     graphics.lineBetween(x, y, x + Math.cos(armAngle) * shape.radius, y + Math.sin(armAngle) * shape.radius);
@@ -5382,41 +5539,70 @@ export class GameScene extends Phaser.Scene {
     const player = this.playerSprite;
     const report: object[] = [];
     const beetle = ENEMY_BEHAVIOR_CONFIG.glowBeetle;
+    // 2026-11-27 打磨：三种敌人预警改成有缓动/脉动的动态效果（不是瞬时跳变），只动画观感，
+    // 不改 behavior.progress 的来源与含义，也不改命中判定（hittable/contactDamage 仍由行为脑给出）。
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 140);
     for (const enemy of this.enemies) {
       const behavior = enemy.behavior;
       if (!enemy.target.alive || !behavior) continue;
       const x = enemy.target.x;
       const y = enemy.target.y;
       const progress = behavior.progress;
+      const eased = 1 - (1 - progress) * (1 - progress);
       switch (behavior.action) {
         case 'windup': {
           const direction = behavior.lockedDirection;
           if (!direction) break;
           const length = enemy.config.speed * beetle.diveSpeedMultiplier * (beetle.diveMs / 1000);
-          graphics.lineStyle(2, 0xffb066, 0.35 + 0.55 * progress);
-          graphics.lineBetween(x, y, x + direction.x * length, y + direction.y * length);
-          graphics.strokeCircle(x, y, 4 + 4 * progress);
+          const tipX = x + direction.x * length;
+          const tipY = y + direction.y * length;
+          graphics.lineStyle(2, 0xffb066, 0.3 + 0.5 * eased);
+          graphics.lineBetween(x, y, tipX, tipY);
+          // 箭头：标出俯冲终点方向，蓄力越深箭头越实。
+          const perp = { x: -direction.y, y: direction.x };
+          const headLen = 6;
+          graphics.fillStyle(0xffb066, 0.35 + 0.5 * eased);
+          graphics.fillTriangle(
+            tipX, tipY,
+            tipX - direction.x * headLen + perp.x * headLen * 0.6, tipY - direction.y * headLen + perp.y * headLen * 0.6,
+            tipX - direction.x * headLen - perp.x * headLen * 0.6, tipY - direction.y * headLen - perp.y * headLen * 0.6,
+          );
+          graphics.lineStyle(1, 0xffe0b0, 0.4 + 0.4 * pulse);
+          graphics.strokeCircle(x, y, 4 + 5 * eased);
           break;
         }
         case 'squash':
-          graphics.lineStyle(1, 0xa8f07a, 0.4 + 0.5 * progress);
-          graphics.strokeEllipse(x, y, 22 - 8 * progress, 8 - 2 * progress);
+          // 压缩越深（eased 越大）椭圆越扁，外加一层随脉动闪烁的内描边，强调「马上要跳」。
+          graphics.lineStyle(1, 0xa8f07a, 0.35 + 0.5 * eased);
+          graphics.strokeEllipse(x, y, 22 - 8 * eased, 8 - 2 * eased);
+          graphics.lineStyle(1, 0xd8ffb0, 0.25 * pulse * eased);
+          graphics.strokeEllipse(x, y, 16 - 6 * eased, 5 - 1 * eased);
           break;
         case 'hop':
           if (behavior.lockedPoint) {
-            graphics.lineStyle(1, 0xa8f07a, 0.7);
+            // 落点提示环：随跳跃进度从偏大收缩到目标尺寸，像是在倒计时落地。
+            const shrink = 1 + (1 - eased) * 0.6;
+            graphics.lineStyle(1, 0xa8f07a, 0.55 + 0.3 * pulse);
+            graphics.strokeEllipse(behavior.lockedPoint.x, behavior.lockedPoint.y, 16 * shrink, 6 * shrink);
+            graphics.lineStyle(1, 0xd8ffb0, 0.3);
             graphics.strokeEllipse(behavior.lockedPoint.x, behavior.lockedPoint.y, 16, 6);
           }
           break;
-        case 'burrow':
-          graphics.fillStyle(0x8a6a44, 0.55);
-          graphics.fillEllipse(x, y, 14, 6);
+        case 'burrow': {
+          // 地下移动：土堆随脉动轻微起伏，暗示「正在地下钻行」而不是静止贴图。
+          const bob = 1 + 0.12 * pulse;
+          graphics.fillStyle(0x8a6a44, 0.45 + 0.15 * pulse);
+          graphics.fillEllipse(x, y, 14 * bob, 6 * bob);
           break;
+        }
         case 'emerge':
+          // 出土预警：扩张圈用 ease-out，接近出土时圈扩张得更快，并叠一层脉动的核心点。
           graphics.fillStyle(0x8a6a44, 0.75);
           graphics.fillEllipse(x, y, 16, 7);
-          graphics.lineStyle(2, 0xffd166, 0.5 + 0.5 * progress);
-          graphics.strokeCircle(x, y, 8 + 8 * progress);
+          graphics.lineStyle(2, 0xffd166, 0.45 + 0.45 * eased);
+          graphics.strokeCircle(x, y, 8 + 10 * eased);
+          graphics.fillStyle(0xffe066, 0.3 + 0.3 * pulse);
+          graphics.fillCircle(x, y, 3);
           break;
         default:
           break;

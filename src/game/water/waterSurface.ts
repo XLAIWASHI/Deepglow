@@ -30,7 +30,7 @@ export const WATER_CONFIG = {
 /**
  * 1.2 第 6 步水面重做（用户 2026-11-27 21:47 / 22:10）：水位比周围地面低 1/3 格（16px 格约 5px）。
  * 朝南的岸（陆地在水的北边）露出岸的正面：约 5px 高的苔石/土崖面，崖下水里一道约 3px 的接触暗影；
- * 东西岸只有 2px 窄侧沿；北岸（陆地在水的南边）只有 1px 上沿亮边。水体几乎不透明、深暗靛蓝/深青、离岸越远越暗，
+ * 东西岸只有 2px 窄侧沿；北岸（陆地在水的南边）只有 1px 上沿亮边。水体几乎不透明、深暗靛蓝/深青，离岸越远越暗，
  * 看不到水底；表面只有很淡的细波纹高光与稀疏闪点。岸线＝数据图线性插值的 0.5 等值线（圆角、连续，不出现格线）。
  */
 export const WATER_BANK = {
@@ -51,13 +51,60 @@ export const WATER_LOOK = {
 } as const;
 
 /**
+ * 1.3 先行（用户 2026-11-28 09:47）：正式图有了深水，shader 按数据图深度通道区分深浅（视觉工程值，待确认）。
+ * - 深水（深度编码 1）更暗、几乎无反光：abyss 从 abyssFrom 起平滑压向 abyss 色，波纹/闪点按 glintCut 削弱；
+ *   深浅交界靠数据图线性插值自然渐变（1 格 = 16px 过渡），没有格线；
+ * - 浅水环稍亮、靠岸处隐约见底：深度 < bottomDepth 处叠一层很淡的低频「水底」噪声。
+ * 只有浅水的湖深度最多 shallowMaxDepth（0.72）< abyssFrom，外观与 1.2 打磨后相同。
+ *
+ * 2026-11-28（修色）：原 abyss/bottomDepth/glintCut 让深水内部（depth 恒为 1，不再连续衰减）几乎变成纯色块：
+ * 提高 abyss 基础亮度（仍远暗于 shallow），新加 bottomFloor 让水底噪声在全深水处仍留一点残值（不是「看到水底」，
+ * 只是表面质感波动），glintCut 下调让闪点/条纹不被削到几乎为 0。
+ */
+export const DEEP_LOOK = {
+  /** 深水旁浅水的加深范围（格）与深浅交界的噪声抖动（深度单位）和噪声尺度（像素）。 */
+  rampTiles: 3,
+  edgeWobble: 0.08,
+  edgeWobblePx: 23,
+  abyssFrom: 0.78,
+  /** 原 [0.012, 0.03, 0.085] 过暗、接近纯黑，玩家分不出「深水」和「未渲染黑块」：整体提亮约 2.3 倍，仍远暗于 shallow [0.07,0.19,0.25]。 */
+  abyss: [0.028, 0.065, 0.14],
+  /** 原 0.85 把深水的闪点/条纹几乎削到 0；下调后深水内部仍能偶尔漏出一点冷色闪光。 */
+  glintCut: 0.6,
+  /** 原 0.3，略往宽调，让「隐约见底」过渡带宽一点。 */
+  bottomDepth: 0.4,
+  /** 原 [0.05, 0.075, 0.045] 偏暖绿。改为青绿冷色，与 SEA_LOOK 风格一致。 */
+  bottomTint: [0.05, 0.09, 0.08],
+  /** 原 0.55，略提升让噪声更明显一点。 */
+  bottomStrength: 0.7,
+  bottomNoisePx: 7,
+  /** 新加：即使 depth 恒为 1（全深水内部）仍保留的最小水底噪声系数，避免内部变成完全均色的块。 */
+  bottomFloor: 0.16,
+} as const;
+
+/**
+ * 地下海（用户 2026-11-28 09:51）：海一直铺到地图边。相机被限制在地图内，看不到地图外，所以「延伸出地图」靠
+ * 深海越靠地图边越暗、在边上渐隐到接近全黑（edgeFadePx 内按 edgeFadeStrength 压暗），不露地图边界；
+ * 靠地图边的深海偶尔有极淡的冷色闪光（glint*，克制，只在 glintRangePx 内出现）。视觉工程值，待确认。
+ */
+export const SEA_LOOK = {
+  edgeFadePx: 160,
+  edgeFadeStrength: 0.92,
+  glintRangePx: 200,
+  glintCellPx: 4,
+  glintChance: 0.9978,
+  glintRate: 0.35,
+  glintColor: [0.10, 0.24, 0.32],
+} as const;
+
+/**
  * 1.2 打磨 a（用户 2026-11-27 22:57「冰面要像冰」，不再是一整块均匀浅蓝）：冰面仍是 B 通道线性插值的连续一片
  * （任何缩放都没有格线），全部在 shader 里按**世界坐标**程序生成，不逐格重复：
- * - 厚薄不均：厚度＝深度×depthWeight＋两层低频噪声，深水上偏深青（thick）、浅水/贴岸偏白（thin）；
+ * - 厚薄不均：厚度＝深度×depthWeight，两层低频噪声，深水上偏深青（thick）、浅水/贴岸偏白（thin）；
  * - 裂纹：两层 Voronoi 细线（主裂纹 crackCellPx、细裂纹 fineCrackCellPx），按低频噪声只显示一部分边，裂纹下方 1px 暗影；
  * - 贴岸一圈霜白边（岸线 0.5 → 0.5＋frostWidth，按像素哈希抖成颗粒边）；
  * - 斜向反光高光带（宽带＋细线，沿「/」方向，周期 highlightPeriodPx）与稀疏气泡点；
- * - 冻结/解冻从岸向内扩散：每像素的显现阈值＝离岸程度与噪声混合（spreadMin→spreadMax），冰层 level 越过阈值才显出冰，
+ * - 冻结/解冻从岸向内扩散：每像素的显现阈值＝离岸程度与噪声混合（spreadMin→spreadMax），冰层 level 超过阈值才显出冰，
  *   推进中的冰缘带一道霜白（frontFrostWidth）；冰层 level 本身仍按 WATER_CONFIG.freezeMs/thawMs 渐变。
  * 只改外观；冰面能不能走、何时融化仍是 surfaceGrid 的规则。Canvas 回退没有 shader，保持原样。全部是工程值（问题清单 §6「1.2」）。
  */
@@ -228,6 +275,37 @@ export function buildWaterData(
     const d = distance[index] === 0xffff ? WATER_CONFIG.shoreDepthTiles : distance[index]!;
     const t = Math.min(1, Math.max(0, (d - 1) / Math.max(1, WATER_CONFIG.shoreDepthTiles - 1)));
     depth[index] = Math.round(t * WATER_CONFIG.shallowMaxDepth * 255);
+  }
+  // 1.3 先行（11-28 09:47）：深水旁边的浅水按离深水的距离加深（不超过浅水最深值），深浅交界多 2–3 格渐变，不是一道硬边。
+  const toDeep = new Uint16Array(size).fill(0xffff);
+  const deepQueue = new Int32Array(size);
+  let dHead = 0;
+  let dTail = 0;
+  for (let index = 0; index < size; index += 1) {
+    if (deep[index] !== 1) continue;
+    toDeep[index] = 0;
+    deepQueue[dTail] = index;
+    dTail += 1;
+  }
+  while (dHead < dTail) {
+    const index = deepQueue[dHead]!;
+    dHead += 1;
+    const base = toDeep[index]!;
+    if (base >= DEEP_LOOK.rampTiles) continue;
+    const x = index % w;
+    const neighbours = [x > 0 ? index - 1 : -1, x < w - 1 ? index + 1 : -1, index - w, index + w];
+    for (const next of neighbours) {
+      if (next < 0 || next >= size || water[next] !== 1 || toDeep[next]! <= base + 1) continue;
+      toDeep[next] = base + 1;
+      deepQueue[dTail] = next;
+      dTail += 1;
+    }
+  }
+  for (let index = 0; index < size; index += 1) {
+    const d = toDeep[index]!;
+    if (deep[index] === 1 || d === 0xffff || d > DEEP_LOOK.rampTiles) continue;
+    const ramp = WATER_CONFIG.shallowMaxDepth * (1 - ((d - 1) / Math.max(1, DEEP_LOOK.rampTiles)) * 0.5);
+    depth[index] = Math.max(depth[index]!, Math.round(ramp * 255));
   }
   return { widthTiles: w, heightTiles: h, water, depth, shoreDistance: distance, waterCount };
 }

@@ -171,7 +171,8 @@ describe('D38 生态主题与地表', () => {
       expect(
         result.surface.counts.rock + result.surface.counts.sand + result.surface.counts.moss + result.surface.counts.grass +
           result.surface.counts.water,
-      ).toBe(result.counts.walkableTiles);
+        // 用户 11-28 09:47 批准的规则变化：正式图大水体里会有深水（不可走，但地表仍记为 water），所以加上深水格。
+      ).toBe(result.counts.walkableTiles + result.counts.deepWaterTiles);
       const averageClusterSize = (
         FIRST_LAYER_MAP_CONFIG.ecology.decorClusterSize[0] + FIRST_LAYER_MAP_CONFIG.ecology.decorClusterSize[1]
       ) / 2;

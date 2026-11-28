@@ -246,12 +246,17 @@ describe('D38 自然水系', () => {
       const result = generateLayerOneMap(FIRST_LAYER_MAP_CONFIG, seed);
       expect(result.usedFallback).toBe(false);
       expect(result.hydrology.lakes.length).toBeGreaterThanOrEqual(2);
-      expect(result.hydrology.waterRatio).toBeLessThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.maxWaterRatio);
+      // 用户 11-28 09:51 批准的地下海不占湖的水量预算：上限加上海带面积。
+      const seaRatio = (result.hydrology.sea?.zoneTiles ?? 0) / (FIRST_LAYER_MAP_CONFIG.widthTiles * FIRST_LAYER_MAP_CONFIG.heightTiles);
+      expect(result.hydrology.waterRatio).toBeLessThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.maxWaterRatio + seaRatio);
       expect(result.hydrology.waterRatio).toBe(
         (result.counts.shallowWaterTiles + result.counts.deepWaterTiles) /
           (FIRST_LAYER_MAP_CONFIG.widthTiles * FIRST_LAYER_MAP_CONFIG.heightTiles),
       );
-      expect(result.counts.deepWaterTiles).toBe(0);
+      // 用户 11-28 09:47 批准的规则变化：正式图不再「深水 0」——大水体内可以有深水（规则见 tests/deepWater.test.ts），
+      // 但统计必须与网格一致，且深水当不可走后全部可走格仍可达（下面 reachable==walkable）。
+      // 09:51 起深水＝湖里的深水＋地下海的深海。
+      expect(result.counts.deepWaterTiles).toBe(result.hydrology.deepWater.deepTiles + (result.hydrology.sea?.deepTiles ?? 0));
       expect(result.hydrology.bridges).toHaveLength(0);
       expect(result.hydrology.icePoints).toHaveLength(0);
       expect(result.reachableTiles).toBe(result.counts.walkableTiles);
