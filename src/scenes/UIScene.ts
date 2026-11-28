@@ -35,6 +35,7 @@ import type { RunState } from '../game/RunState';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TILE_SIZE } from '../game/scaling';
 import { DEMO_PROGRESSION_CONFIG, DEMO_TIMING_CONFIG } from '../game/progression/demoConfig';
 import { AIM_CANCEL_EVENT } from '../game/interaction/aimPreparation';
+import { ITEM_VISUAL_CONFIG } from '../systems/interaction/gadgetConfig';
 import {
   RestartHoldTracker,
   bossHudSnapshot,
@@ -1588,7 +1589,11 @@ export class UIScene extends Phaser.Scene {
       if (itemId) {
         const item = ITEM_CATALOG.get(itemId);
         if (icon) {
-          this.applyIcon(icon, item?.icon_asset_id, 26);
+          this.applyIcon(
+            icon,
+            item?.icon_asset_id,
+            ITEM_VISUAL_CONFIG.hotbarIconPx[itemId] ?? ITEM_VISUAL_CONFIG.defaultHotbarIconPx,
+          );
           icon.setAlpha(onField ? 0.35 : 1);
         }
         count?.setText(onField ? '' : `${quantity}`).setVisible(!onField);

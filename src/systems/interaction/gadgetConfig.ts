@@ -16,6 +16,14 @@ export const AIM_CONFIG = {
   rollingPreviewMaxPx: 320,
 } as const;
 
+/** 道具显示尺寸的集中工程值；世界炸弹缩放时同步碰撞半径，使用规则不变。 */
+export const ITEM_VISUAL_CONFIG = {
+  defaultHotbarIconPx: 26,
+  hotbarIconPx: { bomb: 32 } as Readonly<Record<string, number>>,
+  defaultWorldScale: 1,
+  worldScale: { bomb: 1.25 } as Readonly<Record<string, number>>,
+} as const;
+
 /**
  * I17 视觉占位（2026-11-26 用户规则：外观不自行设计）。
  * 只用最朴素的程序化线框：1px 白线、无效时灰色、3×3 格细框；颜色/线型/透明度全部集中在这里，

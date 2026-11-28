@@ -110,6 +110,11 @@ export interface Vector2Like {
   readonly y: number;
 }
 
+/** 指示线终点跟随鼠标，但不超过该道具原有的最大预览距离。 */
+export function clampedAimDistance(from: Vector2Like, pointer: Vector2Like, maxDistance: number): number {
+  return Math.min(maxDistance, Math.hypot(pointer.x - from.x, pointer.y - from.y));
+}
+
 /**
  * M0（修 I52）：出手点到候选点（相对位移 dx/dy）沿瞄准方向 aim 的最近碰撞距离。
  * 出手点本身若已落在命中半径 hitRadius 的圆内（重叠），直接返回 0（当场碰撞）——

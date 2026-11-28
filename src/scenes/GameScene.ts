@@ -63,6 +63,7 @@ import {
 import {
   AIM_CANCEL_EVENT,
   AimPreparation,
+  clampedAimDistance,
   throwBlockDistance,
   aimEntryRejection,
   aimModeOf,
@@ -151,6 +152,7 @@ import {
   AIM_VISUALS,
   BALL_CONFIG,
   GRAPPLE_CONFIG,
+  ITEM_VISUAL_CONFIG,
   LAUNCHER_CONFIG,
   MAGNET_CONFIG,
   REPULSION_CONFIG,
@@ -3283,7 +3285,8 @@ export class GameScene extends Phaser.Scene {
     const x = (tile.xTiles + 0.5) * TILE_SIZE;
     const y = (tile.yTiles + 0.5) * TILE_SIZE;
     const frame = this.frameSizeOf(definition.asset_id);
-    const scale = Math.min(1, LOOT_DISPLAY_MAX_PX / Math.max(1, frame.width, frame.height));
+    const visualScale = ITEM_VISUAL_CONFIG.worldScale[itemId] ?? ITEM_VISUAL_CONFIG.defaultWorldScale;
+    const scale = Math.min(1, LOOT_DISPLAY_MAX_PX / Math.max(1, frame.width, frame.height)) * visualScale;
     const sprite = this.add.image(x, y, definition.asset_id).setDepth(PLACED_DEPTH).setScale(scale);
     this.tweens.add({ targets: sprite, y: y - 2, yoyo: true, repeat: -1, duration: 700 });
     this.lootSequence += 1;
@@ -3580,8 +3583,10 @@ export class GameScene extends Phaser.Scene {
     ) as Phaser.Physics.Arcade.Image;
     const placed = options.placed === true;
     const frameSize = this.frameSizeOf(definition.asset_id);
+    const visualScale = ITEM_VISUAL_CONFIG.worldScale[definition.id] ?? ITEM_VISUAL_CONFIG.defaultWorldScale;
     sprite
       .setDepth(placed ? PLACED_DEPTH : THROW_DEPTH)
+      .setScale(visualScale)
       .setVelocity(placed ? 0 : direction.x * speed, placed ? 0 : direction.y * speed);
     // 道具一律当圆球处理：方 body 会在 2 格宽的通道里卡墙角，圆 body 才是滚动的物理形状。
     const body = sprite.body as Phaser.Physics.Arcade.Body | null;
@@ -3614,7 +3619,7 @@ export class GameScene extends Phaser.Scene {
       captured: false,
       capturedBy: null,
       strandedSinceMs: null,
-      radiusPx: radius,
+      radiusPx: radius * visualScale,
       attractStartedAtMs: null,
       magnetSpent: false,
       magnetizedUntilMs: 0,
@@ -3873,22 +3878,24 @@ export class GameScene extends Phaser.Scene {
       }
       case 'throw':
       case 'attract': {
-        if (!aim) return { ...base, valid: false, reason: '瞄准方向无效' };
         const spawn = { x: foot.x, y: foot.y + THROW_SPAWN_OFFSET_Y };
-        const length = this.throwPreviewLength(definition, lock.mode);
+        const throwAim = normalizeAimVector(pointer.x - spawn.x, pointer.y - spawn.y);
+        if (!throwAim) return { ...base, aim: null, valid: false, reason: '瞄准方向无效' };
+        const maxLength = this.throwPreviewLength(definition, lock.mode);
+        const length = clampedAimDistance(spawn, pointer, maxLength);
         const ray = this.wallSource
-          ? raycastWalls(this.wallSource, spawn, aim, length)
+          ? raycastWalls(this.wallSource, spawn, throwAim, length)
           : { distance: length, blocked: false };
         // 瓶子在第一个有效目标（敌人/训练靶/场景对象/场上道具）处破碎：指示线停在墙与目标中较近者（最近阻挡）。
         const reach = this.isFragile(definition)
-          ? Math.min(ray.distance, this.firstThrowBlocker(spawn, aim, ray.distance))
+          ? Math.min(ray.distance, this.firstThrowBlocker(spawn, throwAim, ray.distance))
           : ray.distance;
-        const to = { x: spawn.x + aim.x * reach, y: spawn.y + aim.y * reach };
+        const to = { x: spawn.x + throwAim.x * reach, y: spawn.y + throwAim.y * reach };
         // 指示线只画到最近阻挡，不会穿墙显示为可命中。
         if (ray.blocked && ray.distance <= 0) {
-          return { ...base, aim, line: { from: spawn, to }, endMark: to, valid: false, reason: '出手点被墙挡住' };
+          return { ...base, aim: throwAim, line: { from: spawn, to }, endMark: to, valid: false, reason: '出手点被墙挡住' };
         }
-        return { ...base, aim, line: { from: spawn, to }, endMark: to, valid: true, reason: null };
+        return { ...base, aim: throwAim, line: { from: spawn, to }, endMark: to, valid: true, reason: null };
       }
     }
   }
@@ -4656,9 +4663,12 @@ export class GameScene extends Phaser.Scene {
     const texture = burstTextureFor(definition.tags);
     const at = { x: center.x, y: center.y };
     if (texture) {
+      const textureScale = texture === EXPLOSION_TEXTURE ? EFFECT_VISUAL_CONFIG.explosionDiameterScale : 1;
       this.spawnEffect(texture, at, {
         depth: PLACED_OVERLAY_DEPTH,
-        sizePx: Math.max(32, radiusPx * 2) * EFFECT_VISUAL_CONFIG.areaBurstDiameterScale,
+        sizePx: Math.max(32, radiusPx * 2)
+          * EFFECT_VISUAL_CONFIG.areaBurstDiameterScale
+          * textureScale,
       });
       return;
     }

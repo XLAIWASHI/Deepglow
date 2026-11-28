@@ -3,6 +3,7 @@ import {
   AimPreparation,
   aimEntryRejection,
   aimModeOf,
+  clampedAimDistance,
   throwBlockDistance,
   type AimLock,
 } from '../src/game/interaction/aimPreparation';
@@ -101,6 +102,20 @@ describe('I17 能否进入预备', () => {
     const tonic = ITEM_CATALOG.get('healing_tonic');
     expect(tonic).toBeDefined();
     if (tonic) expect(aimModeOf({ useMode: tonic.use.mode, tags: tonic.tags })).toBeNull();
+  });
+});
+
+describe('投掷指示线跟随鼠标', () => {
+  it('鼠标在最大预览距离内时，终点距离等于出手点到鼠标距离', () => {
+    expect(clampedAimDistance({ x: 10, y: 20 }, { x: 40, y: 60 }, 160)).toBeCloseTo(50, 5);
+  });
+
+  it('鼠标超过最大预览距离时，终点保持原有上限', () => {
+    expect(clampedAimDistance({ x: 0, y: 0 }, { x: 300, y: 400 }, 160)).toBe(160);
+  });
+
+  it('鼠标与出手点重合时距离为 0', () => {
+    expect(clampedAimDistance({ x: 12, y: 34 }, { x: 12, y: 34 }, 160)).toBe(0);
   });
 });
 
