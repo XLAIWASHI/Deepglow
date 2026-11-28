@@ -388,3 +388,12 @@ npm run qa:pacing
 - 检查：`npm run assets:manifest` exit 0（175 files）；`npm run build` exit 0（含 tsc 0 errors，仅有主 chunk >500kB 警告）；`npm test` exit 0，77 文件/1041 测试通过；`npm run validate:assets` exit 1，仍只有既有 `enemy_peach_slime.png` 缺失（170 条目/169 存在/1 问题），不称全绿。
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实右键输入）：标题点击开始冒险，快捷栏火瓶两段式右键生成 `fire-1`，`effect_fire_loop_v2:fire_loop` 动画与纹理生效；半径 32px 的火区精灵显示尺寸 60.8px，旧框体约为 102.4px。另在玩家旁触发 V2 火焰循环/爆发并截图，像素硬边、尺寸克制，与现有场景风格一致；控制台无新增报错。
 - 未做：枪口闪光、刀光、命中火花、蒸汽/爆炸的 V2 重做；P0 组合击杀/黄桃免疫与文档校正仍待后续阶段。本阶段单独提交，不推送远端。
+
+### 2026-11-28 · 特效 V2 第 2 阶段：紧凑攻击表现
+
+- 范围：重做枪口闪光、刀光、命中火花，延续第 1 阶段的紧凑像素风；只使用 V2 版本文件，旧素材与结冰素材保留。
+- 素材：新增 `public/assets/effects/v2/effect_muzzle_flash_v2.png`（48×16，3 帧×16×16）、`effect_slash_arc_v2.png`（96×32，3 帧×32×32）、`effect_impact_spark_v2.png`（48×16，3 帧×16×16），均为透明背景；实际显示直径约 12.6/25.2/14px。生成候选和预览截图只留在 `temp/effects_v2/`，不入库。
+- 接入：扩展 `src/assets/effectsV2.assets.json`，`AssetLoader` 自动注册纹理与动画，`enums` 放行三个纹理键，manifest 重新生成。`GameScene` 手枪发射在炮口显示枪焰，近战显示定向刀光，近战/子弹命中增加火花；攻击行为与伤害规则不变。
+- 检查：`npm run assets:manifest` exit 0（178 files）；`npm run typecheck` exit 0；`npm test` exit 0，77 文件/1041 测试通过；`npm run build` exit 0（含 tsc 与 manifest，仅有主 chunk >500kB 警告）。上阶段后未再重跑 `validate:assets`，其已知阻塞仍是 `enemy_peach_slime.png` 缺失。
+- 浏览器实测（Vite dev＋独立 headless Edge/CDP）：真实左键出手枪，记录到 `effect_muzzle_flash_v2:muzzle_flash` 12.6×12.6px 与 `effect_impact_spark_v2:impact_spark` 14×14px；真实 Q 切刀后左键记录到 `effect_slash_arc_v2:slash_arc` 25.2×25.2px，`pistolHits` 正常增长。暂停放大预览确认三者清晰、无深色边框且尺寸克制；控制台与 Runtime 无报错。
+- 未做：蒸汽/爆炸 V2、P0 组合击杀/黄桃免疫及状态文档校正。本阶段单独提交，不推送远端。

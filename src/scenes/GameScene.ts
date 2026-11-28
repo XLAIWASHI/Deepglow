@@ -234,7 +234,9 @@ const TRAINING_TARGET_TEXTURE = 'enemy_green_slime';
 /** 弹丸/钩头是交付的单帧图，斩击弧是多帧特效表（动画键由 AssetLoader 注册）。 */
 const BULLET_TEXTURE = 'projectile_bullet';
 const HOOK_TEXTURE = 'projectile_hook';
-const SLASH_ARC_TEXTURE = 'effect_slash_arc';
+const SLASH_ARC_TEXTURE = 'effect_slash_arc_v2';
+const IMPACT_SPARK_TEXTURE = 'effect_impact_spark_v2';
+const MUZZLE_FLASH_TEXTURE = 'effect_muzzle_flash_v2';
 const EXPLOSION_TEXTURE = 'effect_explosion';
 const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
 const PICKUP_EFFECT_TEXTURE = 'effect_pickup';
@@ -2388,7 +2390,7 @@ export class GameScene extends Phaser.Scene {
         cause: isBlast ? 'blast' : 'landing',
         at: this.worldNow,
       });
-      this.spawnEffect('effect_impact_spark', { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
+      this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
     }
   }
 
@@ -4625,7 +4627,7 @@ export class GameScene extends Phaser.Scene {
       if (crashStunDecision(crashEnemy.behavior.action, false, itemMass, ENEMY_WEAKNESS_CONFIG.glow_beetle.crashMinItemMass)) {
         crashEnemy.brain.stun(ENEMY_WEAKNESS_CONFIG.glow_beetle.stunMs);
         this.registry.set('scene.lastCrashStun', { targetId: target.id, cause: 'item', itemId: runtime.definition.id, itemMass, at: this.worldNow });
-        this.spawnEffect('effect_impact_spark', { x: target.x, y: target.y }, { sizePx: 28 });
+        this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: target.x, y: target.y }, { sizePx: 28 });
       }
     }
     if (body) {
@@ -5232,6 +5234,10 @@ export class GameScene extends Phaser.Scene {
     const origin = { x: player.x, y: player.y };
     const muzzle = muzzlePoint(origin, aim);
     const direction = projectileDirectionFromMuzzle(muzzle, target, aim);
+    this.spawnEffect(MUZZLE_FLASH_TEXTURE, muzzle, {
+      sizePx: 18,
+      rotation: Math.atan2(direction.y, direction.x),
+    });
     const projectile = projectiles.create(
       muzzle.x,
       muzzle.y,
@@ -5295,6 +5301,7 @@ export class GameScene extends Phaser.Scene {
         { damage: weapon.attack.base_damage, impulse: weapon.attack.impulse, direction: aim },
       );
       this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : weapon.attack.base_damage, 'melee');
+      this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: target.x, y: target.y }, { sizePx: 20 });
       if (target === this.trainingTarget) this.tutorialCounters.knifeHits += 1;
       const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0) {
@@ -5343,7 +5350,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnSlashArc(origin: Vector2, aim: Vector2): void {
     this.spawnEffect(SLASH_ARC_TEXTURE, muzzlePoint(origin, aim), {
-      sizePx: 34,
+      sizePx: 36,
       rotation: directionalEffectRotation(aim, -Math.PI / 2),
     });
   }
@@ -5444,7 +5451,7 @@ export class GameScene extends Phaser.Scene {
       if (enemy?.config.id === 'glow_beetle' && direction) {
         const facing = this.beetleFrontFacing(enemy);
         if (frontalDeflect(facing, direction, ENEMY_WEAKNESS_CONFIG.glow_beetle.frontHalfAngleDeg)) {
-          this.spawnEffect('effect_impact_spark', { x: projectile.x, y: projectile.y }, { sizePx: 20 });
+          this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: projectile.x, y: projectile.y }, { sizePx: 20 });
           this.registry.set('scene.lastDeflect', {
             targetId: target.id,
             action: enemy.behavior?.action ?? null,
@@ -5468,6 +5475,7 @@ export class GameScene extends Phaser.Scene {
         },
       );
       this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : damage, 'projectile');
+      this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: target.x, y: target.y }, { sizePx: 20 });
       if (target === this.trainingTarget) this.tutorialCounters.pistolHits += 1;
       if (enemy && effect.impulse > 0 && direction) {
         const status = this.statusOf(enemy.target.id);
@@ -5551,7 +5559,7 @@ export class GameScene extends Phaser.Scene {
       const absorb = this.boss.armor.absorbDamage(amount, source, this.worldNow);
       effectiveAmount = absorb.dealt;
       if (effectiveAmount < amount) {
-        this.spawnEffect('effect_impact_spark', { x: target.x, y: target.y }, { sizePx: 24 });
+        this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: target.x, y: target.y }, { sizePx: 24 });
       }
       if (absorb.justBroke) {
         this.spawnEffect('effect_boss_phase_burst', { x: target.x, y: target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
@@ -6290,7 +6298,7 @@ export class GameScene extends Phaser.Scene {
             vx = 0;
             vy = 0;
             this.registry.set('scene.lastCrashStun', { targetId: enemy.target.id, cause: 'wall', at: this.worldNow });
-            this.spawnEffect('effect_impact_spark', { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
+            this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
           }
         }
         // M6：翻倒视觉占位——精灵旋转 180°（"倒地"），翻倒结束恢复正常朝向；只影响甲虫，不碰其它敌人表现。
