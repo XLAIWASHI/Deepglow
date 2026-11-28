@@ -237,7 +237,8 @@ const HOOK_TEXTURE = 'projectile_hook';
 const SLASH_ARC_TEXTURE = 'effect_slash_arc_v2';
 const IMPACT_SPARK_TEXTURE = 'effect_impact_spark_v2';
 const MUZZLE_FLASH_TEXTURE = 'effect_muzzle_flash_v2';
-const EXPLOSION_TEXTURE = 'effect_explosion';
+const EXPLOSION_TEXTURE = 'effect_explosion_v2';
+const STEAM_TEXTURE = 'effect_steam_v2';
 const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
 const PICKUP_EFFECT_TEXTURE = 'effect_pickup';
 /** 1128 特效美术：火区/冰冻区持续效果改用真实多帧动画精灵，取代原来的 Graphics 圆（见 AI 工作记忆）。 */
@@ -5589,7 +5590,7 @@ export class GameScene extends Phaser.Scene {
         effectiveAmount += ICE_FIRE_EVAPORATION_CONFIG.bonusDamage;
         const evaporationProfile = this.resistanceOf(target.id);
         Object.assign(weaknessStatus, this.applyTimedStatuses(weaknessStatus, ['scalded'], evaporationProfile, this.worldNow));
-        this.spawnEffect('effect_steam', { x: target.x, y: target.y }, { sizePx: 36 });
+        this.spawnEffect(STEAM_TEXTURE, { x: target.x, y: target.y }, { sizePx: 30 });
         this.registry.set('scene.lastIceEvaporation', {
           targetId: target.id,
           enemyId: weaknessEnemy.config.id,

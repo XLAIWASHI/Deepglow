@@ -397,3 +397,12 @@ npm run qa:pacing
 - 检查：`npm run assets:manifest` exit 0（178 files）；`npm run typecheck` exit 0；`npm test` exit 0，77 文件/1041 测试通过；`npm run build` exit 0（含 tsc 与 manifest，仅有主 chunk >500kB 警告）。上阶段后未再重跑 `validate:assets`，其已知阻塞仍是 `enemy_peach_slime.png` 缺失。
 - 浏览器实测（Vite dev＋独立 headless Edge/CDP）：真实左键出手枪，记录到 `effect_muzzle_flash_v2:muzzle_flash` 12.6×12.6px 与 `effect_impact_spark_v2:impact_spark` 14×14px；真实 Q 切刀后左键记录到 `effect_slash_arc_v2:slash_arc` 25.2×25.2px，`pistolHits` 正常增长。暂停放大预览确认三者清晰、无深色边框且尺寸克制；控制台与 Runtime 无报错。
 - 未做：蒸汽/爆炸 V2、P0 组合击杀/黄桃免疫及状态文档校正。本阶段单独提交，不推送远端。
+
+### 2026-11-28 · 特效 V2 第 3 阶段：紧凑蒸汽与爆炸
+
+- 范围：重做蒸汽与爆炸，延续紧凑像素风与 V2 版本化策略；结冰素材、旧蒸汽/爆炸素材和已有规则保持不变。
+- 素材：新增 `public/assets/effects/v2/effect_steam_v2.png`、`effect_explosion_v2.png`，均为 96×24 透明 spritesheet（4 帧×24×24）。蒸汽云团最大 18px、末帧缩淡；爆炸实际爆发最大 20px。生成候选与浏览器截图只留在 `temp/effects_v2/`，不入库。
+- 接入：扩展 `src/assets/effectsV2.assets.json`、`enums` 和 manifest；`GameScene` 蒸汽改用 V2（触发尺寸 36→30px），爆炸纹理切到 V2。沿用第 1 阶段的一次性特效缩放与范围爆发缩放，不改伤害、范围、状态或触发规则。
+- 检查：`npm run assets:manifest` exit 0（180 files）；`npm run typecheck` exit 0；`npm test` exit 0，77 文件/1041 测试通过；`npm run validate:assets` exit 1，仍只有既有 `enemy_peach_slime.png` 缺失（170 条目/169 存在/1 问题），不称全绿。
+- 浏览器实测（Vite dev＋独立 headless Edge/CDP，真实 Enter 进入第一层）：`effect_steam_v2:steam` 与 `effect_explosion_v2:explosion` 均注册并播放，显示尺寸分别为 21×21px、22.4×22.4px；同屏截图确认透明背景、硬边像素和克制尺寸，控制台无报错。
+- 本阶段单独提交，不推送远端。后续仍需 P0 组合击杀、黄桃史莱姆免疫与状态文档校正。

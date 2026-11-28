@@ -111,6 +111,8 @@ export const SPRITE_SHEET_ALLOWED_IDS = [
   'effect_impact_spark_v2',
   'effect_muzzle_flash_v2',
   'effect_slash_arc_v2',
+  'effect_steam_v2',
+  'effect_explosion_v2',
   'effect_ice_burst',
   'effect_ice_crack',
   'effect_water_splash',
