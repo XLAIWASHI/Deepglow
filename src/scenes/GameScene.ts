@@ -14,6 +14,7 @@ import { waterDebugViewOf, type WaterMover } from '../game/water/waterSurface';
 import { PlayerController } from '../entities/player/PlayerController';
 import { resolveActiveMap, type ActiveMap } from '../game/activeMap';
 import { BACKGROUND_COLOR } from '../game/config';
+import { EFFECT_VISUAL_CONFIG } from '../game/effectVisuals';
 import { isDebugEnabled, isDebugOverlayEnabled } from '../game/debug';
 import {
   BOSS_BURST_EFFECT_DEPTH,
@@ -238,9 +239,9 @@ const EXPLOSION_TEXTURE = 'effect_explosion';
 const REPULSION_RING_TEXTURE = 'effect_repulsion_ring';
 const PICKUP_EFFECT_TEXTURE = 'effect_pickup';
 /** 1128 特效美术：火区/冰冻区持续效果改用真实多帧动画精灵，取代原来的 Graphics 圆（见 AI 工作记忆）。 */
-const FIRE_ZONE_TEXTURE = 'effect_fire_loop';
+const FIRE_ZONE_TEXTURE = 'effect_fire_loop_v2';
 const COLD_ZONE_TEXTURE = 'effect_ice_burst';
-const FIRE_BURST_TEXTURE = 'effect_fire_burst';
+const FIRE_BURST_TEXTURE = 'effect_fire_burst_v2';
 const ICE_BURST_TEXTURE = 'effect_ice_burst';
 const OIL_SPLASH_TEXTURE = 'effect_oil_splash';
 const WATER_SPLASH_TEXTURE = 'effect_water_splash';
@@ -3015,8 +3016,18 @@ export class GameScene extends Phaser.Scene {
   private syncHazardZoneSprites(): void {
     const world = this.interactionWorld;
     if (!world) return;
-    this.syncZoneSpriteGroup(world.fireZones, this.fireZoneSprites, FIRE_ZONE_TEXTURE, 1.6);
-    this.syncZoneSpriteGroup(world.coldZones, this.coldZoneSprites, COLD_ZONE_TEXTURE, 1.3);
+    this.syncZoneSpriteGroup(
+      world.fireZones,
+      this.fireZoneSprites,
+      FIRE_ZONE_TEXTURE,
+      EFFECT_VISUAL_CONFIG.fireZoneDiameterRatio,
+    );
+    this.syncZoneSpriteGroup(
+      world.coldZones,
+      this.coldZoneSprites,
+      COLD_ZONE_TEXTURE,
+      EFFECT_VISUAL_CONFIG.coldZoneDiameterRatio,
+    );
   }
 
   private syncZoneSpriteGroup(
@@ -4644,7 +4655,7 @@ export class GameScene extends Phaser.Scene {
     if (texture) {
       this.spawnEffect(texture, at, {
         depth: PLACED_OVERLAY_DEPTH,
-        sizePx: Math.max(32, radiusPx * 2),
+        sizePx: Math.max(32, radiusPx * 2) * EFFECT_VISUAL_CONFIG.areaBurstDiameterScale,
       });
       return;
     }
@@ -5339,7 +5350,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 特效一律用交付的多帧表播动画；只有清单没给动画的素材才退化成单帧淡出。
-   * `sizePx` 是期望覆盖直径，按帧宽换算缩放，保证不同尺寸的特效视觉一致。
+   * `sizePx` 是基准覆盖直径，统一乘 EFFECT_VISUAL_CONFIG.spawnDiameterScale 后按帧宽换算缩放。
    */
   private spawnEffect(
     texture: string,
@@ -5355,7 +5366,9 @@ export class GameScene extends Phaser.Scene {
     const depth = options.depth ?? EFFECT_DEFAULT_DEPTH;
     const rotation = options.rotation ?? 0;
     const frameSize = this.frameSizeOf(texture);
-    const scale = options.sizePx === undefined ? 1 : options.sizePx / Math.max(1, frameSize.width);
+    const scale = options.sizePx === undefined
+      ? 1
+      : (options.sizePx * EFFECT_VISUAL_CONFIG.spawnDiameterScale) / Math.max(1, frameSize.width);
     const animationKey = EFFECT_ANIMATIONS.get(texture);
     if (!animationKey) {
       const still = this.add

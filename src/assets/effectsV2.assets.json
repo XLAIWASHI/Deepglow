@@ -1,0 +1,73 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "effect_fire_loop_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_fire_loop_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "fire_loop",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 8,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑火焰；24px 帧，实际焰体 18px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_fire_burst_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_fire_burst_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "fire_burst",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑火焰爆发；24px 帧，实际爆发 18px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    }
+  ]
+}

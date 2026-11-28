@@ -106,6 +106,8 @@ export const SPRITE_SHEET_ALLOWED_IDS = [
   'effect_glass_shatter',
   'effect_fire_burst',
   'effect_fire_loop',
+  'effect_fire_burst_v2',
+  'effect_fire_loop_v2',
   'effect_ice_burst',
   'effect_ice_crack',
   'effect_water_splash',

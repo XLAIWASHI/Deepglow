@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import backgroundsAssets from '../data/assets/backgrounds.json';
 import bossesAssets from '../data/assets/bosses.json';
 import effectsAssets from '../data/assets/effects.json';
+import effectsV2Assets from './effectsV2.assets.json';
 import enemiesAssets from '../data/assets/enemies.json';
 import fontsAssets from '../data/assets/fonts.json';
 import itemsAssets from '../data/assets/items.json';
@@ -36,6 +37,7 @@ const ASSET_FILE_SOURCES: readonly AssetFileSource[] = [
   { group: 'objects', file: assetFile(objectsAssets) },
   { group: 'terrain', file: assetFile(terrainAssets) },
   { group: 'effects', file: assetFile(effectsAssets) },
+  { group: 'effects', file: assetFile(effectsV2Assets) },
   { group: 'audio', file: assetFile(audioAssets) },
   { group: 'fonts', file: assetFile(fontsAssets) },
   { group: 'backgrounds', file: assetFile(backgroundsAssets) },
