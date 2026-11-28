@@ -286,9 +286,9 @@ describe('状态与素材骨架', () => {
       'player_run',
       'player_stand',
       'player_throw',
-      'player_milk_dragon_idle',
-      'player_milk_dragon_run',
-      'player_milk_dragon_stand',
+      'player_yellow_peach_idle',
+      'player_yellow_peach_run',
+      'player_yellow_peach_stand',
     ]);
     expect(player.every((entry) => entry['kind'] === 'spritesheet')).toBe(true);
     expect(player.some((entry) => String(entry['id']).includes('death'))).toBe(false);

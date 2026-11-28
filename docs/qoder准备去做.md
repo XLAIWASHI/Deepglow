@@ -459,3 +459,13 @@ npm run qa:pacing
 - 浏览器实测（seed 8、独立 Edge/CDP，无异常）：冻结 `frozenUntil-now=3380.01ms`；开阔风道实测 `144×36px / 360 冲量`，推动 1 个目标；Boss 恢复期位移 10.8px，预警期位移 0；投射器真实发射时 `bonusAtFire=8`，随后将同一载荷置于目标接触位并调用场景实际碰撞处理器，结算 `damage=28`（原碰撞 20＋8）、`launcherBonus=8`、消费后归零。**限制**：最后一项是成功发射后的运行时碰撞处理验收，不是完整自然飞行 overlap 复现，因此不声称已端到端验证飞行命中。
 - 黄桃实拍截图已保存并逐张查看：`temp/画面讨论/黄桃变身_2026-11-28/01_黄桃待机.png`、`02_黄桃跑动.png`、`03_黄桃攻击.png`；只在 temp，不提交。
 - 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1054 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）；`npm run validate` exit 1，数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在）。未手改生成数据，按用户既有授权做单个检查点提交，不推送远端。
+
+### 2026-11-29 · 黄桃素材纠正与左右真实攻击（已完成，待用户画面确认）
+
+- 回滚基线：用户要求画面改动前先提交；已核对工作区干净，HEAD 为 `5177ded`，不制造空提交。本轮若不满意，以该提交为回滚基线。
+- 素材复查：`player_pistol_attack` 与 `player_knife_attack` 原始 3×2 图集均只有正面动作（手枪 5 个有效帧、刀 6 帧），没有左右/背面逐帧；此前“侧向只有站姿”的判断成立，但不能继续把站姿晃动当攻击。
+- 本轮方案：①用户最新黄色六帧图替换灰紫色奶龙，统一生成 `player_yellow_peach_idle/run/stand`，形态名改回“黄桃形态”；②四向攻击统一播放真实手枪/刀逐帧，左右用水平镜像区分，向上保持正面逐帧，删除角度/缩放摆动降级；③攻击判定、伤害、速度和变身规则不变。黄桃源图只有正面动作，方向衍生属于明确登记的占位，不声称交付了侧向专属帧。
+- 浏览器实测（Vite＋独立 Edge/CDP，真实键鼠，控制台 0 error）：手枪四向均为 `player_pistol_attack:pistol_attack`，刀四向均为 `player_knife_attack:knife_attack`；左向 `flipX=true`，右/上/下 `flipX=false`，帧索引持续推进，不再出现 `player_stand:attack_pose_*`。食用黄桃后待机为 `player_yellow_peach_idle:idle`，按住 D 后贴图与动画同步切到 `player_yellow_peach_run` / `player_yellow_peach_run:run_right`。
+- 截图已逐张查看并保存：`temp/画面讨论/黄桃与左右攻击_2026-11-29/01_手枪左攻_中帧.png`、`02_手枪右攻_中帧.png`、`03_刀左攻_中帧.png`、`04_刀右攻_中帧.png`、`05_黄桃待机.png`、`06_黄桃跑动.png`；另生成同帧放大的 `08_左右攻击对比.png`。截图只在 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1054 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）；黄桃脚本可重复重建三张 PNG。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在），不是本轮回归。
+- 提交边界：本轮只提交黄桃素材纠正、真实左右攻击、生成数据/清单/测试与交接记录；环境可读性、定向风助燃、藤蔓墙宝藏尚未开始，不混入本提交。

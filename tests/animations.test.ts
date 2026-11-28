@@ -68,8 +68,11 @@ describe('animations 规划', () => {
   });
 
   it('黄桃形态只注册同源待机/跑动动画，不注册攻击表', () => {
-    expect(PLANS.some((plan) => plan.textureKey === 'player_milk_dragon_attack')).toBe(false);
-    expect(PLANS.find((plan) => plan.key === 'player_milk_dragon_idle:idle')?.repeat).toBe(-1);
-    expect(PLANS.filter((plan) => plan.textureKey === 'player_milk_dragon_run')).toHaveLength(4);
+    expect(PLANS.some((plan) => plan.textureKey === 'player_yellow_peach_attack')).toBe(false);
+    expect(PLANS.find((plan) => plan.key === 'player_yellow_peach_idle:idle')).toMatchObject({
+      frames: [0, 1, 2, 3, 4, 5],
+      repeat: -1,
+    });
+    expect(PLANS.filter((plan) => plan.textureKey === 'player_yellow_peach_run')).toHaveLength(4);
   });
 });

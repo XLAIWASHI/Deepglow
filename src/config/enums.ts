@@ -77,9 +77,9 @@ export const PLAYER_SPRITE_SHEET_IDS = [
 
 /** 用户交付黄桃动作表的同源裁剪；布局由生成脚本固定，不开放给任意新增表。 */
 export const TRANSFORMED_PLAYER_SPRITE_SHEET_IDS = [
-  'player_milk_dragon_idle',
-  'player_milk_dragon_run',
-  'player_milk_dragon_stand',
+  'player_yellow_peach_idle',
+  'player_yellow_peach_run',
+  'player_yellow_peach_stand',
 ] as const;
 
 export const SPRITE_SHEET_ALLOWED_IDS = [

@@ -3,7 +3,7 @@
   "entries": [
     {
       "id": "yellow_peach_form",
-      "name": "奶龙形态",
+      "name": "黄桃形态",
       "source_item_id": "yellow_peach",
       "attack_override": null,
       "end_conditions": [

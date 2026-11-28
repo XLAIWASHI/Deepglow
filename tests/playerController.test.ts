@@ -36,10 +36,9 @@ describe('attack facing', () => {
     expect(facingFromAim({ x: 0, y: 0 }, 'left')).toBe('left');
   });
 
-  it('非正面攻击使用真实站姿表的背面与左右侧面帧', () => {
+  it('非正面待机使用真实站姿表的背面与左右侧面帧', () => {
     expect(directionalAttackFrame('up')).toBe(0);
-    // player_stand 帧序（buildFromDesign.ts PLAYER_ASSETS：stand_up=0/stand_left=1/
-    // stand_right=2，素材清单 §2.4）：帧1=左，帧2=右。
+    // player_stand 帧序：0=上，1=左，2=右。
     expect(directionalAttackFrame('left')).toBe(1);
     expect(directionalAttackFrame('right')).toBe(2);
   });
@@ -54,9 +53,9 @@ describe('runAnimationKeyFor', () => {
   });
 
   it('黄桃形态使用同源四向跑动动画', () => {
-    expect(runAnimationKeyFor('down', true)).toBe('player_milk_dragon_run:run_down');
-    expect(runAnimationKeyFor('up', true)).toBe('player_milk_dragon_run:run_up');
-    expect(runAnimationKeyFor('left', true)).toBe('player_milk_dragon_run:run_left');
-    expect(runAnimationKeyFor('right', true)).toBe('player_milk_dragon_run:run_right');
+    expect(runAnimationKeyFor('down', true)).toBe('player_yellow_peach_run:run_down');
+    expect(runAnimationKeyFor('up', true)).toBe('player_yellow_peach_run:run_up');
+    expect(runAnimationKeyFor('left', true)).toBe('player_yellow_peach_run:run_left');
+    expect(runAnimationKeyFor('right', true)).toBe('player_yellow_peach_run:run_right');
   });
 });

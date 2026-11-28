@@ -700,13 +700,6 @@ const PLAYER_SHEETS: Array<{
   note: string;
 }> = [
   {
-    id: 'player_idle',
-    path: 'assets/characters/player/player_idle.png',
-    frame_count: 4,
-    animations: [{ id: 'idle', frames: [0, 1, 2, 3], frame_rate: 8, repeat: -1 }],
-    note: '素材清单 §2.4：下向待机 4 帧',
-  },
-  {
     id: 'player_hurt',
     path: 'assets/characters/player/player_hurt.png',
     frame_count: 3,
@@ -714,29 +707,17 @@ const PLAYER_SHEETS: Array<{
     note: '素材清单 §2.4：受击 3 帧',
   },
   {
-    id: 'player_run',
-    path: 'assets/characters/player/player_run.png',
-    frame_count: 24,
-    animations: [
-      { id: 'run_down', frames: [0, 1, 2, 3, 4, 5], frame_rate: 14, repeat: -1 },
-      { id: 'run_up', frames: [6, 7, 8, 9, 10, 11], frame_rate: 14, repeat: -1 },
-      { id: 'run_left', frames: [12, 13, 14, 15, 16, 17], frame_rate: 14, repeat: -1 },
-      { id: 'run_right', frames: [18, 19, 20, 21, 22, 23], frame_rate: 14, repeat: -1 },
-    ],
-    note: '素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right',
-  },
-  {
-    id: 'player_throw',
-    path: 'assets/characters/player/player_throw.png',
-    frame_count: 5,
-    animations: [{ id: 'throw', frames: [0, 1, 2, 3, 4], frame_rate: 12, repeat: 0 }],
-    note: '素材清单 §2.4：投掷 5 帧',
+    id: 'player_idle',
+    path: 'assets/characters/player/player_idle.png',
+    frame_count: 4,
+    animations: [{ id: 'idle', frames: [0, 1, 2, 3], frame_rate: 5, repeat: -1 }],
+    note: '素材清单 §2.4：下向待机 4 帧',
   },
   {
     id: 'player_knife_attack',
     path: 'assets/characters/player/player_knife_attack.png',
     frame_count: 6,
-    animations: [{ id: 'knife_attack', frames: [0, 1, 2, 3, 4, 5], frame_rate: 13, repeat: 0 }],
+    animations: [{ id: 'knife_attack', frames: [0, 1, 2, 3, 4, 5], frame_rate: 12, repeat: 0 }],
     note: '素材清单 §2.4：刀攻击 6 帧',
   },
   {
@@ -747,38 +728,53 @@ const PLAYER_SHEETS: Array<{
     note: '素材清单 §2.4：手枪攻击 5 帧',
   },
   {
+    id: 'player_run',
+    path: 'assets/characters/player/player_run.png',
+    frame_count: 24,
+    animations: [
+      { id: 'run_down', frames: [0, 1, 2, 3, 4, 5], frame_rate: 11, repeat: -1 },
+      { id: 'run_up', frames: [6, 7, 8, 9, 10, 11], frame_rate: 11, repeat: -1 },
+      { id: 'run_left', frames: [12, 13, 14, 15, 16, 17], frame_rate: 11, repeat: -1 },
+      { id: 'run_right', frames: [18, 19, 20, 21, 22, 23], frame_rate: 11, repeat: -1 },
+    ],
+    note: '素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right',
+  },
+  {
     id: 'player_stand',
     path: 'assets/characters/player/player_stand.png',
     frame_count: 3,
-    animations: [
-      { id: 'stand_up', frames: [0], frame_rate: 1, repeat: 0 },
-      { id: 'stand_left', frames: [1], frame_rate: 1, repeat: 0 },
-      { id: 'stand_right', frames: [2], frame_rate: 1, repeat: 0 },
-    ],
+    animations: [{ id: 'stand', frames: [0, 1, 2], frame_rate: 12, repeat: 0 }],
     note: '素材清单 §2.4：上/左/右站姿各 1 帧',
   },
   {
-    id: 'player_milk_dragon_idle',
-    path: 'assets/characters/player/player_milk_dragon_idle.png',
-    frame_count: 4,
-    animations: [{ id: 'idle', frames: [0, 1, 2, 3], frame_rate: 5, repeat: -1 }],
-    note: '用户提供黄桃动作表同源草案：正面待机 4 帧',
+    id: 'player_throw',
+    path: 'assets/characters/player/player_throw.png',
+    frame_count: 5,
+    animations: [{ id: 'throw', frames: [0, 1, 2, 3, 4], frame_rate: 12, repeat: 0 }],
+    note: '素材清单 §2.4：投掷 5 帧',
   },
   {
-    id: 'player_milk_dragon_run',
-    path: 'assets/characters/player/player_milk_dragon_run.png',
-    frame_count: 16,
+    id: 'player_yellow_peach_idle',
+    path: 'assets/characters/player/player_yellow_peach_idle.png',
+    frame_count: 6,
+    animations: [{ id: 'idle', frames: [0, 1, 2, 3, 4, 5], frame_rate: 6, repeat: -1 }],
+    note: '用户最新黄色六帧图：正面待机 6 帧',
+  },
+  {
+    id: 'player_yellow_peach_run',
+    path: 'assets/characters/player/player_yellow_peach_run.png',
+    frame_count: 24,
     animations: [
-      { id: 'run_down', frames: [0, 1, 2, 3], frame_rate: 10, repeat: -1 },
-      { id: 'run_up', frames: [4, 5, 6, 7], frame_rate: 10, repeat: -1 },
-      { id: 'run_left', frames: [8, 9, 10, 11], frame_rate: 10, repeat: -1 },
-      { id: 'run_right', frames: [12, 13, 14, 15], frame_rate: 10, repeat: -1 },
+      { id: 'run_down', frames: [0, 1, 2, 3, 4, 5], frame_rate: 10, repeat: -1 },
+      { id: 'run_up', frames: [6, 7, 8, 9, 10, 11], frame_rate: 10, repeat: -1 },
+      { id: 'run_left', frames: [12, 13, 14, 15, 16, 17], frame_rate: 10, repeat: -1 },
+      { id: 'run_right', frames: [18, 19, 20, 21, 22, 23], frame_rate: 10, repeat: -1 },
     ],
-    note: '用户提供黄桃动作表同源草案：四向跑动各 4 帧',
+    note: '用户最新黄色六帧图：四向共用 6 帧，右侧为水平镜像；源图无侧向专属帧',
   },
   {
-    id: 'player_milk_dragon_stand',
-    path: 'assets/characters/player/player_milk_dragon_stand.png',
+    id: 'player_yellow_peach_stand',
+    path: 'assets/characters/player/player_yellow_peach_stand.png',
     frame_count: 4,
     animations: [
       { id: 'stand_down', frames: [0], frame_rate: 1, repeat: 0 },
@@ -786,7 +782,7 @@ const PLAYER_SHEETS: Array<{
       { id: 'stand_left', frames: [2], frame_rate: 1, repeat: 0 },
       { id: 'stand_right', frames: [3], frame_rate: 1, repeat: 0 },
     ],
-    note: '用户提供黄桃动作表同源草案：四向站姿各 1 帧',
+    note: '用户最新黄色六帧图：正面站姿，右侧为水平镜像；源图无侧向专属帧',
   },
 ];
 
@@ -1499,7 +1495,7 @@ function buildForms(): Entry[] {
   return [
     {
       id: 'yellow_peach_form',
-      name: '奶龙形态',
+      name: '黄桃形态',
       source_item_id: 'yellow_peach',
       attack_override: null,
       end_conditions: ['持续时间与解除条件待确认（P10）'],
