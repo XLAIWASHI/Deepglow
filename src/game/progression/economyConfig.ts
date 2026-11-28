@@ -182,3 +182,20 @@ export function economyConfigIssues(knownItemIds: ReadonlySet<string>): string[]
   if (!(HEALING_CONFIG.healHp > 0)) issues.push('回血量必须为正');
   return issues;
 }
+
+/**
+ * M1（玩法与生态升级提案 §3.0 A1，草案 2026-11-27 的「建议初始工程值」；2026-11-28 用户授权「直接做」后落地，
+ * 登记见 docs/实现问题清单.md 本轮条目）：道具/环境击杀点数加成与连锁加分。工程值，非最终平衡。
+ * 判定与结算逻辑见 src/game/progression/killCredit.ts。
+ */
+export const KILL_BONUS_CONFIG = {
+  /** 致命一击来自道具/环境（rule、fire）的基础倍率。 */
+  itemKillMultiplier: 2,
+  /** 致命一击来自武器，但目标在 assistWindowMs 内受过道具/环境伤害（组合击杀）。 */
+  assistMultiplier: 1.5,
+  assistWindowMs: 3000,
+  /** 同一事件链窗口内，连续命中的第 n 只额外 +chainStepBonus×(n-1)。 */
+  chainWindowMs: 1500,
+  chainStepBonus: 0.5,
+  maxMultiplier: 4,
+} as const;

@@ -1,4 +1,4 @@
-import { ENEMY_BEHAVIOR_CONFIG, ENEMY_WINDOWS } from './combatConfig';
+import { ENEMY_BEHAVIOR_CONFIG, ENEMY_WEAKNESS_CONFIG, ENEMY_WINDOWS } from './combatConfig';
 
 export type FormalEnemyId = 'glow_beetle' | 'green_slime' | 'burrowing_worm' | 'peach_slime';
 
@@ -19,7 +19,12 @@ export type EnemyAction =
   | 'land'
   | 'burrow'
   | 'emerge'
-  | 'strike';
+  | 'strike'
+  /** M6/M8：撞墙/撞重物翻倒（甲虫）、爆炸/落地冲击震出（蠕虫）——原地、可受击、无接触伤害。 */
+  | 'stunned'
+  /** M8：脚下是浅水/湿地，钻不进去，改地面爬行——可受击、无接触伤害、速度打折，到近处直接突袭。 */
+  | 'crawl'
+;
 
 export interface Point {
   x: number;
@@ -47,9 +52,9 @@ export interface EnemyBrainSnapshot {
 }
 
 type Kind = 'beetle' | 'slime' | 'worm';
-type BeetleState = 'approach' | 'windup' | 'dash' | 'recover';
+type BeetleState = 'approach' | 'windup' | 'dash' | 'recover' | 'stunned';
 type SlimeState = 'squash' | 'hop' | 'land' | 'recover';
-type WormState = 'burrow' | 'emerge' | 'strike' | 'recover';
+type WormState = 'burrow' | 'emerge' | 'strike' | 'recover' | 'stunned' | 'crawl';
 type State = BeetleState | SlimeState | WormState;
 
 /** D41 工程占位；正式敌人数值仍为 tbd（数据未给速度时的回退）。 */
@@ -113,8 +118,11 @@ export class EnemyBrain {
   private lockedDirection: Point | null = null;
   private lockedPoint: Point | null = null;
   private hopVelocity: Point = { x: 0, y: 0 };
+  /** M6/M8：外部触发翻倒/震出时的时长（按来源各自的 ENEMY_WEAKNESS_CONFIG.*.stunMs 传入，不写死在这里）。 */
+  private stunDurationMs = 0;
 
-  constructor(id: FormalEnemyId, speed?: number) {
+  /** M8：脚下格能否钻入地下（浅水/湿地判定）；只对蠕虫有意义，调用方不传则视为恒可钻（不改变现状）。 */
+  constructor(id: FormalEnemyId, speed?: number, private readonly canBurrowAt?: (x: number, y: number) => boolean) {
     this.kind = kindOf(id);
     const defaultSpeed = DEFAULT_SPEEDS[id];
     this.speed = speed === undefined || !Number.isFinite(speed) ? defaultSpeed : Math.max(0, speed);
@@ -133,6 +141,26 @@ export class EnemyBrain {
     this.lockedDirection = null;
     this.lockedPoint = null;
     this.hopVelocity = { x: 0, y: 0 };
+    this.stunDurationMs = 0;
+    // M8：出生/重生时脚下已经是浅水/湿地（没有 canBurrowAt 回调则视为恒可钻，不改变现状）。
+    if (this.kind === 'worm' && this.canBurrowAt && !this.canBurrowAt(this.x, this.y)) {
+      this.state = 'crawl';
+    }
+  }
+
+  /**
+   * M6（甲虫撞墙/撞重物）/ M8（蠕虫被爆炸/落地冲击震出）：外部强制进入 stunned durationMs 毫秒。
+   * 只对支持 stunned 的种类（beetle/worm）生效；slime（M7 走冰块滑动，不经过行为脑状态机）调用无效果。
+   * 已处于 stunned 时不重复触发（避免同一帧多次碰撞把时长无限叠加）。
+   */
+  stun(durationMs: number): void {
+    if (this.kind === 'slime') return;
+    if (this.state === 'stunned') return;
+    this.stunDurationMs = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
+    this.state = 'stunned';
+    this.elapsedMs = 0;
+    this.lockedDirection = null;
+    this.lockedPoint = null;
   }
 
   setPosition(x: number, y: number): void {
@@ -143,6 +171,10 @@ export class EnemyBrain {
   step(deltaMs: number, moveTarget: Point, playerAlive: boolean, player?: Point): EnemyBrainSnapshot {
     if (!playerAlive) return this.idleSnapshot();
     let remainingMs = nonNegativeDelta(deltaMs);
+    // M8：地下移动中途进入浅水/湿地格——就地提前出土（钻不进，不是「钻出来再钻回去」）。
+    if (this.kind === 'worm' && this.state === 'burrow' && this.canBurrowAt && !this.canBurrowAt(this.x, this.y)) {
+      this.enter('emerge', moveTarget);
+    }
     // 进入距离提前转预警：在消耗时间前与每次切换后都检查（同一步内位置不变，大步长与小步长结果一致）。
     this.applyDistanceTrigger(moveTarget, player);
     while (remainingMs > TIME_EPSILON_MS) {
@@ -164,6 +196,13 @@ export class EnemyBrain {
     if (!Number.isFinite(distance)) return;
     if (this.state === 'approach' && distance <= BEETLE.diveTriggerPx) this.enter('windup', moveTarget);
     else if (this.state === 'burrow' && distance <= WORM.emergeTriggerPx) this.enter('emerge', moveTarget);
+    else if (this.state === 'crawl' && distance <= WORM.emergeTriggerPx) {
+      // M8：爬行到近处直接突袭（已经在地面上，不需要「出土预警」这一步）；在此锁定突袭方向。
+      this.lockedDirection = this.directionTo(moveTarget);
+      this.lockedPoint = null;
+      this.state = 'strike';
+      this.elapsedMs = 0;
+    }
   }
 
   private durationMs(): number {
@@ -188,6 +227,11 @@ export class EnemyBrain {
         return WORM.strikeMs;
       case 'recover':
         return this.kind === 'beetle' ? BEETLE.recoverMs : this.kind === 'slime' ? SLIME.recoverMs : WORM.recoverMs;
+      case 'stunned':
+        return this.stunDurationMs;
+      case 'crawl':
+        // 爬行没有固定时长，正常靠距离触发转 strike；这里给一个很长的兜底时长防止卡死（不应该被走到）。
+        return WORM.burrowMaxMs * 10;
     }
   }
 
@@ -212,7 +256,14 @@ export class EnemyBrain {
       case 'strike':
         return 'recover';
       case 'recover':
+        if (this.kind === 'worm' && this.canBurrowAt && !this.canBurrowAt(this.x, this.y)) return 'crawl';
         return initialState(this.kind);
+      case 'stunned':
+        // M6：翻倒结束回到 approach；M8：震出结束回到 recover（给玩家一段地面反击窗口，再正常进入下一轮地下移动）。
+        return this.kind === 'beetle' ? 'approach' : 'recover';
+      case 'crawl':
+        // 正常靠 applyDistanceTrigger 直接切到 strike；这是兜底时长到期时的退路（不应该被走到）。
+        return 'strike';
     }
   }
 
@@ -274,6 +325,8 @@ export class EnemyBrain {
         return this.scaled(this.directionTo(moveTarget), this.speed * WORM.burrowSpeedMultiplier);
       case 'strike':
         return this.scaled(this.lockedDirection ?? { x: 0, y: 0 }, this.speed * WORM.strikeSpeedMultiplier);
+      case 'crawl':
+        return this.scaled(this.directionTo(moveTarget), this.speed * ENEMY_WEAKNESS_CONFIG.burrowing_worm.crawlSpeedScale);
       default:
         return { x: 0, y: 0 };
     }

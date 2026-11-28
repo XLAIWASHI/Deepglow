@@ -34,6 +34,8 @@ import { EMPTY_DEEP_WATER_RESULT, ensureReachableAroundDeepWater, placeDeepWater
 import { carveUndergroundSea, nodeAreaForSea, pickSeaBand, placeSeaDeep, type SeaResult } from './undergroundSea';
 import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
 import { relaxCaveWalls } from './caveRelaxation';
+import { hasLineOfSight } from './lineOfSight';
+import { compositionPoolFor, pickCompositionEnemy } from './encounterRooms';
 import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
 import { distToWater, reachableMask, validateConnectivity, type WaterDistanceField } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
@@ -49,6 +51,7 @@ import {
   type PlacementQuery,
   type PlacementRule,
 } from './contentPlacement';
+import { tileDistancePx } from './contentPlacement';
 
 /**
  * 第一层地图生成编排（V1.0 口径）：节点位置、数量与连接关系全部由本局种子推导，
@@ -83,6 +86,14 @@ const SPECIAL_PICK_SALT = 15485863;
 const PROP_PICK_SALT = 32452843;
 /** 地下海（11-28 09:51）用独立派生随机流：选边/深度/礁石/通道不打乱主流程的随机序列。 */
 const SEA_PICK_SALT = 49979687;
+/** M3：油洼播种用独立派生随机流，不打乱已有内容分布的随机序列。 */
+const OIL_POOL_PICK_SALT = 998244353;
+/** M4：Boss 腔保证油池 + 场地投射器用独立派生随机流（解决 I50）。 */
+const BOSS_ARENA_PICK_SALT = 1000000007;
+/** M9：可燃菌丛摆放用独立派生随机流，不打乱已有内容分布的随机序列。 */
+const FUNGUS_CLUMP_PICK_SALT = 2000000011;
+/** M11：遭遇房间摆放用独立派生随机流。 */
+const ENCOUNTER_ROOM_PICK_SALT = 2000000033;
 
 /** 生成结果里的节点：布局 + 半径 + 实际内壁面积，供内容分布、点位与诊断消费。 */
 export interface LayerOneNodeResult {
@@ -134,6 +145,24 @@ export interface LayerOneMapResult {
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
   readonly caves: readonly PlacedCave[];
   readonly failures: readonly string[];
+  /** M3：生成器播种的油洼（dark_rock 主题区域内的连通地面格片）。 */
+  readonly ecologyFeatures: { readonly oilPools: readonly OilPoolPlacement[] };
+  /**
+   * M4（解决 I50）：Boss 腔保证生成的油池 + 预置场地投射器。`oilPool` 同时合并进 `ecologyFeatures.oilPools`
+   * 与 `level.ecology_features.oil_pools`，所以 FireHazardGate/OilFireField 不需要为它单独接线；
+   * `launcher` 为 null 代表腔体太小、生成失败（见该函数内落位规则），生成器仍沿用旧状态产出地图，
+   * 不让 Boss 场失败阻断整局生成。
+   */
+  readonly bossArena: { readonly oilPool: OilPoolPlacement | null; readonly launcher: TilePoint | null };
+  /** M9：生成器播种的可燃菌丛格（flammable_vine 对象，已写入 object_placements，这里只读暴露供测试/诊断）。 */
+  readonly fungusClumpCells: readonly TilePoint[];
+  /**
+   * M10：生成器标记的湿地格（地表标记不是实体，与 level.ecology_features.wetland.cells 同一份数据，
+   * 所以 GameScene 不需要为它单独接线——沿用 pickOilPools 的处理方式）。
+   */
+  readonly wetlandCells: readonly TilePoint[];
+  /** M11：遭遇房间诊断信息——房间数量与房间内敌人总数（散落遭遇不计入）。 */
+  readonly encounterRoomStats: { readonly roomCount: number; readonly enemyCount: number };
   readonly reachableTiles: number;
   /** 可行走格占全图比例，V1.0 用来看「岩壁/洞穴」的大致比例是否合理。 */
   readonly walkableRatio: number;
@@ -573,6 +602,20 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     candidate.bossGate;
   const exit = place(occupancy, exitCell, rules.exit);
 
+  // M4（解决 I50）：Boss 腔保证生成——不依赖 pickOilPools 的 hub/minor 候选范围（它按设计排除了 boss 节点），
+  // 单独为 Boss 腔追加一次保证生成；油池与投射器只读格子可走性/视线，不登记进 ContentOccupancy
+  // （与 pickOilPools 同样的「油洼是地表标记不是实体」处理），因此不会跟后面的遭遇/交互物落位冲突。
+  const bossArenaOilPool = pickBossArenaOilPool(
+    config,
+    candidate,
+    query,
+    bossNode,
+    bossSpawn,
+    exit,
+    mixSeeds(seed, BOSS_ARENA_PICK_SALT),
+  );
+  const bossArenaLauncher = pickBossArenaLauncher(config, candidate, query, bossSpawn, mixSeeds(seed, BOSS_ARENA_PICK_SALT + 1));
+
   const specialEncounter = placeSpecialEncounter(config, candidate, query, occupancy, rules, mixSeeds(seed, SPECIAL_PICK_SALT));
   // 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）；桃金占用的末端标 special。
   const tipContents = placeTipContents(
@@ -584,7 +627,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     mixSeeds(seed, TIP_CONTENT_PICK_SALT),
     specialEncounter,
   );
-  const encounters = pickEncounters(config, candidate, query, occupancy, rules.enemy, mixSeeds(seed, ENEMY_PICK_SALT));
+  // M11：遭遇房间先吸纳一部分敌人预算（占用 ContentOccupancy），散落单只遭遇只分剩余预算，且封顶 scatteredEncounters。
+  const encounterRooms = pickEncounterRooms(config, candidate, query, occupancy, rules.enemy, mixSeeds(seed, ENCOUNTER_ROOM_PICK_SALT));
+  const exploratoryBudget = layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
+  const scatteredBudget = Math.min(
+    config.encounterRooms.scatteredEncounters,
+    Math.max(0, exploratoryBudget - encounterRooms.enemyCount),
+  );
+  const scatteredEncounters = pickEncounters(config, candidate, query, occupancy, rules.enemy, mixSeeds(seed, ENEMY_PICK_SALT), scatteredBudget);
+  const encounters = [...encounterRooms.encounters, ...scatteredEncounters];
   const props = pickProps(config, candidate, query, occupancy, rules.prop, mixSeeds(seed, PROP_PICK_SALT));
   const resourcePoints = pickContentCells(
     config,
@@ -598,6 +649,9 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
   );
   const decorRng = new SeededRng(mixSeeds(seed, DECOR_PICK_SALT + 1));
   const decorCells = pickClusteredDecorCells(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, DECOR_PICK_SALT));
+  const oilPools = pickOilPools(config, candidate, query, mixSeeds(seed, OIL_POOL_PICK_SALT));
+  const fungusClumpCells = pickFungusClumps(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, FUNGUS_CLUMP_PICK_SALT));
+  const wetlandCells = pickWetlandCells(config, candidate, query);
 
   // I13：正式设计 1.1 删除地图补给点/补给箱/治疗点，不再生成 supply_station 放置与 supply_points。
   // I28：交互物按面积/主题生成（prop_），不再由 GameScene 在前六个遭遇点硬塞。
@@ -608,6 +662,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
         definition_id: prop.objectId,
         x_tiles: prop.point.xTiles,
         y_tiles: prop.point.yTiles,
+      }),
+    ),
+    // M9：可燃菌丛——沿用 flammable_vine 定义与图，instance_id 前缀 `fungus_` 区分于常规 decor/prop。
+    ...fungusClumpCells.map(
+      (cell, index): ObjectPlacement => ({
+        instance_id: `fungus_${index + 1}`,
+        definition_id: 'flammable_vine',
+        x_tiles: cell.xTiles,
+        y_tiles: cell.yTiles,
       }),
     ),
     ...decorCells.map(
@@ -678,6 +741,14 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     supply_points: [],
     random_points: [],
     initial_map_state: { terrain_overrides: [], timers: [] },
+    ecology_features: {
+      oil_pools: [
+        ...oilPools.map((pool) => ({ cells: pool.cells.map(pointToLevel) })),
+        ...(bossArenaOilPool ? [{ cells: bossArenaOilPool.cells.map(pointToLevel) }] : []),
+      ],
+      boss_arena: { launcher: bossArenaLauncher ? pointToLevel(bossArenaLauncher) : null },
+      wetland: { cells: wetlandCells.map(pointToLevel) },
+    },
     certainty: 'tbd',
     tbd_refs: ['D11', 'D28', 'D29', 'D38'],
     notes: candidate.usedFallback
@@ -695,7 +766,13 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     bossGate: candidate.bossGate,
     nodes: candidate.nodes,
     routes: candidate.routes,
+    ecologyFeatures: { oilPools: bossArenaOilPool ? [...oilPools, bossArenaOilPool] : oilPools },
+    bossArena: { oilPool: bossArenaOilPool, launcher: bossArenaLauncher },
+    fungusClumpCells,
+    wetlandCells,
+    encounterRoomStats: { roomCount: encounterRooms.roomCount, enemyCount: encounterRooms.enemyCount },
     trunkSpines: candidate.trunkSpines,
+
     branches: candidate.branches,
     branchTips: candidate.branchTips,
     tipContents,
@@ -784,10 +861,11 @@ function pickEncounters(
   occupancy: ContentOccupancy,
   rule: PlacementRule,
   rngSeed: number,
+  explorationTotalOverride?: number,
 ): EncounterDefinition[] {
   const rng = new SeededRng(rngSeed);
   const hostNodes = candidate.nodes.filter((node) => node.role !== 'supply');
-  const exploratory = layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
+  const exploratory = explorationTotalOverride ?? layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
   const quota = allocateByArea(hostNodes, exploratory);
   const boss = nodeByRole(candidate.nodes, 'boss');
   quota.set(boss.id, (quota.get(boss.id) ?? 0) + config.content.bossFieldEnemies);
@@ -807,6 +885,81 @@ function pickEncounters(
       repeatable: false,
     };
   });
+}
+
+/**
+ * M11（玩法与生态升级提案 §3 M11）：遭遇集中成房间——不新开几何房间，只是把 roomSize 只敌人聚簇摆在
+ * 同一个锚点附近（roomEnemySpreadTiles 格内，按落点主题抽敌人组成），让玩家一进腔就看到一群敌人。
+ * hub 腔 1-2 间、minor 腔 0-1 间（出生/Boss 腔除外）；房间锚点彼此间距 ≥ roomEnemySpreadTiles*2，
+ * 避免两个房间的敌人群黏在一起分不清。敌人落位复用 rules.enemy（体型方块、出生安全距离、跨类型占用）。
+ */
+function pickEncounterRooms(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
+  rngSeed: number,
+): { readonly encounters: EncounterDefinition[]; readonly roomCount: number; readonly enemyCount: number } {
+  const rng = new SeededRng(rngSeed);
+  const cfg = config.encounterRooms;
+  const encounters: EncounterDefinition[] = [];
+  const anchors: TilePoint[] = [];
+  let roomCount = 0;
+  for (const node of candidate.nodes) {
+    if (node.role !== 'hub' && node.role !== 'minor') continue;
+    const roomsHere = node.role === 'hub'
+      ? rng.rangeInclusive(cfg.roomsPerHub[0], cfg.roomsPerHub[1])
+      : rng.rangeInclusive(cfg.roomsPerMinor[0], cfg.roomsPerMinor[1]);
+    for (let i = 0; i < roomsHere; i += 1) {
+      const anchorCandidates: TilePoint[] = [];
+      for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles; y += 1) {
+        for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles; x += 1) {
+          const point = { xTiles: x, yTiles: y };
+          if (!canPlace(query, occupancy, point, rule)) continue;
+          if (anchors.some((a) => chebyshevTiles(a, point) < cfg.roomEnemySpreadTiles * 2)) continue;
+          anchorCandidates.push(point);
+        }
+      }
+      if (anchorCandidates.length === 0) continue;
+      const anchor = anchorCandidates[rng.intBelow(anchorCandidates.length)];
+      if (!anchor) continue;
+      anchors.push(anchor);
+      roomCount += 1;
+      const roomSize = rng.rangeInclusive(cfg.roomSize[0], cfg.roomSize[1]);
+      const theme = getThemeAt(candidate.themes, anchor.xTiles, anchor.yTiles);
+      const pool = compositionPoolFor(theme);
+      const nearby: TilePoint[] = [];
+      for (let dy = -cfg.roomEnemySpreadTiles; dy <= cfg.roomEnemySpreadTiles; dy += 1) {
+        for (let dx = -cfg.roomEnemySpreadTiles; dx <= cfg.roomEnemySpreadTiles; dx += 1) {
+          const point = { xTiles: anchor.xTiles + dx, yTiles: anchor.yTiles + dy };
+          if (!inRect(node.interior, point)) continue;
+          nearby.push(point);
+        }
+      }
+      nearby.sort((a, b) => chebyshevTiles(a, anchor) - chebyshevTiles(b, anchor));
+      let placedInRoom = 0;
+      for (let slot = 0; slot < roomSize; slot += 1) {
+        const enemyId = pickCompositionEnemy(pool, rng.next()) ?? 'glow_beetle';
+        const cell = nearby.find((point) => canPlace(query, occupancy, point, rule));
+        if (!cell) break;
+        place(occupancy, cell, rule);
+        placedInRoom += 1;
+        encounters.push({
+          encounter_id: `enc_room_${roomCount}_${slot + 1}`,
+          enemy_ids: [enemyId],
+          x_tiles: cell.xTiles,
+          y_tiles: cell.yTiles,
+          repeatable: false,
+        });
+      }
+      if (placedInRoom === 0) {
+        roomCount -= 1;
+        anchors.pop();
+      }
+    }
+  }
+  return { encounters, roomCount, enemyCount: encounters.length };
 }
 
 /** I28：交互物按面积配额落在 hub/minor 探索腔，对象按落点生态主题的权重池抽取。 */
@@ -849,8 +1002,17 @@ function pickClusteredDecorCells(
   const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
   const quota = allocateByArea(hostNodes, layerOneDensityCount(config, config.content.decorPerThousandTiles));
   const cells: TilePoint[] = [];
+  // 用户反馈修复（2026-11-27）：同类装饰点太密太扎堆（沿墙根贴在一起排成一排）。根因有两处——
+  // ①簇内直接取离簇心最近的 N 个格，窄道里这些最近格往往彼此相邻；②配额没凑够时的 scanFill
+  // 按行列栅格扫描顺序接受格子，天然逐格相邻。现在统一在 accept() 里做全局最小间距校验（切比雪夫
+  // 距离 ≥ decorMinSpacingTiles），两条路径都走这一个入口，不再分别处理。
+  const minSpacing = config.ecology.decorMinSpacingTiles;
   const accept = (point: TilePoint): boolean => {
     if (!canPlace(query, occupancy, point, rule)) return false;
+    const tooClose = cells.some(
+      (placed) => Math.max(Math.abs(placed.xTiles - point.xTiles), Math.abs(placed.yTiles - point.yTiles)) < minSpacing,
+    );
+    if (tooClose) return false;
     cells.push(place(occupancy, point, rule));
     return true;
   };
@@ -894,9 +1056,13 @@ function pickClusteredDecorCells(
         Math.abs(a.xTiles - cluster.point.xTiles) + Math.abs(a.yTiles - cluster.point.yTiles) -
         Math.abs(b.xTiles - cluster.point.xTiles) - Math.abs(b.yTiles - cluster.point.yTiles),
       );
-      for (const point of nearby.slice(0, clusterSize)) {
+      // 间距校验已统一收进 accept()（见上），这里只需按离簇心从近到远依次尝试，
+      // 挨得太近的候选会被 accept() 自己拒绝，不需要在这里重复判断。
+      let placedInCluster = 0;
+      for (const point of nearby) {
+        if (placedInCluster >= clusterSize) break;
         if (cells.length - before >= wanted) break;
-        accept(point);
+        if (accept(point)) placedInCluster += 1;
       }
     }
     const missing = wanted - (cells.length - before);
@@ -907,6 +1073,277 @@ function pickClusteredDecorCells(
     deficit -= scanFill(node, deficit);
   }
   return cells;
+}
+
+/** M3（玩法与生态升级提案 §3 M3）：单片油洼——一组相连的可走地面格。 */
+export interface OilPoolPlacement {
+  readonly cells: readonly TilePoint[];
+}
+
+/**
+ * M3：在 dark_rock 主题区域内，于 hub/minor 探索腔（不含 boss/supply）用 BFS 从随机种子格
+ * 向外长出一片连通地面格，模拟"油洼"。只要相邻地面格、离出生点够远，不做占用登记——
+ * 油洼是地表标记，不是实体内容，允许与装饰/敌人/资源点重叠（同一块地面可以既有油又站着敌人）。
+ */
+function pickOilPools(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  rngSeed: number,
+): OilPoolPlacement[] {
+  const rng = new SeededRng(rngSeed);
+  const cfg = config.ecologyFeatures.oilPools;
+  const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
+  const darkRockRegions = candidate.themes.regions.filter((region) => region.theme === 'dark_rock');
+  const used = new Set<string>();
+  const pools: OilPoolPlacement[] = [];
+  const isFloorFree = (point: TilePoint): boolean => {
+    if (used.has(`${point.xTiles},${point.yTiles}`)) return false;
+    if (!query.grid.isWalkable(point.xTiles, point.yTiles)) return false;
+    if (query.grid.cellAt(point.xTiles, point.yTiles) !== CELL_FLOOR) return false;
+    const { mask, grid } = query;
+    if (mask.length !== grid.widthTiles * grid.heightTiles) return false;
+    if (point.xTiles < 0 || point.yTiles < 0 || point.xTiles >= grid.widthTiles || point.yTiles >= grid.heightTiles) return false;
+    return mask[point.yTiles * grid.widthTiles + point.xTiles] === 1;
+  };
+  for (const region of darkRockRegions) {
+    const hostNode = hostNodes.find((node) => inRect(node.interior, region.center) || inRect(region.bounds, rectCenter(node.interior)));
+    if (!hostNode) continue;
+    const poolCount = rng.rangeInclusive(cfg.poolsPerRegion[0], cfg.poolsPerRegion[1]);
+    for (let i = 0; i < poolCount; i += 1) {
+      const candidates: TilePoint[] = [];
+      for (let y = hostNode.interior.yTiles; y < hostNode.interior.yTiles + hostNode.interior.heightTiles; y += 1) {
+        for (let x = hostNode.interior.xTiles; x < hostNode.interior.xTiles + hostNode.interior.widthTiles; x += 1) {
+          const point = { xTiles: x, yTiles: y };
+          if (!isFloorFree(point)) continue;
+          if (tileDistancePx(point, query.spawn, query.tileSize) < cfg.minDistanceFromSpawnPx) continue;
+          candidates.push(point);
+        }
+      }
+      if (candidates.length === 0) continue;
+      const seedCell = candidates[rng.intBelow(candidates.length)];
+      if (!seedCell) continue;
+      const target = rng.rangeInclusive(cfg.poolSizeTiles[0], cfg.poolSizeTiles[1]);
+      const cells: TilePoint[] = [];
+      const frontier: TilePoint[] = [seedCell];
+      const visited = new Set<string>([`${seedCell.xTiles},${seedCell.yTiles}`]);
+      while (frontier.length > 0 && cells.length < target) {
+        const current = frontier.shift();
+        if (!current) break;
+        if (!isFloorFree(current)) continue;
+        cells.push(current);
+        for (const neighbor of neighborsOf4(current)) {
+          const key = `${neighbor.xTiles},${neighbor.yTiles}`;
+          if (visited.has(key)) continue;
+          visited.add(key);
+          if (isFloorFree(neighbor)) frontier.push(neighbor);
+        }
+      }
+      // 太小的片（卡在小夹缝里长不开）直接丢弃，不计入结果，不影响生成器成败。
+      if (cells.length < Math.min(6, cfg.poolSizeTiles[0])) continue;
+      for (const cell of cells) used.add(`${cell.xTiles},${cell.yTiles}`);
+      pools.push({ cells });
+    }
+  }
+  return pools;
+}
+
+/**
+ * M9（玩法与生态升级提案 §3 M9）：在 luminous_fungus 主题区域内摆“菌丛”——每丛 3-6 个可燃对象
+ * （沿用 flammable_vine 定义与图，走 decor 占位规则：不挡路、只检锚点格、同类可重叠），丛间距
+ * ≥ clumpMinSpacingTiles（以丛心/种子格的切比雪夫距离衡量）。只在 hub/minor 探索腔内生成。
+ */
+function pickFungusClumps(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  rule: PlacementRule,
+  rngSeed: number,
+): TilePoint[] {
+  const rng = new SeededRng(rngSeed);
+  const cfg = config.ecologyFeatures.fungusClumps;
+  const hostNodes = candidate.nodes.filter((node) => node.role === 'hub' || node.role === 'minor');
+  const fungusRegions = candidate.themes.regions.filter((region) => region.theme === 'luminous_fungus');
+  const cells: TilePoint[] = [];
+  const clumpCenters: TilePoint[] = [];
+  for (const region of fungusRegions) {
+    const hostNode = hostNodes.find(
+      (node) => inRect(node.interior, region.center) || inRect(region.bounds, rectCenter(node.interior)),
+    );
+    if (!hostNode) continue;
+    const clumpCount = rng.rangeInclusive(cfg.clumpsPerRegion[0], cfg.clumpsPerRegion[1]);
+    for (let i = 0; i < clumpCount; i += 1) {
+      const seedCandidates: TilePoint[] = [];
+      for (let y = hostNode.interior.yTiles; y < hostNode.interior.yTiles + hostNode.interior.heightTiles; y += 1) {
+        for (let x = hostNode.interior.xTiles; x < hostNode.interior.xTiles + hostNode.interior.widthTiles; x += 1) {
+          const point = { xTiles: x, yTiles: y };
+          if (getThemeAt(candidate.themes, x, y) !== 'luminous_fungus') continue;
+          if (!canPlace(query, occupancy, point, rule)) continue;
+          if (clumpCenters.some((c) => chebyshevTiles(c, point) < cfg.clumpMinSpacingTiles)) continue;
+          seedCandidates.push(point);
+        }
+      }
+      if (seedCandidates.length === 0) continue;
+      const seedCell = seedCandidates[rng.intBelow(seedCandidates.length)];
+      if (!seedCell) continue;
+      const target = rng.rangeInclusive(cfg.clumpSize[0], cfg.clumpSize[1]);
+      const searchRadius = Math.ceil(Math.sqrt(target)) + 2;
+      const nearby: TilePoint[] = [];
+      for (let dy = -searchRadius; dy <= searchRadius; dy += 1) {
+        for (let dx = -searchRadius; dx <= searchRadius; dx += 1) {
+          const point = { xTiles: seedCell.xTiles + dx, yTiles: seedCell.yTiles + dy };
+          if (!inRect(hostNode.interior, point)) continue;
+          nearby.push(point);
+        }
+      }
+      nearby.sort(
+        (a, b) => chebyshevTiles(a, seedCell) - chebyshevTiles(b, seedCell) || a.yTiles - b.yTiles || a.xTiles - b.xTiles,
+      );
+      const placedInClump: TilePoint[] = [];
+      for (const point of nearby) {
+        if (placedInClump.length >= target) break;
+        if (!canPlace(query, occupancy, point, rule)) continue;
+        placedInClump.push(place(occupancy, point, rule));
+      }
+      if (placedInClump.length === 0) continue;
+      cells.push(...placedInClump);
+      clumpCenters.push(seedCell);
+    }
+  }
+  return cells;
+}
+
+/**
+ * M10（玩法与生态升级提案 §3 M10）：把 underground_water 主题内、距水（distToWater 的 4 邻域 BFS
+ * 格距离）≤ wetlandDistanceTiles 的可走地面格标成湿地。地表标记不是实体——不占 ContentOccupancy，
+ * 允许与装饰/敌人/资源点重叠（与 pickOilPools 的处理方式一致），因此不需要 RNG，纯按主题+距离确定性生成。
+ * 不限制在 hub/minor 节点矩形内部——underground_water 主题常年贴着湖岸/水道生长，大半落在节点之间的
+ * 自然洞穴/通道里，若照搬 pickOilPools/pickFungusClumps 只扫 node.interior 会几乎扫不到（已实测：
+ * 某 seed 下该主题格 minDist=2 但限定节点矩形后一个湿地格都生成不出来），所以这里扫全图地面格。
+ */
+function pickWetlandCells(config: LayerOneMapConfig, candidate: Candidate, query: PlacementQuery): TilePoint[] {
+  const cfg = config.ecologyFeatures.wetland;
+  const cells: TilePoint[] = [];
+  for (let y = 0; y < query.grid.heightTiles; y += 1) {
+    for (let x = 0; x < query.grid.widthTiles; x += 1) {
+      if (getThemeAt(candidate.themes, x, y) !== 'underground_water') continue;
+      if (query.grid.cellAt(x, y) !== CELL_FLOOR) continue;
+      if (!query.grid.isWalkable(x, y)) continue;
+      const distance = candidate.distToWater.distanceAt(x, y);
+      if (distance < 0 || distance > cfg.wetlandDistanceTiles) continue;
+      cells.push({ xTiles: x, yTiles: y });
+    }
+  }
+  return cells;
+}
+
+/**
+ * M4（玩法与生态升级提案 §3 M4，解决 I50）：Boss 腔保证生成一片油池——不管地图上随机摆的 hub/minor 油洼是否
+ * 落到 Boss 腔（`pickOilPools` 按设计排除了 boss 节点），都单独 BFS 长出一片，紧贴 Boss 落点 5×5 体型方块的
+ * 外缘（`footprintTiles.boss` 半径+1 起）向外扩散，并避开出口 `footprintTiles.exit` 方块，避免油池堵住出口。
+ * 腔体太小长不出目标片数的一半时放弃（返回 null），由上层按旧状态产出地图，不阻断整局生成。
+ */
+function pickBossArenaOilPool(
+  config: LayerOneMapConfig,
+  _candidate: Candidate,
+  query: PlacementQuery,
+  bossNode: LayerOneNodeResult,
+  bossSpawn: TilePoint,
+  exit: TilePoint,
+  rngSeed: number,
+): OilPoolPlacement | null {
+  const rng = new SeededRng(rngSeed);
+  const cfg = config.bossArena;
+  const bossRadius = config.placement.footprintTiles.boss;
+  const exitRadius = config.placement.footprintTiles.exit;
+  const isBlocked = (point: TilePoint): boolean =>
+    chebyshevTiles(point, bossSpawn) <= bossRadius || chebyshevTiles(point, exit) <= exitRadius;
+  const isFloorFree = (point: TilePoint): boolean => {
+    const { mask, grid } = query;
+    if (point.xTiles < 0 || point.yTiles < 0 || point.xTiles >= grid.widthTiles || point.yTiles >= grid.heightTiles) return false;
+    if (!grid.isWalkable(point.xTiles, point.yTiles)) return false;
+    if (grid.cellAt(point.xTiles, point.yTiles) !== CELL_FLOOR) return false;
+    if (mask.length !== grid.widthTiles * grid.heightTiles) return false;
+    return mask[point.yTiles * grid.widthTiles + point.xTiles] === 1;
+  };
+  // 种子格：紧贴 Boss 体型方块外一圈（朝出生方向的一侧边缘延伸 3-4 格，近似用「刚好出方块」的环代替）。
+  const seedCandidates: TilePoint[] = [];
+  for (let y = bossNode.interior.yTiles; y < bossNode.interior.yTiles + bossNode.interior.heightTiles; y += 1) {
+    for (let x = bossNode.interior.xTiles; x < bossNode.interior.xTiles + bossNode.interior.widthTiles; x += 1) {
+      const point = { xTiles: x, yTiles: y };
+      if (isBlocked(point)) continue;
+      if (!isFloorFree(point)) continue;
+      if (chebyshevTiles(point, bossSpawn) > bossRadius + 1) continue;
+      seedCandidates.push(point);
+    }
+  }
+  if (seedCandidates.length === 0) return null;
+  const seedCell = seedCandidates[rng.intBelow(seedCandidates.length)];
+  if (!seedCell) return null;
+  const target = rng.rangeInclusive(cfg.oilPoolTiles[0], cfg.oilPoolTiles[1]);
+  const cells: TilePoint[] = [];
+  const frontier: TilePoint[] = [seedCell];
+  const visited = new Set<string>([`${seedCell.xTiles},${seedCell.yTiles}`]);
+  while (frontier.length > 0 && cells.length < target) {
+    const current = frontier.shift();
+    if (!current) break;
+    if (isBlocked(current) || !isFloorFree(current)) continue;
+    cells.push(current);
+    for (const neighbor of neighborsOf4(current)) {
+      const key = `${neighbor.xTiles},${neighbor.yTiles}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      if (!isBlocked(neighbor) && isFloorFree(neighbor)) frontier.push(neighbor);
+    }
+  }
+  if (cells.length < Math.max(4, Math.floor(cfg.oilPoolTiles[0] / 2))) return null;
+  return { cells };
+}
+
+/**
+ * M4：Boss 腔预置场地投射器——落在腔内「到 Boss 落点 `launcherDistanceTiles` 格、视线畅通」的地面格上，
+ * 不占出口/Boss 方块。只找格子不登记 ContentOccupancy（场地固定机关，GameScene 侧单独标记 siteFixed，
+ * 不走玩家投射器的 E 回收/库存路径，见 §3 M4 第 2 点）。候选为空时返回 null，不阻断整局生成。
+ */
+function pickBossArenaLauncher(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  bossSpawn: TilePoint,
+  rngSeed: number,
+): TilePoint | null {
+  const rng = new SeededRng(rngSeed);
+  const cfg = config.bossArena;
+  const bossNode = nodeByRole(candidate.nodes, 'boss');
+  const [minD, maxD] = cfg.launcherDistanceTiles;
+  const candidates: TilePoint[] = [];
+  for (let y = bossNode.interior.yTiles; y < bossNode.interior.yTiles + bossNode.interior.heightTiles; y += 1) {
+    for (let x = bossNode.interior.xTiles; x < bossNode.interior.xTiles + bossNode.interior.widthTiles; x += 1) {
+      const point = { xTiles: x, yTiles: y };
+      if (!query.grid.isWalkable(point.xTiles, point.yTiles)) continue;
+      if (query.grid.cellAt(point.xTiles, point.yTiles) !== CELL_FLOOR) continue;
+      const distanceTiles = Math.hypot(point.xTiles - bossSpawn.xTiles, point.yTiles - bossSpawn.yTiles);
+      if (distanceTiles < minD || distanceTiles > maxD) continue;
+      if (cfg.requireLineOfSight && !hasLineOfSight(query.grid, point, bossSpawn)) continue;
+      candidates.push(point);
+    }
+  }
+  if (candidates.length === 0) return null;
+  return candidates[rng.intBelow(candidates.length)] ?? null;
+}
+
+function chebyshevTiles(a: TilePoint, b: TilePoint): number {
+  return Math.max(Math.abs(a.xTiles - b.xTiles), Math.abs(a.yTiles - b.yTiles));
+}
+
+function neighborsOf4(point: TilePoint): TilePoint[] {
+  return [
+    { xTiles: point.xTiles + 1, yTiles: point.yTiles },
+    { xTiles: point.xTiles - 1, yTiles: point.yTiles },
+    { xTiles: point.xTiles, yTiles: point.yTiles + 1 },
+    { xTiles: point.xTiles, yTiles: point.yTiles - 1 },
+  ];
 }
 
 function decorDefinitionFor(candidate: Candidate, point: TilePoint, rng: SeededRng): string {

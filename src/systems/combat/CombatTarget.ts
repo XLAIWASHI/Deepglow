@@ -309,6 +309,13 @@ export class CombatTarget {
     if (this.baseTint !== undefined) this.sprite.setTint(this.baseTint);
   }
 
+  /** M7：覆盖性 tint（如冰块）用 setTintFill 整体替换像素色（乘法 tint 在高饱和原色精灵上几乎看不出变化），
+   * 结束时安全恢复到 baseTint（桃金 tint 等），不是裸 clearTint。 */
+  setOverlayTint(color: number | null): void {
+    if (color === null) this.restoreTint();
+    else this.sprite.setTintFill(color);
+  }
+
   /**
    * 重绘头顶血条：外描边 + 底槽 + 按 hp/maxHp 比例填充的色块（不画名字）。
    * 始终显示一条血条（哪怕满血）——训练靶/敌人出生或复活时一律可见，不做"满血隐藏"，

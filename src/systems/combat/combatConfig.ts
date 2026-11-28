@@ -17,8 +17,9 @@ export const ENEMY_BEHAVIOR_CONFIG = {
     diveTriggerPx: 96,
     /** 悬停蓄力 450ms（沿用旧 windup）。 */
     windupMs: 450,
-    /** 俯冲 350ms、2.2 倍速（沿用旧 dash）。 */
-    diveMs: 350,
+    /** M6（玩法与生态升级提案 §3 M6）：俯冲 500ms（原 350ms）、2.2 倍速——
+     * 俯冲距离 = speed×diveSpeedMultiplier×diveMs ≈ 52×2.2×0.5 ≈ 57px（原约 40px），让「侧身躲开让它撞墙」可操作。 */
+    diveMs: 500,
     diveSpeedMultiplier: 2.2,
     /** 恢复 800ms（沿用旧 recover）。 */
     recoverMs: 800,
@@ -59,6 +60,8 @@ export const ENEMY_WINDOWS = {
     windup: { hittable: true, contact: false },
     dash: { hittable: true, contact: true },
     recover: { hittable: true, contact: false },
+    /** M6：撞墙/撞重物翻倒——原地、可受击、无接触伤害（受击伤害额外乘 ENEMY_WEAKNESS_CONFIG.glow_beetle.stunnedDamageTaken）。 */
+    stunned: { hittable: true, contact: false },
   },
   green_slime: {
     squash: { hittable: true, contact: true },
@@ -71,6 +74,10 @@ export const ENEMY_WINDOWS = {
     emerge: { hittable: false, contact: false },
     strike: { hittable: true, contact: true },
     recover: { hittable: true, contact: false },
+    /** M8：被爆炸/落地冲击震出——强制出土、可受击、无接触伤害（这一下本身不扣血，之后的伤害正常）。 */
+    stunned: { hittable: true, contact: false },
+    /** M8：脚下浅水/湿地钻不进，改地面爬行——可受击、无接触伤害（到近处转 strike 才有接触伤害）。 */
+    crawl: { hittable: true, contact: false },
   },
 } as const;
 
@@ -102,4 +109,56 @@ export const BOSS_ATTACK_CONFIG = {
 export const FIRE_HAZARD_CONFIG = {
   damagePerTick: 3,
   intervalMs: 500,
+} as const;
+
+/**
+ * M5（玩法与生态升级提案 §3 M5 / 用户 §6 第 3 问裁定「20%，有破甲窗口」）：Boss 第二阶段骨甲。
+ * 骨甲存在时 melee/projectile 伤害 ×weaponMultiplier，不扣耐久；rule/fire 全额扣 HP 且同样数值扣耐久；
+ * 耐久归零进入硬直 staggerMs（行为脑暂停）与全伤窗口 brokenWindowMs，到期骨甲满耐久重生。
+ */
+export const BOSS_ARMOR_CONFIG = {
+  weaponMultiplier: 0.2,
+  armorMax: 40,
+  staggerMs: 1_200,
+  brokenWindowMs: 6_000,
+} as const;
+
+/**
+ * M6/M7/M8（玩法与生态升级提案 §3 / 用户 §6 第 6 问裁定）：三种普通敌人的弱点反应集中工程值。
+ * 本轮先落地 M6（glow_beetle）；green_slime（M7）、burrowing_worm（M8）字段在实施对应条目时补充。
+ */
+export const ENEMY_WEAKNESS_CONFIG = {
+  glow_beetle: {
+    frontHalfAngleDeg: 60,
+    stunMs: 1_500,
+    stunnedDamageTaken: 1.5,
+    crashMinItemMass: 2,
+  },
+  /**
+   * M7（史莱姆冻住成可推冰块、怕火）：`frozenDurationScale` 乘在史莱姆本身解析出的冻结时长上
+   * （基准 `INTERACTION_PLACEHOLDERS.frozenDurationMs` 2400ms，含冰瓶等冷量换算后的结果，2400→3600ms）；
+   * `pushImpulseScale` 乘在冰块受到的冲量换算速度上；`slideFriction` 是每秒速度衰减系数（复用
+   * `calculators.rollingStep` 的指数衰减手法，不是新的物理模型）；`shatterSpeed`/`hitSpeed` 是像素/秒速度门槛。
+   */
+  green_slime: {
+    frozenDurationScale: 1.5,
+    pushImpulseScale: 4,
+    slideFriction: 0.15,
+    shatterSpeed: 120,
+    hitSpeed: 60,
+    fireWeakness: 2,
+  },
+  /**
+   * M8（蠕虫：爆炸/落地冲击震出、浅水钻不进）：`quakeRadiusPx` 是爆炸震出半径；`quakeLandingRadiusPx`/
+   * `quakeMinLandingImpulse` 是道具落地冲量震出的半径与门槛（§6.1 mass×|vz|，保龄球弹簧落地实测 480 远超门槛）；
+   * `stunMs` 复用同一套 `EnemyBrain.stun()`；`crawlSpeedScale` 是钻不进时改地面爬行的速度倍率。
+   * 湿地判定（M10）本轮未实现，只接了浅水；`canBurrowAt` 回调预留了湿地接入点。
+   */
+  burrowing_worm: {
+    quakeRadiusPx: 64,
+    quakeLandingRadiusPx: 48,
+    quakeMinLandingImpulse: 300,
+    stunMs: 1_500,
+    crawlSpeedScale: 0.7,
+  },
 } as const;

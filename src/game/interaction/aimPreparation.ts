@@ -7,6 +7,8 @@
  * - Esc 先取消预备；打开背包/暂停、死亡、重开、退出都取消；取消不扣数。
  * - 预备中切换快捷格不偷换已锁定道具：必须取消后重新选定。
  * - 不依赖按住时长与 mouseup（废弃旧「按住 220ms 才慢动作、1.2s 自动结束」方案，I37 随之不再影响右键）。
+ *
+ * M0（修 I52）：本文件也放出手点碰撞重叠的纯几何判定，供 GameScene.firstThrowBlocker 调用、可单测。
  */
 
 /** UIScene 按 Esc 时请求 GameScene 取消预备的 game 级事件（Esc 先取消预备，不打开暂停）。 */
@@ -101,4 +103,26 @@ export class AimPreparation {
     this.current = null;
     return lock;
   }
+}
+
+export interface Vector2Like {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * M0（修 I52）：出手点到候选点（相对位移 dx/dy）沿瞄准方向 aim 的最近碰撞距离。
+ * 出手点本身若已落在命中半径 hitRadius 的圆内（重叠），直接返回 0（当场碰撞）——
+ * 不能只看 along 的正负，重叠时 along 可能因候选点在出手点「侧后方」而 ≤ 0，被常规早退误判为「不挡」。
+ * 不构成阻挡（或比 currentBest 更远）时原样返回 currentBest。
+ */
+export function throwBlockDistance(dx: number, dy: number, aim: Vector2Like, hitRadius: number, currentBest: number): number {
+  const overlapDistSq = dx * dx + dy * dy;
+  if (overlapDistSq <= hitRadius * hitRadius) return 0;
+  const along = dx * aim.x + dy * aim.y;
+  if (along <= 0 || along - hitRadius > currentBest) return currentBest;
+  const perp = Math.abs(dx * aim.y - dy * aim.x);
+  if (perp > hitRadius) return currentBest;
+  const entry = Math.max(0, along - Math.sqrt(hitRadius * hitRadius - perp * perp));
+  return entry < currentBest ? entry : currentBest;
 }

@@ -248,6 +248,71 @@ export interface EcologyConfig {
   readonly themeNoiseAmplitude: number;
   readonly decorClusterRadiusTiles: readonly [number, number];
   readonly decorClusterSize: readonly [number, number];
+  /**
+   * 用户反馈修复（2026-11-27）：同一簇内相邻装饰点的最小切比雪夫间距（格）。
+   * 之前 pickClusteredDecorCells 按离簇心最近优先选格，没有间距限制，墙根窄道里会选出贴在一起的一长排晶簇；
+   * 现在同簇内新选格必须离已选格 ≥ 此距离，强制在候选格范围内分散开。
+   */
+  readonly decorMinSpacingTiles: number;
+}
+
+/** M3（玩法与生态升级提案 §3 M3）：油洼/渗油岩缝的生成器摆放参数。 */
+export interface OilPoolPlacementConfig {
+  /** 每个 dark_rock 主题区域尝试生成的油洼片数区间。 */
+  readonly poolsPerRegion: readonly [number, number];
+  /** 单片油洼的目标地面格数区间（连通地面格的 BFS 生长目标）。 */
+  readonly poolSizeTiles: readonly [number, number];
+  /** 离出生点的最小像素距离；油洼种子格必须满足。 */
+  readonly minDistanceFromSpawnPx: number;
+}
+
+/** M3+：生成器摆放的生态元素集中配置（油洼/M9 菌丛/M10 湿地未来可挂同一处）。 */
+export interface EcologyFeaturesConfig {
+  readonly oilPools: OilPoolPlacementConfig;
+  /** M9（玩法与生态升级提案 §3 M9）：菌丛摆放——菌林主题每区域成丛的可燃对象（沿用 flammable_vine 定义与图）。 */
+  readonly fungusClumps: FungusClumpPlacementConfig;
+  /** M10（玩法与生态升级提案 §3 M10）：湿地格摆放——距水 ≤ wetlandDistanceTiles 的地下水域主题可走地面格。 */
+  readonly wetland: WetlandPlacementConfig;
+}
+
+/** M9：可燃菌丛摆放参数。 */
+export interface FungusClumpPlacementConfig {
+  /** 每个 luminous_fungus 主题区域尝试生成的菌丛数量区间。 */
+  readonly clumpsPerRegion: readonly [number, number];
+  /** 单丛包含的可燃对象数量区间。 */
+  readonly clumpSize: readonly [number, number];
+  /** 丛心（种子格）之间的最小切比雪夫间距（格）。 */
+  readonly clumpMinSpacingTiles: number;
+}
+
+/** M10：湿地格摆放参数（反应倍率见 ECOLOGY_REACTION_CONFIG.wetland）。 */
+export interface WetlandPlacementConfig {
+  /** 湿地占据的地下水域主题格：距水 ≤ 此距离（格，沿用 distToWater 的 4 邻域 BFS 距离）且可走才标记。 */
+  readonly wetlandDistanceTiles: number;
+}
+
+/** M11（玩法与生态升级提案 §3 M11）：遭遇集中成房间——把部分散落单只遭遇改成按主题配敌人的聚簇。 */
+export interface EncounterRoomsConfig {
+  /** 每个 hub 腔尝试生成的遭遇房间数量区间。 */
+  readonly roomsPerHub: readonly [number, number];
+  /** 每个 minor 腔尝试生成的遭遇房间数量区间（下限可以是 0）。 */
+  readonly roomsPerMinor: readonly [number, number];
+  /** 单个房间的敌人数量区间。 */
+  readonly roomSize: readonly [number, number];
+  /** 房间内敌人散布半径（格，切比雪夫），敌人都落在房间锚点这个半径内。 */
+  readonly roomEnemySpreadTiles: number;
+  /** 房间吸纳剩余敌人预算之后，散落单只遭遇的数量上限（不再按面积线性增长）。 */
+  readonly scatteredEncounters: number;
+}
+
+/** M4（玩法与生态升级提案 §3 M4，解决 I50）：Boss 腔保证油池 + 预置场地投射器。 */
+export interface BossArenaConfig {
+  /** Boss 腔保证生成的油池目标地面格数区间（独立于 ecologyFeatures.oilPools 的 hub/minor 片）。 */
+  readonly oilPoolTiles: readonly [number, number];
+  /** 场地投射器到 Boss 落点的目标距离区间（格）。 */
+  readonly launcherDistanceTiles: readonly [number, number];
+  /** 场地投射器是否要求到 Boss 落点的格子视线畅通（hasLineOfSight）。 */
+  readonly requireLineOfSight: boolean;
 }
 
 /** 内容密度按地图面积推导，因此换尺寸不需要换一批常量。 */
@@ -380,7 +445,13 @@ export interface LayerOneMapConfig {
   readonly caveRelaxation: CaveRelaxationConfig;
   readonly ecology: EcologyConfig;
   readonly enemies: EnemyDistribution;
+  /** M3+：生态元素摆放（油洼等），与 `ecology`（纯地表视觉）分开，专供玩法反应系统消费。 */
+  readonly ecologyFeatures: EcologyFeaturesConfig;
   readonly placement: ContentPlacementConfig;
+  /** M4：Boss 腔保证油池 + 预置场地投射器（解决 I50）。 */
+  readonly bossArena: BossArenaConfig;
+  /** M11：遭遇集中成房间（按主题配敌人的聚簇）。 */
+  readonly encounterRooms: EncounterRoomsConfig;
   readonly interactables: InteractableConfig;
   readonly specialEnemy: SpecialEnemyConfig;
   readonly maxAttempts: number;
@@ -598,6 +669,40 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
     themeNoiseAmplitude: 0.22,
     decorClusterRadiusTiles: [2, 4],
     decorClusterSize: [2, 4],
+    // 用户反馈修复（2026-11-27）：同簇内装饰点至少隔 2 格（切比雪夫），不再贴在一起排成一排。
+    decorMinSpacingTiles: 2,
+  },
+  ecologyFeatures: {
+    // 提案 §3 M3 建议初始工程值：岩穴主题每区域 1-2 片、每片 12-30 格，离出生点 ≥260px。
+    oilPools: {
+      poolsPerRegion: [1, 2],
+      poolSizeTiles: [12, 30],
+      minDistanceFromSpawnPx: 260,
+    },
+    // 提案 §3 M9 建议初始工程值：菌林主题每区域 2-4 丛、每丛 3-6 个，丛间距 ≥ 8 格。
+    fungusClumps: {
+      clumpsPerRegion: [2, 4],
+      clumpSize: [3, 6],
+      clumpMinSpacingTiles: 8,
+    },
+    // 提案 §3 M10 建议初始工程值：mapConfig.ecologyFeatures.wetland.wetlandDistanceTiles 3。
+    wetland: {
+      wetlandDistanceTiles: 3,
+    },
+  },
+  // 提案 §3 M4 建议初始工程值：Boss 腔保证油池 14-24 格、投射器距 Boss 落点 6-9 格、要求视线畅通。
+  bossArena: {
+    oilPoolTiles: [14, 24],
+    launcherDistanceTiles: [6, 9],
+    requireLineOfSight: true,
+  },
+  // 提案 §3 M11 建议初始工程值：hub 1-2 个房间、minor 0-1 个，单房间 3-5 只敌人，散布半径 3 格，散落遭遇上限 12。
+  encounterRooms: {
+    roomsPerHub: [1, 2],
+    roomsPerMinor: [0, 1],
+    roomSize: [3, 5],
+    roomEnemySpreadTiles: 3,
+    scatteredEncounters: 12,
   },
   enemies: {
     enemyIds: ['glow_beetle', 'green_slime', 'burrowing_worm'],
@@ -682,6 +787,9 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   validateNoise(config.noise);
   validateCaveRelaxation(config.caveRelaxation);
   validateEcology(config.ecology);
+  validateEcologyFeatures(config.ecologyFeatures);
+  validateBossArena(config.bossArena);
+  validateEncounterRooms(config.encounterRooms);
   if (config.enemies.enemyIds.length === 0) throw new LayerOneMapConfigError('敌人分布缺少 enemyIds');
   validatePlacement(config.placement);
   validateInteractables(config.interactables);
@@ -974,6 +1082,63 @@ function validateEcology(ecology: EcologyConfig): void {
   }
   requireSizeRange(ecology.decorClusterRadiusTiles, 'ecology.decorClusterRadiusTiles');
   requireSizeRange(ecology.decorClusterSize, 'ecology.decorClusterSize');
+  if (!Number.isInteger(ecology.decorMinSpacingTiles) || ecology.decorMinSpacingTiles < 0 || ecology.decorMinSpacingTiles > ecology.decorClusterRadiusTiles[1]) {
+    throw new LayerOneMapConfigError('decorMinSpacingTiles 必须是 0..decorClusterRadiusTiles[1] 的整数');
+  }
+}
+
+function validateEcologyFeatures(features: EcologyFeaturesConfig): void {
+  const pools = features.oilPools;
+  requireCountRange(pools.poolsPerRegion, 'ecologyFeatures.oilPools.poolsPerRegion');
+  requireSizeRange(pools.poolSizeTiles, 'ecologyFeatures.oilPools.poolSizeTiles');
+  if (pools.poolSizeTiles[0] < 1) {
+    throw new LayerOneMapConfigError('ecologyFeatures.oilPools.poolSizeTiles 下限至少 1');
+  }
+  if (!Number.isFinite(pools.minDistanceFromSpawnPx) || pools.minDistanceFromSpawnPx < 0) {
+    throw new LayerOneMapConfigError('ecologyFeatures.oilPools.minDistanceFromSpawnPx 必须是非负数');
+  }
+  const fungus = features.fungusClumps;
+  requireCountRange(fungus.clumpsPerRegion, 'ecologyFeatures.fungusClumps.clumpsPerRegion');
+  requireSizeRange(fungus.clumpSize, 'ecologyFeatures.fungusClumps.clumpSize');
+  if (fungus.clumpSize[0] < 1) {
+    throw new LayerOneMapConfigError('ecologyFeatures.fungusClumps.clumpSize 下限至少 1');
+  }
+  if (fungus.clumpMinSpacingTiles < 0) {
+    throw new LayerOneMapConfigError('ecologyFeatures.fungusClumps.clumpMinSpacingTiles 不能为负');
+  }
+  const wetland = features.wetland;
+  if (!Number.isInteger(wetland.wetlandDistanceTiles) || wetland.wetlandDistanceTiles < 0) {
+    throw new LayerOneMapConfigError('ecologyFeatures.wetland.wetlandDistanceTiles 必须是非负整数');
+  }
+}
+
+function validateBossArena(arena: BossArenaConfig): void {
+  requireSizeRange(arena.oilPoolTiles, 'bossArena.oilPoolTiles');
+  if (arena.oilPoolTiles[0] < 1) {
+    throw new LayerOneMapConfigError('bossArena.oilPoolTiles 下限至少 1');
+  }
+  requireSizeRange(arena.launcherDistanceTiles, 'bossArena.launcherDistanceTiles');
+  if (arena.launcherDistanceTiles[0] < 1) {
+    throw new LayerOneMapConfigError('bossArena.launcherDistanceTiles 下限至少 1');
+  }
+  if (typeof arena.requireLineOfSight !== 'boolean') {
+    throw new LayerOneMapConfigError('bossArena.requireLineOfSight 必须是布尔值');
+  }
+}
+
+function validateEncounterRooms(rooms: EncounterRoomsConfig): void {
+  requireCountRange(rooms.roomsPerHub, 'encounterRooms.roomsPerHub');
+  requireCountRange(rooms.roomsPerMinor, 'encounterRooms.roomsPerMinor');
+  requireSizeRange(rooms.roomSize, 'encounterRooms.roomSize');
+  if (rooms.roomSize[0] < 1) {
+    throw new LayerOneMapConfigError('encounterRooms.roomSize 下限至少 1');
+  }
+  if (rooms.roomEnemySpreadTiles < 0) {
+    throw new LayerOneMapConfigError('encounterRooms.roomEnemySpreadTiles 不能为负');
+  }
+  if (!Number.isInteger(rooms.scatteredEncounters) || rooms.scatteredEncounters < 0) {
+    throw new LayerOneMapConfigError('encounterRooms.scatteredEncounters 必须是非负整数');
+  }
 }
 
 function validatePlacement(placement: ContentPlacementConfig): void {

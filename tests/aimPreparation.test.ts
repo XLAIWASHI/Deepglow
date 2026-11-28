@@ -3,6 +3,7 @@ import {
   AimPreparation,
   aimEntryRejection,
   aimModeOf,
+  throwBlockDistance,
   type AimLock,
 } from '../src/game/interaction/aimPreparation';
 import { ITEM_CATALOG } from '../src/game/inventory/defaultInventory';
@@ -100,5 +101,33 @@ describe('I17 能否进入预备', () => {
     const tonic = ITEM_CATALOG.get('healing_tonic');
     expect(tonic).toBeDefined();
     if (tonic) expect(aimModeOf({ useMode: tonic.use.mode, tags: tonic.tags })).toBeNull();
+  });
+});
+
+describe('M0（修 I52）throwBlockDistance：出手点与目标重叠', () => {
+  const aimUp = { x: 0, y: -1 };
+
+  it('候选点在出手点正前方、不重叠：按原有射线公式截断', () => {
+    // 候选点在正前方 20px，命中半径 12：entry = 20 - 12 = 8。
+    expect(throwBlockDistance(0, -20, aimUp, 12, 160)).toBeCloseTo(8, 5);
+  });
+
+  it('候选点与出手点重叠（距离 ≤ 命中半径）：无论 along 正负都立即判定为 0', () => {
+    // 侧后方 5px（沿瞄准方向的投影为负），但整体距离 5 < 命中半径 12 → 重叠，必须立即碰撞。
+    expect(throwBlockDistance(5, 2, aimUp, 12, 160)).toBe(0);
+    // 刚好位于出手点（教学复现场景：训练靶与出手点几乎同一位置）。
+    expect(throwBlockDistance(0, 0, aimUp, 12, 160)).toBe(0);
+  });
+
+  it('候选点在出手点正后方、不重叠：不构成阻挡，原样返回 currentBest', () => {
+    expect(throwBlockDistance(0, 20, aimUp, 12, 160)).toBe(160);
+  });
+
+  it('候选点侧向偏移超过命中半径：不构成阻挡', () => {
+    expect(throwBlockDistance(30, -20, aimUp, 12, 160)).toBe(160);
+  });
+
+  it('不会让已经更近的阻挡变远：entry ≥ currentBest 时保留 currentBest', () => {
+    expect(throwBlockDistance(0, -50, aimUp, 12, 10)).toBe(10);
   });
 });

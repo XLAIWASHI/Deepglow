@@ -1,4 +1,5 @@
 import { DEMO_PROGRESSION_CONFIG, DEMO_REWARD_IDS } from './demoConfig';
+import { KillCreditTracker } from './killCredit';
 
 export interface CraftResult {
   ok: boolean;
@@ -30,6 +31,8 @@ export class RunProgress {
   bossDefeated = false;
   exitActive = false;
 
+  /** M1：道具/环境击杀与连锁加分判定，见 killCredit.ts。 */
+  readonly killCredit = new KillCreditTracker();
   private readonly claimedRewardIds = new Set<string>();
   private craftedCounts: Record<string, number> = {};
 
@@ -54,9 +57,14 @@ export class RunProgress {
     this.exitActive = false;
     this.claimedRewardIds.clear();
     this.craftedCounts = {};
+    this.killCredit.reset();
   }
 
-  awardKill(enemyId: string): number {
+  /**
+   * M1：multiplier 由调用方按 killCredit.resolveKillMultiplier 的结果传入（默认 1＝无加成）。
+   * Boss 不参与倍率，固定走 defeatBoss()。结果向下取整。
+   */
+  awardKill(enemyId: string, multiplier = 1): number {
     if (enemyId === BOSS_ENEMY_ID) return this.defeatBoss();
 
     const reward = DEMO_PROGRESSION_CONFIG.killPoints[
@@ -64,10 +72,10 @@ export class RunProgress {
     ];
     // typeof 同时拦住原型链上的名称（例如 toString），未知 ID 不计击杀。
     if (typeof reward !== 'number') return 0;
-
-    this.points += reward;
+    const finalReward = Math.floor(reward * multiplier);
+    this.points += finalReward;
     this.kills += 1;
-    return reward;
+    return finalReward;
   }
 
   collectResource(): number {

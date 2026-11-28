@@ -7,6 +7,15 @@ export interface BossHudSnapshot {
   id: string;
   hp: number;
   maxHp: number;
+  /** M5：第二阶段骨甲（阶段 1 恒为 null，HUD 不显示骨甲行）。 */
+  armor: BossArmorHudSnapshot | null;
+}
+
+export interface BossArmorHudSnapshot {
+  state: 'armored' | 'broken';
+  durability: number;
+  armorMax: number;
+  staggered: boolean;
 }
 
 export interface SettlementHudData {
@@ -135,7 +144,21 @@ export function bossHudSnapshot(value: unknown): BossHudSnapshot | null {
   if (!Number.isFinite(hp) || !Number.isFinite(maxHp) || maxHp <= 0 || hp <= 0) return null;
   if (candidate.alive === false || candidate.active !== true) return null;
   const id = typeof candidate.id === 'string' ? candidate.id : 'boss';
-  return { id, hp, maxHp };
+  return { id, hp, maxHp, armor: parseBossArmorHud(candidate.armor) };
+}
+
+/** M5：只消费 registry 的公开形状；state 为 'none' 或形状不符时不显示骨甲行。 */
+function parseBossArmorHud(value: unknown): BossArmorHudSnapshot | null {
+  if (value === null || typeof value !== 'object') return null;
+  const candidate = value as Record<string, unknown>;
+  const state = candidate.state;
+  if (state !== 'armored' && state !== 'broken') return null;
+  const durability = candidate.durability;
+  const armorMax = candidate.armorMax;
+  if (typeof durability !== 'number' || typeof armorMax !== 'number') return null;
+  if (!Number.isFinite(durability) || !Number.isFinite(armorMax) || armorMax <= 0) return null;
+  const staggered = candidate.staggered === true;
+  return { state, durability: Math.max(0, durability), armorMax, staggered };
 }
 
 export function settlementHudData(

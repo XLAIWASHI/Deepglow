@@ -40,6 +40,18 @@ export interface MapStateInit {
   timers: Array<{ state_id: string; remaining_ms: number }>;
 }
 
+/**
+ * M3+（玩法与生态升级提案 §3）：生成器播种的生态元素，供 GameScene 在关卡加载时接入
+ * SurfaceGrid/OilFireField/ObjectFireSpread。只记落点，不含运行时状态。
+ */
+export interface EcologyFeaturePlacement {
+  readonly oil_pools: readonly { readonly cells: readonly TilePoint[] }[];
+  /** M4：Boss 腔保证生成的场地投射器落点（场地固定机关，不进库存，不可 E 回收）。 */
+  readonly boss_arena?: { readonly launcher: TilePoint | null };
+  /** M10：湿地格（距水 ≤ wetlandDistanceTiles 的地下水域主题可走地面格，静态不蒸发）。 */
+  readonly wetland?: { readonly cells: readonly TilePoint[] };
+}
+
 export interface LevelDefinition extends DesignProvenance {
   id: string;
   biome: Biome;
@@ -58,6 +70,8 @@ export interface LevelDefinition extends DesignProvenance {
   supply_points: SupplyPoint[];
   random_points: RandomPointGroup[];
   initial_map_state: MapStateInit;
+  /** M3+：可选字段，旧关卡/测试 fixture 不带这个字段时视为没有生态元素。 */
+  ecology_features?: EcologyFeaturePlacement;
 }
 
 export type LevelFile = ConfigFile<LevelDefinition>;

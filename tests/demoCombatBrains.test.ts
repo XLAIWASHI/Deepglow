@@ -292,6 +292,54 @@ describe('正式敌人行为脑（I26：阶段、预警锁定与受击/接触窗
   });
 });
 
+describe('M6/M8：EnemyBrain.stun() 外部触发 stunned（甲虫翻倒/蠕虫震出）', () => {
+  it('甲虫 dash 中被 stun：立即进入 stunned，可受击、无接触伤害、速度清零', () => {
+    const brain = new EnemyBrain('glow_beetle');
+    brain.reset(0, 0);
+    enemyStep(brain, ENEMY_BEHAVIOR_CONFIG.glowBeetle.approachMaxMs + ENEMY_BEHAVIOR_CONFIG.glowBeetle.windupMs + 1, { x: 1000, y: 0 });
+    expect(brain.action).toBe('dash');
+    brain.stun(1_500);
+    const snap = enemyStep(brain, 0, { x: 1000, y: 0 });
+    expect(snap).toMatchObject({ action: 'stunned', vx: 0, vy: 0, hittable: true, contactDamage: false });
+  });
+
+  it('甲虫 stunned 持续 stunMs 后回到 approach', () => {
+    const brain = new EnemyBrain('glow_beetle');
+    brain.reset(0, 0);
+    brain.stun(1_500);
+    expect(enemyStep(brain, 1_499, { x: 1000, y: 0 }).action).toBe('stunned');
+    expect(enemyStep(brain, 1, { x: 1000, y: 0 }).action).toBe('approach');
+  });
+
+  it('已经 stunned 时再次 stun 不重置已过去的时长（不会被同一波多次碰撞无限叠加）', () => {
+    const brain = new EnemyBrain('glow_beetle');
+    brain.reset(0, 0);
+    brain.stun(1_500);
+    enemyStep(brain, 1_000, { x: 1000, y: 0 });
+    brain.stun(1_500);
+    expect(enemyStep(brain, 499, { x: 1000, y: 0 }).action).toBe('stunned');
+    expect(enemyStep(brain, 1, { x: 1000, y: 0 }).action).toBe('approach');
+  });
+
+  it('蠕虫地下被 stun（震出）：立即可受击、无接触伤害，持续后回到 recover', () => {
+    const brain = new EnemyBrain('burrowing_worm');
+    brain.reset(0, 0);
+    enemyStep(brain, 1, { x: 1000, y: 0 });
+    expect(brain.action).toBe('burrow');
+    brain.stun(1_500);
+    expect(enemyStep(brain, 0, { x: 1000, y: 0 })).toMatchObject({ action: 'stunned', underground: false, hittable: true, contactDamage: false });
+    expect(enemyStep(brain, 1_500, { x: 1000, y: 0 }).action).toBe('recover');
+  });
+
+  it('史莱姆（M7 走冰块滑动，不经过行为脑状态机）调用 stun 无效果', () => {
+    const brain = new EnemyBrain('green_slime');
+    brain.reset(0, 0);
+    const before = brain.action;
+    brain.stun(1_500);
+    expect(brain.action).toBe(before);
+  });
+});
+
 describe('巨大骷髅 Boss 行为脑', () => {
   it('reset 后保持阶段 1、idle 与重拳', () => {
     const brain = new BossBrain(BOSS_COMBAT_CONFIG);

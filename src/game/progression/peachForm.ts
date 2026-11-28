@@ -24,6 +24,10 @@ export interface ResolvedForm {
   readonly healHp: 0;
   readonly speedMultiplier: 1;
   readonly damageMultiplier: 1;
+  /** M2：自身投出的道具/环境效果（火区、油火、爆炸、蒸汽、冻结、斥力）不伤自己、不上状态；敌人伤害照常。 */
+  readonly selfImmune: boolean;
+  /** M2：每次道具/环境击杀或组合击杀（M1 判定倍率 >1）回这么多 HP，不超过最大生命。 */
+  readonly healOnItemKill: number;
   /** 数据里存在但按设计 1.1 不执行的覆盖字段。 */
   readonly ignoredOverrides: readonly string[];
 }
@@ -41,6 +45,8 @@ export function resolvePeachForm(definition: FormDefinitionLike | undefined): Re
     healHp: 0,
     speedMultiplier: 1,
     damageMultiplier: 1,
+    selfImmune: PEACH_FORM_CONFIG.selfImmune,
+    healOnItemKill: PEACH_FORM_CONFIG.healOnItemKill,
     ignoredOverrides: ignored,
   };
 }

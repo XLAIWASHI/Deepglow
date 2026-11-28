@@ -62,6 +62,7 @@ import {
 import {
   AIM_CANCEL_EVENT,
   AimPreparation,
+  throwBlockDistance,
   aimEntryRejection,
   aimModeOf,
   type AimCancelReason,
@@ -105,6 +106,18 @@ import { FireHazardGate, type HazardActor } from '../systems/combat/environmentH
 import { enemyHitDecision, type EnemyHitSource } from '../systems/combat/enemyHitGate';
 import { ENEMY_BEHAVIOR_CONFIG } from '../systems/combat/combatConfig';
 import { FIRE_HAZARD_CONFIG } from '../systems/combat/combatConfig';
+import { BOSS_ARMOR_CONFIG } from '../systems/combat/combatConfig';
+import { BossArmor } from '../systems/combat/bossArmor';
+import { ENEMY_WEAKNESS_CONFIG } from '../systems/combat/combatConfig';
+import {
+  crashStunDecision,
+  frontalDeflect,
+  iceBlockSlide,
+  iceShatterOnWall,
+  isIceBlockEnemy,
+  quakeDecision,
+  stunnedDamageMultiplier,
+} from '../systems/combat/enemyWeakness';
 import { EnemyNavigator } from '../systems/combat/enemyNavigation';
 import {
   directionalEffectRotation,
@@ -159,6 +172,10 @@ import { magnetActive, magnetPullStep } from '../systems/interaction/magnetism';
 import { matchingRules, ruleLimit } from '../systems/interaction/ruleEngine';
 import type { InteractionEntity } from '../systems/interaction/selector';
 import { SurfaceGrid, type SurfaceChange } from '../systems/interaction/surfaceGrid';
+import { OilFireField, type OilFireHazardZone } from '../systems/interaction/oilFire';
+import { ObjectFireSpreadField, type FlammableObjectSnapshot } from '../systems/interaction/objectFireSpread';
+import { ECOLOGY_REACTION_CONFIG } from '../systems/interaction/ecologyConfig';
+import type { TileCoord as SurfaceTileCoord } from '../systems/interaction/surfaceGrid';
 import {
   InteractionWorld,
   actorInteractionEntity,
@@ -167,6 +184,7 @@ import {
   resolveActorRuleEffects,
   type ActorRuleEffect,
   type ObjectPlacement,
+  type FireZone,
 } from '../systems/interaction/world';
 import { TerrainGrid } from '../systems/map/TerrainGrid';
 import { hasPixelLineOfSight, raycastWalls } from '../systems/map/lineOfSight';
@@ -386,6 +404,8 @@ interface ItemRuntime {
   wallBounces: number;
   angle: number;
   surfaceHeat: number;
+  /** M4：Boss 腔预置场地投射器——场地固定机关，不进库存、不可 E 回收；其余行为沿用普通投射器。 */
+  siteFixed: boolean;
   /**
    * I39：玩家亲手投出的道具在离开出手点前不与投掷者结算碰撞。出手点在玩家身体内，
    * 只要瞄准带一点朝向脚点的分量，旧逻辑就把它判成「撞上玩家」并反向冲量，球当场停在脚边。
@@ -403,6 +423,9 @@ interface EnemyStatusRuntime {
   knockbackUntilMs: number;
   knockbackX: number;
   knockbackY: number;
+  /** M7：冻结史莱姆变成的「冰块」持续滑动速度（不像 knockback 有固定窗口，按摩擦每秒衰减到停止）。 */
+  iceVx: number;
+  iceVy: number;
 }
 
 function requirePlayer(): PlayerDefinition {
@@ -464,6 +487,8 @@ interface EnemyRuntime {
   behavior?: EnemyBrainSnapshot;
   /** I26：false 时（蠕虫地下/出土预警）任何来源的伤害都不结算。 */
   hittable?: boolean;
+  /** M7：上一帧是否处于「冻结冰块」浅蓝 tint 覆盖中——只在解冻那一帧恢复 baseTint，避免每帧打断受击闪白。 */
+  wasIceFrozen?: boolean;
 }
 
 interface ResourceRuntime {
@@ -500,6 +525,8 @@ interface BossRuntime {
   hitSerial: number;
   /** I27：预警开始时锁定的判定形状；绘制与判定共用。 */
   shape: BossAttackShape | null;
+  /** M5：第二阶段骨甲纯逻辑状态机（阶段 1 恒为 none，不出现在 HUD）。 */
+  armor: BossArmor;
 }
 
 /** I17：预备中每帧/第二次右键共用的复查结果。 */
@@ -593,6 +620,12 @@ export class GameScene extends Phaser.Scene {
   private mapMarkerTexts: Phaser.GameObjects.Text[] = [];
   private surfaceGrid?: SurfaceGrid;
   private interactionWorld?: InteractionWorld;
+  /** M3：油面燃烧的纯逻辑字段（着火格集合/蔓延/消耗），油量持久化读写委托给 surfaceGrid。 */
+  private readonly oilFireField = new OilFireField();
+  /** M9：物体间火势蔓延的纯逻辑追踪（菌丛/可燃藤蔓等）。 */
+  private readonly objectFireSpread = new ObjectFireSpreadField();
+
+  private oilPools: { cells: SurfaceTileCoord[]; totalSeeped: number; lastSeepAtMs: number }[] = [];
   /** 1.2 光影第 1 步（光照贴图＋核心光晕＋孢子＋postFX）；`?lighting=0` 关闭，用于对照截图。 */
   private lighting?: LightingLayer;
   private waterStatsKey = '';
@@ -1070,7 +1103,16 @@ export class GameScene extends Phaser.Scene {
           onChange,
         });
         target.sprite.setScale(CHARACTER_SCALE);
-        const brain = new EnemyBrain(formalId, config.speed);
+        const canBurrowAt = formalId === 'burrowing_worm'
+          ? (x: number, y: number) => {
+              const tx = tileIndexOf(x);
+              const ty = tileIndexOf(y);
+              // M8+M10：脚下是浅水或湿地都钻不进去（提案 §3 M8 原文把两者并列）。
+              const blocked = (this.surfaceGrid?.isShallowWaterAt(tx, ty) ?? false) || (this.surfaceGrid?.isWetAt(tx, ty) ?? false);
+              return !blocked;
+            }
+          : undefined;
+        const brain = new EnemyBrain(formalId, config.speed, canBurrowAt);
         brain.reset(target.x, target.y);
         const navigator = this.grid
           ? new EnemyNavigator(this.grid, { repathIntervalMs: enemyParam(definition, 'repath_interval_ms') })
@@ -1117,6 +1159,7 @@ export class GameScene extends Phaser.Scene {
       attackSerial: 0,
       hitSerial: 0,
       shape: null,
+      armor: new BossArmor(BOSS_ARMOR_CONFIG),
     };
     this.physics.add.collider(bossTarget.sprite, blockers);
     this.physics.add.overlap(player, bossTarget.sprite, () => {
@@ -1149,6 +1192,20 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const surface = new SurfaceGrid(grid);
     this.surfaceGrid = surface;
+    // M3：生成器播种的油洼（level.ecology_features.oil_pools）——关卡加载时一次性写入 SurfaceGrid，
+    // 不随时间蒸发，只会被 OilFireField 燃烧消耗；渗油回填状态独立维护，供 updateInteractions 的 tick 用。
+    this.oilFireField.reset();
+    this.objectFireSpread.reset();
+    const seedOilPerTile = ECOLOGY_REACTION_CONFIG.oilFire.seedOilPerTile;
+    this.oilPools = (level.ecology_features?.oil_pools ?? []).map((pool) => {
+      const cells: SurfaceTileCoord[] = pool.cells.map((cell) => ({ x: cell.x_tiles, y: cell.y_tiles }));
+      surface.seedOilAt(cells, seedOilPerTile);
+      return { cells, totalSeeped: 0, lastSeepAtMs: this.worldNow };
+    });
+    // M10：生成器播种的湿地格（静态标记，不蒸发）——关卡加载时一次性写入 SurfaceGrid。
+    if (level.ecology_features?.wetland) {
+      surface.seedWetAt(level.ecology_features.wetland.cells.map((cell) => ({ x: cell.x_tiles, y: cell.y_tiles })));
+    }
     // 沙盒物体（藤蔓/弹簧/水池/发射器）属于 cave_test 的交互回归用例，
     // 正式第一层的物体一律来自生成的 object_placements（装饰点；I13 起不再有补给站）。
     // I28：正式图的交互物（弹簧/可燃藤蔓/金属残骸）由生成器按面积与生态主题写进 object_placements（prop_），
@@ -1232,6 +1289,8 @@ export class GameScene extends Phaser.Scene {
       keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
       keyboard.on('keydown-E', this.handleInteractKey, this);
     }
+    // M4（解决 I50）：Boss 腔预置场地投射器，见 spawnBossArenaLauncher 注释。
+    this.spawnBossArenaLauncher(level.ecology_features?.boss_arena?.launcher ?? null);
 
     if (!this.sandboxMode && this.activeMap?.layerOne) {
       // I10 / §13#8：出口在 Boss 战区域内的安全格（生成器按 3×3 地面、可达、避开 Boss 落点选出），不再固定用 bossGate。
@@ -1892,6 +1951,8 @@ export class GameScene extends Phaser.Scene {
           if (runtime.definition.tags.includes('detonatable') && runtime.armed) {
             this.maybeTriggerBomb(runtime, landing?.impulse ?? 0);
           }
+          // M8：道具落地冲量够大时震出附近地下/出土预警中的蠕虫（§6.1 mass×|vz|，与炸弹触发同一份 impulse）。
+          this.quakeWormsNear({ x: sprite.x, y: sprite.y }, false, landing?.impulse ?? 0);
           this.registry.set('scene.lastLanding', {
             itemId: runtime.definition.id,
             at: this.worldNow,
@@ -2097,7 +2158,8 @@ export class GameScene extends Phaser.Scene {
     );
     const actors = this.actorEntities(runtime).filter((actor) => !fixedIds.has(actor.id));
     const result = world.repulsionAt(source, center, REPULSION_CONFIG.radiusPx, impulse, actors);
-    this.applyActorEffects(result.effects);
+    // M1：同一次斥力释放算一个事件链，供连锁加分判定。
+    this.applyActorEffects(result.effects, `repulsion:${runtime.id}`);
     this.spawnAreaBurst(center, REPULSION_CONFIG.radiusPx, runtime.definition);
     this.lastBlast = {
       itemId: runtime.definition.id,
@@ -2301,6 +2363,32 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * M8：地下移动/出土预警中的蠕虫被爆炸（isBlast=true，半径 quakeRadiusPx）或道具落地冲击
+   * （isBlast=false，半径 quakeLandingRadiusPx 且冲量≥quakeMinLandingImpulse）震出——强制出土、
+   * 可受击、无接触伤害，这一下本身不扣血（与 crashStunDecision/glow_beetle 的翻倒走同一套
+   * EnemyBrain.stun() 机制，镀自 I26 甲虫撞墙翻倒的实现）。
+   */
+  private quakeWormsNear(center: Vector2, isBlast: boolean, landingImpulse: number): void {
+    for (const enemy of this.enemies) {
+      if (enemy.config.id !== 'burrowing_worm' || !enemy.brain || !enemy.behavior) continue;
+      const distance = Math.hypot(enemy.target.x - center.x, enemy.target.y - center.y);
+      if (!quakeDecision(enemy.behavior.action, distance, isBlast, landingImpulse)) continue;
+      enemy.brain.stun(ENEMY_WEAKNESS_CONFIG.burrowing_worm.stunMs);
+      const stunned = enemy.brain.step(0, { x: enemy.target.x, y: enemy.target.y }, true, { x: enemy.target.x, y: enemy.target.y });
+      enemy.action = stunned.action;
+      enemy.behavior = stunned;
+      enemy.hittable = stunned.hittable;
+      enemy.contactDamage = false;
+      this.registry.set('scene.lastWormQuake', {
+        targetId: enemy.target.id,
+        cause: isBlast ? 'blast' : 'landing',
+        at: this.worldNow,
+      });
+      this.spawnEffect('effect_impact_spark', { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
+    }
+  }
+
   private explodeBomb(bomb: ItemRuntime): void {
     const world = this.interactionWorld;
     if (!world) return;
@@ -2322,7 +2410,12 @@ export class GameScene extends Phaser.Scene {
       impulse,
       this.actorEntities(bomb),
     );
-    this.applyActorEffects(result.effects);
+    // M1：同一次爆炸（含连锁引爆的每一枚，各自以自己的 id 成链）算一个事件链，供连锁加分判定。
+    this.applyActorEffects(result.effects, `blast:${bomb.id}`);
+    // M8：地下/出土预警中的蠕虫对 M1 的规则效果整体免疫（I48），上面这行震不到它，这里单独扫一遍震出。
+    this.quakeWormsNear(center, true, 0);
+    // M3：爆炸热量接触到有油的格，该格着火（任何热源都应点燃油面，不止火瓶）。
+    this.igniteOilAt(center, BOMB_BLAST_RADIUS, `blast:${bomb.id}`);
     this.spawnAreaBurst(center, BOMB_BLAST_RADIUS, bomb.definition);
     if (result.igniteTargets.length > 0) this.refreshSandboxVisuals();
     this.dropItem(bomb);
@@ -2423,7 +2516,8 @@ export class GameScene extends Phaser.Scene {
       // I05：风束沿原投掷方向释放。
       { direction: runtime.direction },
     );
-    this.applyActorEffects(result.actorEffects);
+    // M1：同一瓶道具释放的伤害算一个事件链，供连锁加分判定。
+    this.applyActorEffects(result.actorEffects, `burst:${runtime.id}`);
     // I03：水与冷清除半径内携热物的表面热，不能永燃或复制热。
     if (definition.tags.includes('water_source') || definition.tags.includes('cold_source')) {
       const radius = payloadBudget(definition.payload).radiusPx;
@@ -2606,6 +2700,8 @@ export class GameScene extends Phaser.Scene {
         knockbackUntilMs: 0,
         knockbackX: 0,
         knockbackY: 0,
+        iceVx: 0,
+        iceVy: 0,
       };
       this.enemyStatuses.set(enemyId, status);
     }
@@ -2632,6 +2728,7 @@ export class GameScene extends Phaser.Scene {
     statuses: readonly string[],
     profile: ResistanceProfile,
     now: number,
+    frozenDurationScale = 1,
   ): ActorStatusTimestamps {
     const next = { ...current };
     const extend = (status: 'frozen' | 'slowed', durationMs: number): void => {
@@ -2640,7 +2737,11 @@ export class GameScene extends Phaser.Scene {
     };
     if (statuses.includes('frozen')) {
       const applied = resolveStatusApplication('frozen', INTERACTION_PLACEHOLDERS.frozenDurationMs, profile);
-      if (applied && applied.status !== 'scalded') extend(applied.status, applied.durationMs);
+      if (applied && applied.status !== 'scalded') {
+        // M7：只有真的进入「冻结」（不是被高抗冻转成短减速）才按 frozenDurationScale 延长——史莱姆冻结时长 ×1.5。
+        const scaled = applied.status === 'frozen' ? applied.durationMs * frozenDurationScale : applied.durationMs;
+        extend(applied.status, scaled);
+      }
     }
     if (statuses.includes('slowed')) {
       const applied = resolveStatusApplication('slowed', INTERACTION_PLACEHOLDERS.slowDurationMs, profile);
@@ -2660,7 +2761,11 @@ export class GameScene extends Phaser.Scene {
       : effect.damage;
   }
 
-  private applyActorEffects(effects: readonly ActorRuleEffect[]): void {
+  /**
+   * M1：eventId 标识「同一事件链」（同一次爆炸/同一次斥力/同一次瓶子释放等），供 damageCombatTarget 做
+   * 连锁加分判定；没有明确事件源（蒸汽/冷区/风束等不造成直接击杀的批量效果）传 null，不参与连锁。
+   */
+  private applyActorEffects(effects: readonly ActorRuleEffect[], eventId: string | null = null): void {
     if (effects.length === 0) return;
     const now = this.worldNow;
     const report: object[] = [];
@@ -2677,20 +2782,31 @@ export class GameScene extends Phaser.Scene {
         statuses: effect.statuses,
       });
       if (effect.targetId === 'player') {
-        if (damage > 0) this.damagePlayer(damage);
-        const next = this.applyTimedStatuses(
-          {
-            frozenUntilMs: this.playerFrozenUntilMs,
-            slowedUntilMs: this.playerSlowedUntilMs,
-            scaldedUntilMs: this.playerScaldedUntilMs,
-          },
-          effect.statuses,
-          profile,
-          now,
-        );
-        this.playerFrozenUntilMs = next.frozenUntilMs;
-        this.playerSlowedUntilMs = next.slowedUntilMs;
-        this.playerScaldedUntilMs = next.scaldedUntilMs;
+        // M2：黄桃形态下，玩家自己投出的道具/环境效果（火区/油火/爆炸/蒸汽/冻结/斥力，均经 applyActorEffects
+        // 结算到玩家）不伤自己、不上状态；敌人伤害不走这条入口，不受影响。
+        const selfImmune = this.transformed && PEACH_FORM.selfImmune;
+        if (!selfImmune) {
+          if (damage > 0) this.damagePlayer(damage);
+          const player = this.playerSprite;
+          // M10：玩家站在湿地/浅水上时，冻结时长同样 ×wetFreezeScale（§3 M10 规则 2 不分玩家/敌人）。
+          const playerFrozenScale = player && this.isWetOrShallowAt(player.x, player.y)
+            ? ECOLOGY_REACTION_CONFIG.wetland.wetFreezeScale
+            : 1;
+          const next = this.applyTimedStatuses(
+            {
+              frozenUntilMs: this.playerFrozenUntilMs,
+              slowedUntilMs: this.playerSlowedUntilMs,
+              scaldedUntilMs: this.playerScaldedUntilMs,
+            },
+            effect.statuses,
+            profile,
+            now,
+            playerFrozenScale,
+          );
+          this.playerFrozenUntilMs = next.frozenUntilMs;
+          this.playerSlowedUntilMs = next.slowedUntilMs;
+          this.playerScaldedUntilMs = next.scaldedUntilMs;
+        }
         if (effect.impulse > 0 && effect.direction) {
           const speed = effect.impulse / Math.max(1, requirePlayer().physical.mass);
           this.playerKnockbackX = effect.direction.x * speed;
@@ -2702,18 +2818,41 @@ export class GameScene extends Phaser.Scene {
       const target = this.targets.find((entry) => entry.id === effect.targetId && entry.alive);
       // I48：地下/出土预警中的蠕虫对规则效果（爆炸、瓶子、冲击、斥力、区域）整体免疫：不扣血、不上状态、不击退。
       if (target && this.enemyHitBlocked(target, 'rule')) continue;
-      if (target && damage > 0) this.damageCombatTarget(target, damage, 'rule');
       const enemy = this.enemies.find((entry) => entry.target.id === effect.targetId);
+      // M7：冻结中的史莱姆（冰块）被爆炸命中——直接碎裂死亡（记为环境击杀，走 M1 的 rule/eventId 判定），
+      // 不按正常爆炸伤害衰减结算（提案原文「被爆炸命中：碎裂，直接死亡」，不是「爆炸伤害更高」）。
+      const frozenIceEnemy = enemy && isIceBlockEnemy(enemy.config.id as FormalEnemyId)
+        && now < this.statusOf(enemy.target.id).frozenUntilMs;
+      const iceBlockShatterByBlast = Boolean(frozenIceEnemy) && typeof eventId === 'string' && eventId.startsWith('blast:');
+      if (target && iceBlockShatterByBlast) {
+        this.damageCombatTarget(target, target.hp + 1, 'rule', eventId);
+      } else if (target && damage > 0) {
+        this.damageCombatTarget(target, damage, 'rule', eventId);
+      }
       const boss = this.boss?.target.id === effect.targetId ? this.boss : undefined;
       if (enemy || boss) {
+        if (iceBlockShatterByBlast) continue; // 已经碎裂死亡，不再上状态/击退。
         const status = this.statusOf(effect.targetId);
-        Object.assign(status, this.applyTimedStatuses(status, effect.statuses, profile, now));
+        const iceScale = enemy && isIceBlockEnemy(enemy.config.id as FormalEnemyId)
+          ? ENEMY_WEAKNESS_CONFIG.green_slime.frozenDurationScale
+          : 1;
+        const target = enemy?.target ?? boss?.target;
+        // M10：敌人/Boss 站在湿地或浅水上，冻结时长再 ×wetFreezeScale（与史莱姆冰块倍率相乘，互不冲突）。
+        const wetScale = target && this.isWetOrShallowAt(target.x, target.y) ? ECOLOGY_REACTION_CONFIG.wetland.wetFreezeScale : 1;
+        const frozenScale = iceScale * wetScale;
+        Object.assign(status, this.applyTimedStatuses(status, effect.statuses, profile, now, frozenScale));
         const mass = enemy ? enemy.definition.physical.mass : boss?.definition.physical.mass ?? 1;
         if (effect.impulse > 0 && effect.direction) {
           const speed = effect.impulse / Math.max(1, mass);
-          status.knockbackX = effect.direction.x * speed;
-          status.knockbackY = effect.direction.y * speed;
-          status.knockbackUntilMs = now + ACTOR_PUSH_CONFIG.knockbackMs;
+          if (frozenIceEnemy) {
+            // M7：冻结中的冰块受到冲量（风束/斥力/爆炸/球撞击）按滑动速度处理，不用固定窗口 knockback。
+            status.iceVx = effect.direction.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+            status.iceVy = effect.direction.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+          } else {
+            status.knockbackX = effect.direction.x * speed;
+            status.knockbackY = effect.direction.y * speed;
+            status.knockbackUntilMs = now + ACTOR_PUSH_CONFIG.knockbackMs;
+          }
         }
         continue;
       }
@@ -2985,7 +3124,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isRecoverableRuntime(runtime: ItemRuntime): boolean {
-    if (!runtime.placed || runtime.pull) return false;
+    // M4：场地固定机关（Boss 腔预置投射器）不可 E 回收、不进库存——沿用 §5.4，只是从「可回收」摘出去。
+    if (!runtime.placed || runtime.pull || runtime.siteFixed) return false;
     return runtime.definition.inventory.mode === 'recoverable' || runtime.definition.id === 'yellow_peach';
   }
 
@@ -3411,6 +3551,8 @@ export class GameScene extends Phaser.Scene {
       angle?: number;
       settleToPlace?: boolean;
       thrownByPlayer?: boolean;
+      /** M4：场地固定机关（Boss 腔预置投射器），见 ItemRuntime.siteFixed。 */
+      siteFixed?: boolean;
     } = {},
   ): ItemRuntime {
     const group = this.itemGroup;
@@ -3465,11 +3607,42 @@ export class GameScene extends Phaser.Scene {
       wallBounces: 0,
       angle: options.angle ?? 0,
       surfaceHeat: 0,
+      siteFixed: options.siteFixed === true,
       ownerGrace: options.thrownByPlayer === true,
     };
     sprite.setData('runtimeId', runtime.id);
     this.itemRuntimes.push(runtime);
     return runtime;
+  }
+
+  /**
+   * M4（解决 I50）：Boss 腔预置场地投射器——生成器在 `layerOne.bossArena.launcher` 给出落点时，于关卡加载阶段
+   * 一次性生成一台朝向 Boss 的投射器；`siteFixed:true` 让它不进 isRecoverableRuntime 的可回收判定（不可 E 回收、
+   * 不进库存），其余行为（被攻击拨向、接触自动装填发射）完全沿用 §5.4 既有的 fireFromLauncher/rotateLauncherByAttack，
+   * 不新开判定分支。沙盒/教学模式没有生成器产出的 layerOne，不触发。调用处（createInteractions）在
+   * createFormalActors（创建 this.boss）之前执行，朝向只能用 layerOne.bossSpawn 这个静态格子算，不读 this.boss。
+   */
+  private spawnBossArenaLauncher(launcherPoint: { x_tiles: number; y_tiles: number } | null | undefined): void {
+    if (!launcherPoint || this.sandboxMode || this.tutorialMode) return;
+    const definition = ITEM_CATALOG.get('item_launcher');
+    if (!definition || !this.itemGroup) return;
+    const spawn = { x: (launcherPoint.x_tiles + 0.5) * TILE_SIZE, y: (launcherPoint.y_tiles + 0.5) * TILE_SIZE };
+    const bossSpawnTile = this.activeMap?.layerOne?.bossSpawn;
+    const bossTarget = bossSpawnTile
+      ? { x: (bossSpawnTile.xTiles + 0.5) * TILE_SIZE, y: (bossSpawnTile.yTiles + 0.5) * TILE_SIZE }
+      : spawn;
+    const angle = Math.atan2(bossTarget.y - spawn.y, bossTarget.x - spawn.x);
+    const runtime = this.spawnItemRuntime(definition, spawn, { x: 0, y: 0 }, 0, {
+      placed: true,
+      angle,
+      siteFixed: true,
+    });
+    this.registry.set('scene.bossArenaLauncher', {
+      runtimeId: runtime.id,
+      x: Math.round(spawn.x),
+      y: Math.round(spawn.y),
+      angle: Math.round(angle * 100) / 100,
+    });
   }
 
   // ===== I17：两段式右键（设计 1.1 §4）=====
@@ -3725,12 +3898,8 @@ export class GameScene extends Phaser.Scene {
     const consider = (x: number, y: number): void => {
       const dx = x - origin.x;
       const dy = y - origin.y;
-      const along = dx * aim.x + dy * aim.y;
-      if (along <= 0 || along - THROW_HIT_RADIUS > best) return;
-      const perp = Math.abs(dx * aim.y - dy * aim.x);
-      if (perp > THROW_HIT_RADIUS) return;
-      const entry = Math.max(0, along - Math.sqrt(THROW_HIT_RADIUS * THROW_HIT_RADIUS - perp * perp));
-      if (entry < best) best = entry;
+      // M0（修 I52）：几何判定抽到 aimPreparation.throwBlockDistance，可单测；此处只负责遍历候选目标。
+      best = throwBlockDistance(dx, dy, aim, THROW_HIT_RADIUS, best);
     };
     for (const target of this.targets) if (target.alive) consider(target.x, target.y);
     for (const state of this.interactionWorld?.objects ?? []) consider(state.x, state.y);
@@ -4436,6 +4605,17 @@ export class GameScene extends Phaser.Scene {
     // 同一接触对在冷却内不重复结算（R11 contact_pair_cooldown）。
     if (effect.ruleIds.length === 0) return;
     this.applyActorEffects([effect]);
+    // M6：甲虫俯冲中撞到质量 ≥ crashMinItemMass 的场上道具——翻倒（与碰撞伤害/冲量结算并行，不互相替代；
+    // 撞到炸弹仍按上面已走的现有冲击规则可能引爆）。
+    const crashEnemy = this.enemies.find((entry) => entry.target === target);
+    if (crashEnemy?.config.id === 'glow_beetle' && crashEnemy.brain && crashEnemy.behavior) {
+      const itemMass = runtime.definition.physical.mass;
+      if (crashStunDecision(crashEnemy.behavior.action, false, itemMass, ENEMY_WEAKNESS_CONFIG.glow_beetle.crashMinItemMass)) {
+        crashEnemy.brain.stun(ENEMY_WEAKNESS_CONFIG.glow_beetle.stunMs);
+        this.registry.set('scene.lastCrashStun', { targetId: target.id, cause: 'item', itemId: runtime.definition.id, itemMass, at: this.worldNow });
+        this.spawnEffect('effect_impact_spark', { x: target.x, y: target.y }, { sizePx: 28 });
+      }
+    }
     if (body) {
       // 冲量与伤害分开：道具按 J/m1 沿法线反向减速/反弹。
       const mass = Math.max(0.0001, runtime.definition.physical.mass);
@@ -4499,7 +4679,9 @@ export class GameScene extends Phaser.Scene {
     oilGraphics?.clear();
     if (oilGraphics) {
       for (const cell of surface.oilTiles) {
-        oilGraphics.fillStyle(0x3b2f1f, 0.55);
+        // M3：着火格用更亮的橙红色区分未燃烧的油面（程序化 Graphics 叠加，不新画美术素材）。
+        const burning = this.oilFireField.isBurning(cell.x, cell.y);
+        oilGraphics.fillStyle(burning ? 0xff6a1a : 0x3b2f1f, burning ? 0.75 : 0.55);
         oilGraphics.fillRect(
           cell.x * TILE_SIZE,
           cell.y * TILE_SIZE,
@@ -4575,6 +4757,105 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.surfaceContacts', contacts);
   }
 
+  /**
+   * M3：任何活跃火区（火瓶火区；爆炸/燃烧物另在各自触发点一次性调用同一套 ignite）接触到有油的格，该格着火。
+   * 只做"点燃判定"，不算伤害——伤害仍走 updateFireHazard 的 FireHazardGate（见下方 hazardZones 合并）。
+   */
+  private igniteOilFromFireZones(zones: readonly FireZone[]): void {
+    const surface = this.surfaceGrid;
+    if (!surface || zones.length === 0) return;
+    for (const zone of zones) {
+      this.igniteOilAt({ x: zone.x, y: zone.y }, zone.radiusPx, `fire:${zone.id}`);
+    }
+  }
+
+  /** M10：目标是否站在湿地或浅水上（供冻结延长判定复用，§3 M10 规则 2）。 */
+  private isWetOrShallowAt(x: number, y: number): boolean {
+    const surface = this.surfaceGrid;
+    if (!surface) return false;
+    const tx = tileIndexOf(x);
+    const ty = tileIndexOf(y);
+    return surface.isWetAt(tx, ty) || surface.isShallowWaterAt(tx, ty);
+  }
+
+  /** M3：共用的"半径内有油就点燃"判定，供火区 tick 与爆炸/后续燃烧物（M9）一次性调用复用。 */
+  private igniteOilAt(center: { x: number; y: number }, radiusPx: number, eventId: string): void {
+    const surface = this.surfaceGrid;
+    if (!surface) return;
+    const tiles = surface.walkableTilesInRadius(center, radiusPx);
+    for (const tile of tiles) {
+      if (surface.oilAmountAt(tile.x, tile.y) <= 0) continue;
+      this.oilFireField.ignite(surface, tile.x, tile.y, this.worldNow, eventId);
+    }
+  }
+
+  /** M3：推进油面燃烧蔓延/消耗，并处理渗油岩缝的周期性回填。 */
+  private updateOilFire(deltaMs: number): void {
+    const surface = this.surfaceGrid;
+    if (!surface) return;
+    // M10：湿地格上的油洼着火燃烧减半（burnOilPerSecond × oilOnWetBurnScale），其余格恒 1。
+    this.oilFireField.tick(surface, this.worldNow, deltaMs, (x, y) => (surface.isWetAt(x, y) ? ECOLOGY_REACTION_CONFIG.wetland.oilOnWetBurnScale : 1));
+    this.updateOilSeep();
+  }
+
+  /** M3 §3 规则 1：油洼烧完/被吸干后，每 seepIntervalMs 给本片已消耗的格回填一些油，回填总量有上限。 */
+  private updateOilSeep(): void {
+    const surface = this.surfaceGrid;
+    if (!surface || this.oilPools.length === 0) return;
+    const cfg = ECOLOGY_REACTION_CONFIG.oilFire;
+    for (const pool of this.oilPools) {
+      if (pool.totalSeeped >= cfg.seepMaxTotal) continue;
+      if (this.worldNow - pool.lastSeepAtMs < cfg.seepIntervalMs) continue;
+      pool.lastSeepAtMs = this.worldNow;
+      let added = 0;
+      for (const cell of pool.cells) {
+        if (pool.totalSeeped + added >= cfg.seepMaxTotal) break;
+        if (surface.oilAmountAt(cell.x, cell.y) >= cfg.seedOilPerTile) continue;
+        const amount = Math.min(cfg.seepAmountPerTile, cfg.seepMaxTotal - pool.totalSeeped - added);
+        if (amount <= 0) continue;
+        surface.seedOilAt([cell], amount);
+        added += amount;
+      }
+      pool.totalSeeped += added;
+    }
+  }
+
+  /**
+   * M9（玩法与生态升级提案 §3 M9）：物体间火势蔓延——不新开点燃入口，每 tick 把
+   * InteractionWorld.objects 里刚变成 burning==true 的对象（不管是火瓶、爆炸、油火蔓延到旁边的藤蔓，
+   * 哪条既有通路点着的）纳入 objectFireSpread 追踪，再推进一次蔓延；真正点燃用直接写
+   * state.burning=true（和 world.tick 现有的燃料消耗/烧焦分支共用同一套字段，不走规则引擎）。
+   */
+  private updateObjectFireSpread(): void {
+    const world = this.interactionWorld;
+    if (!world) return;
+    const objects = world.objects;
+    if (objects.length === 0) return;
+    const snapshots: FlammableObjectSnapshot[] = objects.map((state, id) => ({
+      id,
+      x: state.x,
+      y: state.y,
+      flammable: state.definition.tags.includes('flammable') && state.definition.elemental.flammability > 0,
+      burning: state.burning,
+      charred: state.charred,
+      wet: state.wetness > 0,
+    }));
+    for (const snap of snapshots) {
+      if (snap.burning && !this.objectFireSpread.isTracked(snap.id)) {
+        this.objectFireSpread.track(snap.id, this.worldNow, `objectfire_${snap.id}`);
+      }
+    }
+    this.objectFireSpread.tick(this.worldNow, snapshots, (id) => {
+      const state = objects[id];
+      if (!state || state.burning || state.charred || state.frozen) return false;
+      state.burning = true;
+      state.frozen = false;
+      state.burningElapsedMs = 0;
+      state.fuelRemaining = Math.max(state.fuelRemaining, state.oilAmount);
+      return true;
+    });
+  }
+
   private updateInteractions(deltaMs: number): void {
     const world = this.interactionWorld;
     const surface = this.surfaceGrid;
@@ -4582,6 +4863,9 @@ export class GameScene extends Phaser.Scene {
     const tick = world.tick(deltaMs, this.worldNow, this.playerTile());
     if (tick.iceChanges.length > 0) this.applySurfaceChanges(tick.iceChanges);
     if (tick.charred.length > 0) this.refreshSandboxVisuals();
+    this.igniteOilFromFireZones(world.fireZones);
+    this.updateOilFire(deltaMs);
+    this.updateObjectFireSpread();
     this.checkDeepWaterTrap();
     this.updateAreaZones();
     this.updateItems(deltaMs);
@@ -5004,9 +5288,14 @@ export class GameScene extends Phaser.Scene {
       if (enemy && effect.impulse > 0) {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
-        status.knockbackX = aim.x * speed;
-        status.knockbackY = aim.y * speed;
-        status.knockbackUntilMs = this.worldNow + 160;
+        if (isIceBlockEnemy(enemy.config.id as FormalEnemyId) && this.worldNow < status.frozenUntilMs) {
+          status.iceVx = aim.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+          status.iceVy = aim.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+        } else {
+          status.knockbackX = aim.x * speed;
+          status.knockbackY = aim.y * speed;
+          status.knockbackUntilMs = this.worldNow + 160;
+        }
       }
     }
 
@@ -5100,6 +5389,21 @@ export class GameScene extends Phaser.Scene {
     return ASSET_FRAME_SIZES.get(assetId) ?? { width: TILE_SIZE, height: TILE_SIZE };
   }
 
+  /**
+   * M6：甲虫正面朝向——windup 用预警时锁定的俯冲方向（之后不再追踪）；approach 用当前朝玩家方向（持续追踪）；
+   * 其余阶段（dash/recover/stunned）没有「正面」判定意义，返回 null（frontalDeflect 对 null 恒不弹开）。
+   */
+  private beetleFrontFacing(enemy: EnemyRuntime): Vector2 | null {
+    const behavior = enemy.behavior;
+    const player = this.playerSprite;
+    if (!behavior || !player) return null;
+    if (behavior.action === 'windup') return behavior.lockedDirection;
+    if (behavior.action === 'approach') {
+      return normalizeAimVector(player.x - enemy.target.x, player.y - enemy.target.y);
+    }
+    return null;
+  }
+
   private handleProjectileTarget(
     projectile: Phaser.Physics.Arcade.Image,
     target: CombatTarget,
@@ -5120,6 +5424,24 @@ export class GameScene extends Phaser.Scene {
         body && velocity > 0
           ? { x: body.velocity.x / velocity, y: body.velocity.y / velocity }
           : null;
+      const enemy = this.enemies.find((entry) => entry.target === target);
+      // M6：甲虫 approach/windup 阶段正面被子弹命中——弹开，不扣血、不击退，出火花；侧后方/其余阶段正常命中。
+      if (enemy?.config.id === 'glow_beetle' && direction) {
+        const facing = this.beetleFrontFacing(enemy);
+        if (frontalDeflect(facing, direction, ENEMY_WEAKNESS_CONFIG.glow_beetle.frontHalfAngleDeg)) {
+          this.spawnEffect('effect_impact_spark', { x: projectile.x, y: projectile.y }, { sizePx: 20 });
+          this.registry.set('scene.lastDeflect', {
+            targetId: target.id,
+            action: enemy.behavior?.action ?? null,
+            at: this.worldNow,
+            bulletId,
+            direction,
+            facing,
+          });
+          this.destroyProjectile(projectile);
+          return;
+        }
+      }
       const effect = resolveActorRuleEffects(
         'projectile_hit',
         this.weaponEntity(weapon, projectile.x, projectile.y),
@@ -5132,13 +5454,17 @@ export class GameScene extends Phaser.Scene {
       );
       this.damageCombatTarget(target, effect.damage > 0 ? effect.damage : damage, 'projectile');
       if (target === this.trainingTarget) this.tutorialCounters.pistolHits += 1;
-      const enemy = this.enemies.find((entry) => entry.target === target);
       if (enemy && effect.impulse > 0 && direction) {
         const status = this.statusOf(enemy.target.id);
         const speed = effect.impulse / Math.max(1, enemy.definition.physical.mass);
-        status.knockbackX = direction.x * speed;
-        status.knockbackY = direction.y * speed;
-        status.knockbackUntilMs = this.worldNow + 160;
+        if (isIceBlockEnemy(enemy.config.id as FormalEnemyId) && this.worldNow < status.frozenUntilMs) {
+          status.iceVx = direction.x * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+          status.iceVy = direction.y * speed * ENEMY_WEAKNESS_CONFIG.green_slime.pushImpulseScale;
+        } else {
+          status.knockbackX = direction.x * speed;
+          status.knockbackY = direction.y * speed;
+          status.knockbackUntilMs = this.worldNow + 160;
+        }
       }
     } else if (damage !== undefined) {
       this.damageCombatTarget(target, damage, 'projectile');
@@ -5195,11 +5521,39 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private damageCombatTarget(target: CombatTarget, amount: number, source: EnemyHitSource): void {
+  /**
+   * M1：eventId 标识「同一事件链」（同一次爆炸用 sourceId、同一片油火/火区用 zoneId），用于连锁加分；
+   * 武器命中（melee/projectile）没有事件链，调用方不传即为 null。
+   */
+  private damageCombatTarget(target: CombatTarget, amount: number, source: EnemyHitSource, eventId: string | null = null): void {
     // I26 / I48：最后一道统一拦截——地下移动/出土预警中的蠕虫不扣血（各入口已先按同一判定整体跳过）。
     if (this.enemyHitBlocked(target, source)) return;
+    this.runState.progress.killCredit.recordDamage(target.id, source, this.worldNow);
+    // M5：Boss 第二阶段骨甲——按来源/骨甲状态换算实际扣 HP 的量，武器命中不足额时出火花提示，破甲时额外一击特效。
+    let effectiveAmount = amount;
+    if (this.boss?.target === target) {
+      const absorb = this.boss.armor.absorbDamage(amount, source, this.worldNow);
+      effectiveAmount = absorb.dealt;
+      if (effectiveAmount < amount) {
+        this.spawnEffect('effect_impact_spark', { x: target.x, y: target.y }, { sizePx: 24 });
+      }
+      if (absorb.justBroke) {
+        this.spawnEffect('effect_boss_phase_burst', { x: target.x, y: target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
+      }
+      this.registry.set('scene.bossArmor', this.boss.armor.snapshot(this.worldNow));
+    }
+    // M6：甲虫翻倒期间受到伤害 ×stunnedDamageTaken（M7 的史莱姆怕火倍率也走这同一处，后续补充）。
+    const weaknessEnemy = this.enemies.find((entry) => entry.target === target);
+    if (weaknessEnemy) {
+      const weaknessMultiplier = stunnedDamageMultiplier(
+        weaknessEnemy.config.id as FormalEnemyId,
+        weaknessEnemy.behavior?.action ?? 'idle',
+        source,
+      );
+      if (weaknessMultiplier !== 1) effectiveAmount *= weaknessMultiplier;
+    }
     const wasAlive = target.alive;
-    const result = target.applyDamage(amount);
+    const result = target.applyDamage(effectiveAmount);
     if (!wasAlive || !result.died || this.sandboxMode) return;
     if (this.boss?.target === target) {
       this.runState.progress.defeatBoss();
@@ -5212,7 +5566,31 @@ export class GameScene extends Phaser.Scene {
     }
     const enemy = this.enemies.find((entry) => entry.target === target);
     if (!enemy) return;
-    this.runState.progress.awardKill(enemy.config.id);
+    // M1：按本次致命一击的来源与事件链结算道具/环境击杀与连锁倍率；Boss 不走这条分支（上面已 return）。
+    const multiplier = this.runState.progress.killCredit.resolveKillMultiplier(
+      target.id,
+      source,
+      this.worldNow,
+      eventId,
+    );
+    const awarded = this.runState.progress.awardKill(enemy.config.id, multiplier);
+    this.registry.set('scene.lastKillCredit', {
+      enemyId: enemy.config.id,
+      source,
+      eventId,
+      multiplier,
+      awarded,
+      at: this.worldNow,
+    });
+    if (multiplier > 1) {
+      this.showPickupText(`击杀 +${awarded} ×${multiplier.toFixed(1)}`, { x: target.x, y: target.y }, '#ffd166');
+    }
+    // M2：黄桃形态下，每次 M1 判定为道具/环境击杀或组合击杀（multiplier>1）回血，截断最大生命；
+    // 纯武器单杀（multiplier===1）不回血。
+    if (this.transformed && multiplier > 1 && PEACH_FORM.healOnItemKill > 0) {
+      const healed = this.runState.health.heal(PEACH_FORM.healOnItemKill);
+      if (healed.healed > 0) this.showPickupText(`+${Math.round(healed.healed)} HP`, { x: target.x, y: target.y - 12 }, '#8ef0b0');
+    }
     this.audio?.playSfx('enemy_kill');
     // I14：普通敌人击杀按种子化奖励表掉落普通道具；桃金走唯一黄桃掉落，Boss 只给点数与出口。
     if (DROP_CONFIG.killEnemyIds.includes(enemy.config.id)) this.spawnLoot('kill', { x: target.x, y: target.y });
@@ -5323,6 +5701,7 @@ export class GameScene extends Phaser.Scene {
       const bossFrozen = this.worldNow < status.frozenUntilMs;
       const bossSlowed = this.worldNow < status.slowedUntilMs;
       const knockbackActive = this.worldNow < status.knockbackUntilMs;
+      boss.armor.tick(this.worldNow);
       boss.target.setVelocity(
         bossFrozen || !knockbackActive ? 0 : status.knockbackX,
         bossFrozen || !knockbackActive ? 0 : status.knockbackY,
@@ -5342,16 +5721,19 @@ export class GameScene extends Phaser.Scene {
         this.bossEffects?.clear();
         const idleKey = animationKeyFor(boss.target.assetId, 'idle');
         if (this.anims.exists(idleKey)) boss.target.sprite.play(idleKey, true);
-        this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: idleState.phase, state: 'idle', attack: 'slam', active: false });
+        this.registry.set('scene.boss', { ...boss.target.snapshot(), phase: idleState.phase, state: 'idle', attack: 'slam', active: false, armor: boss.armor.snapshot(this.worldNow) });
       } else {
+      const staggered = boss.armor.isStaggered(this.worldNow);
       const state = boss.brain.update(
-        bossFrozen ? 0 : deltaMs * (bossSlowed ? 0.5 : 1),
+        bossFrozen || staggered ? 0 : deltaMs * (bossSlowed ? 0.5 : 1),
         boss.target.hp / boss.target.maxHp,
         this.runState.health.alive,
       );
       if (state.phase !== boss.phase) {
         boss.phase = state.phase;
         this.spawnEffect('effect_boss_phase_burst', { x: boss.target.x, y: boss.target.y - 32 }, { sizePx: 96, depth: BOSS_BURST_EFFECT_DEPTH });
+        // M5：半血进入阶段 2 时生成骨甲；已有骨甲（armored/broken）时 activate 内部直接跳过。
+        if (state.phase === 2) boss.armor.activate();
       }
       const attackDefinition = boss.combatConfig.attacks[state.attack];
       const multiplier = boss.combatConfig.phases[state.phase].timeMultiplier;
@@ -5436,6 +5818,7 @@ export class GameScene extends Phaser.Scene {
         attack: state.attack,
         active: bossHudActive,
         statuses: activeActorStatuses(this.worldNow, status),
+        armor: boss.armor.snapshot(this.worldNow),
       });
       }
     } else {
@@ -5632,7 +6015,12 @@ export class GameScene extends Phaser.Scene {
    */
   private updateFireHazard(now: number): void {
     const world = this.interactionWorld;
-    if (!world || world.fireZones.length === 0) return;
+    // M3：火瓶火区 + 油面燃烧（OilFireField.hazardZones）共用同一套危险区结算，油面着火格也会伤人。
+    const oilZones: OilFireHazardZone[] = this.oilFireField.burningCount > 0 ? this.oilFireField.hazardZones() : [];
+    // M9：燃烧中的菌丛/藤蔓等可燃物同样是火焰危险区，走同一个 FireHazardGate（不叠加、友伤、按抗性）。
+    const objectZones = world && this.objectFireSpread.burningCount > 0 ? this.objectFireSpread.hazardZones(world.objects) : [];
+    const zones = [...(world?.fireZones ?? []), ...oilZones, ...objectZones];
+    if (zones.length === 0) return;
     const actors: HazardActor[] = [];
     const player = this.playerSprite;
     if (player && this.runState.health.alive) actors.push({ id: 'player', x: player.x, y: player.y });
@@ -5643,7 +6031,7 @@ export class GameScene extends Phaser.Scene {
     }
     const boss = this.boss?.target;
     if (boss?.alive) actors.push({ id: boss.id, x: boss.x, y: boss.y });
-    const hits = this.fireHazard.step(now, world.fireZones, actors, (from, to) => this.isLineClear(from, to));
+    const hits = this.fireHazard.step(now, zones, actors, (from, to) => this.isLineClear(from, to));
     if (hits.length === 0) return;
     const report: object[] = [];
     for (const hit of hits) {
@@ -5651,11 +6039,15 @@ export class GameScene extends Phaser.Scene {
       report.push({ actorId: hit.actorId, zoneId: hit.zoneId, rawDamage: hit.damage, damage });
       if (damage <= 0) continue;
       if (hit.actorId === 'player') {
-        this.damagePlayer(damage);
+        // M2：黄桃形态下，场上火区（含玩家自己点燃的油火）不伤自己；敌人命中不走这条入口，不受影响。
+        if (!(this.transformed && PEACH_FORM.selfImmune)) {
+          this.damagePlayer(damage);
+        }
         continue;
       }
       const target = this.targets.find((entry) => entry.id === hit.actorId && entry.alive);
-      if (target) this.damageCombatTarget(target, damage, 'fire');
+      // M1：同一片火区/油火算一个事件链，供连锁加分判定。
+      if (target) this.damageCombatTarget(target, damage, 'fire', `fire:${hit.zoneId}`);
     }
     this.registry.set('scene.lastFireHazard', { at: now, hits: report });
   }
@@ -5782,11 +6174,44 @@ export class GameScene extends Phaser.Scene {
       }
       if (now < status.frozenUntilMs) {
         enemy.contactDamage = false;
+        // M7：冻结中的史莱姆（含桃金）表现为「冰块」——按冲量滑动、摩擦衰减、撞墙检测碎裂；
+        // 其余敌人（甲虫/蠕虫）维持原有「冻结即速度清零」行为，不受本条改动影响。
+        const isIceBlock = isIceBlockEnemy(enemy.config.id as FormalEnemyId);
+        if (isIceBlock) {
+          enemy.target.setOverlayTint(0x9fd8ff); // 冰块视觉占位：浅蓝 tint（提案 §7 画面阶段待定正式造型）。
+          enemy.wasIceFrozen = true;
+          const body = enemy.target.sprite.body as Phaser.Physics.Arcade.Body | null;
+          const beforeSpeed = Math.hypot(status.iceVx, status.iceVy);
+          const wallBlocked = body
+            ? body.blocked.up || body.blocked.down || body.blocked.left || body.blocked.right
+            : false;
+          if (wallBlocked && iceShatterOnWall(beforeSpeed, ENEMY_WEAKNESS_CONFIG.green_slime.shatterSpeed)) {
+            status.iceVx = 0;
+            status.iceVy = 0;
+            enemy.target.setVelocity(0, 0);
+            enemy.target.setMotion(0, 0);
+            this.registry.set('scene.lastIceShatter', { targetId: enemy.target.id, cause: 'wall', speed: Math.round(beforeSpeed), at: now });
+            this.spawnEffect('effect_glass_shatter', { x: enemy.target.x, y: enemy.target.y }, { sizePx: 32 });
+            this.damageCombatTarget(enemy.target, enemy.target.hp + 1, 'rule', `crash:${enemy.target.id}`);
+            continue;
+          }
+          const slid = iceBlockSlide({ x: status.iceVx, y: status.iceVy }, advancedMs, ENEMY_WEAKNESS_CONFIG.green_slime.slideFriction);
+          status.iceVx = slid.x;
+          status.iceVy = slid.y;
+          enemy.target.setVelocity(slid.x, slid.y);
+          enemy.target.setMotion(slid.x, slid.y);
+          enemy.target.syncLabel();
+          continue;
+        }
         enemy.target.setVelocity(0, 0);
         enemy.target.setMotion(0, 0);
         enemy.target.syncLabel();
         continue;
       }
+      if (enemy.wasIceFrozen && isIceBlockEnemy(enemy.config.id as FormalEnemyId)) {
+        enemy.target.setOverlayTint(null); // 解冻那一帧恢复 baseTint（桃金 tint 等），之后不再每帧调用。
+      }
+      enemy.wasIceFrozen = false;
       const slowed = now < status.slowedUntilMs;
       let vx = 0;
       let vy = 0;
@@ -5813,6 +6238,26 @@ export class GameScene extends Phaser.Scene {
         enemy.target.sprite.setAlpha(behavior.underground ? 0.18 : 1);
         const body = enemy.target.sprite.body as Phaser.Physics.Arcade.Body | null;
         if (body) body.enable = !behavior.underground;
+        // M6：甲虫俯冲中被墙挡住（Arcade body.blocked）——翻倒，原地可受击、无接触伤害，受击伤害 ×1.5。
+        if (enemy.config.id === 'glow_beetle' && body) {
+          const wallBlocked = body.blocked.up || body.blocked.down || body.blocked.left || body.blocked.right;
+          if (crashStunDecision(behavior.action, wallBlocked, null, ENEMY_WEAKNESS_CONFIG.glow_beetle.crashMinItemMass)) {
+            enemy.brain.stun(ENEMY_WEAKNESS_CONFIG.glow_beetle.stunMs);
+            const stunned = enemy.brain.step(0, navigation?.target ?? player, canNavigate, visiblePlayer);
+            enemy.action = stunned.action;
+            enemy.behavior = stunned;
+            enemy.hittable = stunned.hittable;
+            enemy.contactDamage = false;
+            vx = 0;
+            vy = 0;
+            this.registry.set('scene.lastCrashStun', { targetId: enemy.target.id, cause: 'wall', at: this.worldNow });
+            this.spawnEffect('effect_impact_spark', { x: enemy.target.x, y: enemy.target.y }, { sizePx: 28 });
+          }
+        }
+        // M6：翻倒视觉占位——精灵旋转 180°（"倒地"），翻倒结束恢复正常朝向；只影响甲虫，不碰其它敌人表现。
+        if (enemy.config.id === 'glow_beetle') {
+          enemy.target.sprite.setAngle(behavior.action === 'stunned' ? 180 : 0);
+        }
       } else {
         const velocity = chaseVelocityFor(enemy.target, player, enemy.config.speed * (slowed ? 0.5 : 1), enemy.config.aggroRangePx);
         enemy.contactDamage = velocity !== null;

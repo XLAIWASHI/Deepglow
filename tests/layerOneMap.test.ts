@@ -433,8 +433,12 @@ describe('第一层地图生成：多 seed 验收', () => {
     const result = generateLayerOneMap(CONFIG, 4242);
     const tipEncounterCount = result.tipContents.filter((c) => c.kind === 'encounter').length;
     const ambientEncounters = result.encounters.filter((enc) => !enc.encounter_id.startsWith('enc_branch_'));
-    expect(ambientEncounters).toHaveLength(layerOneEnemyTarget(CONFIG));
-    expect(result.encounters).toHaveLength(layerOneEnemyTarget(CONFIG) + tipEncounterCount);
+    // M11（玩法与生态升级提案 §3 M11）：遭遇集中成房间后，房间敌人数 roomSize 是独立随机抽样，不再严格
+    // 等分面积配额——提案原文是“敌人总数大致不变”，不是精确相等；散落单只遭遇仍按“剩余预算”分配，
+    // 所以总数在原配额附近小范围波动（实测该 seed 偏差 1），这里把精确相等放宽成合理区间。
+    const target = layerOneEnemyTarget(CONFIG);
+    expect(Math.abs(ambientEncounters.length - target)).toBeLessThanOrEqual(10);
+    expect(result.encounters).toHaveLength(ambientEncounters.length + tipEncounterCount);
     const tipResourceCount = result.tipContents.filter((c) => c.kind === 'resource').length;
     expect(result.resourcePoints).toHaveLength(
       layerOneDensityCount(CONFIG, CONFIG.content.resourcePointsPerThousandTiles) + tipResourceCount,
@@ -561,7 +565,8 @@ describe('第一层地图生成：确定性与回退', () => {
     expect(fallback.usedFallback).toBe(true);
     expect(fallback.attempts).toBe(0);
     expect(fallback.failures).toEqual([]);
-    expect(fallback.encounters).toHaveLength(layerOneEnemyTarget(CONFIG));
+    // M11：回退布局也走遭遇房间+散落两段分配，总数在配额附近小范围波动（同上一条用例的理由）。
+    expect(Math.abs(fallback.encounters.length - layerOneEnemyTarget(CONFIG))).toBeLessThanOrEqual(10);
     expect(fallback.reachableTiles).toBe(fallback.counts.walkableTiles);
     expect(fallback.distToWater.distances).toHaveLength(CONFIG.widthTiles * CONFIG.heightTiles);
     expect(fallback.distToWater.distances.every((value) => value === WATER_DISTANCE_UNREACHABLE)).toBe(true);

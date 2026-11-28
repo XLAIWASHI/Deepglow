@@ -962,7 +962,11 @@ export class UIScene extends Phaser.Scene {
     // Boss 条是允许发光的四处之一（选中格、Boss 条、已锁定、标题）。
     strokeGlowRect(this.bossGraphics, BOSS_BAR_X - 2, BOSS_BAR_Y - 2, BOSS_BAR_WIDTH + 4, BOSS_BAR_HEIGHT + 4, CAVE_COLORS.danger, 0.55);
     const name = boss.id === 'boss_ancient_skeleton' ? '巨大骷髅' : 'Boss';
-    this.bossText.setText(`${name}  ${Math.ceil(boss.hp)}/${boss.maxHp}`);
+    // M5：骨甲存在时在 Boss 名字后追加耐久/硬直提示（文字占位，不新画美术）。
+    const armorLine = boss.armor
+      ? ` · 骨甲 ${Math.ceil(boss.armor.durability)}/${boss.armor.armorMax}${boss.armor.staggered ? '（硬直）' : boss.armor.state === 'broken' ? '（破甲）' : ''}`
+      : '';
+    this.bossText.setText(`${name}  ${Math.ceil(boss.hp)}/${boss.maxHp}${armorLine}`);
     this.registry.set('ui.bossActive', true);
   }
 

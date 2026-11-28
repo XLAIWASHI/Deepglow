@@ -51,8 +51,22 @@ describe('Demo HUD 纯逻辑', () => {
     expect(bossHudSnapshot({ id: 'boss_ancient_skeleton', hp: 20, maxHp: 100 })).toBeNull();
     expect(bossHudSnapshot({ id: 'boss_ancient_skeleton', hp: 20, maxHp: 100, active: false })).toBeNull();
     expect(bossHudSnapshot({ id: 'boss_ancient_skeleton', hp: 20, maxHp: 100, active: true })).toEqual({
-      id: 'boss_ancient_skeleton', hp: 20, maxHp: 100,
+      id: 'boss_ancient_skeleton', hp: 20, maxHp: 100, armor: null,
     });
+  });
+
+  it('M5：骨甲只在 state 为 armored/broken 且耐久/上限有效时显示', () => {
+    const base = { id: 'boss_ancient_skeleton', hp: 20, maxHp: 100, active: true };
+    expect(bossHudSnapshot({ ...base, armor: { state: 'none', durability: 0, armorMax: 40 } })?.armor).toBeNull();
+    expect(bossHudSnapshot({ ...base, armor: { state: 'armored', durability: 15, armorMax: 40, staggered: false } })?.armor).toEqual({
+      state: 'armored', durability: 15, armorMax: 40, staggered: false,
+    });
+    expect(bossHudSnapshot({ ...base, armor: { state: 'broken', durability: 0, armorMax: 40, staggered: true } })?.armor).toEqual({
+      state: 'broken', durability: 0, armorMax: 40, staggered: true,
+    });
+    expect(bossHudSnapshot({ ...base, armor: { state: 'armored', durability: Number.NaN, armorMax: 40 } })?.armor).toBeNull();
+    expect(bossHudSnapshot({ ...base, armor: { state: 'armored', durability: 15, armorMax: 0 } })?.armor).toBeNull();
+    expect(bossHudSnapshot({ ...base, armor: null })?.armor).toBeNull();
   });
 
   it('血条比例钳制在 0..1', () => {

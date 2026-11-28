@@ -23,6 +23,11 @@ export interface OilCell extends TileCoord {
   expiresAtMs: number;
 }
 
+/** M10：湿地/临时湿润格——生成器播种的湿地是 expiresAtMs=Infinity（不蒸发），水瓶临时弄湿的有寿命。 */
+export interface WetCell extends TileCoord {
+  expiresAtMs: number;
+}
+
 export interface SurfaceChange extends TileCoord {
   state: 'frozen' | 'melted';
 }
@@ -53,6 +58,7 @@ export class SurfaceGrid {
   private readonly thinIceDurationMs: number;
   private readonly ice = new Map<string, IceCell>();
   private readonly oil = new Map<string, OilCell>();
+  private readonly wet = new Map<string, WetCell>();
 
   constructor(grid: TerrainGrid, options: SurfaceGridOptions = {}) {
     this.grid = grid;
@@ -75,6 +81,12 @@ export class SurfaceGrid {
   private isShallowWater(x: number, y: number): boolean {
     const definition = this.grid.definitionAt(x, y);
     return definition !== null && definition.walkable && definition.swimmable;
+  }
+
+  /** M8（蠕虫钻不进浅水/湿地）：公开的浅水判定——只看静态地形（terrain.json 的 walkable+swimmable），
+   * 不考虑冰层覆盖（冰面下仍是水，本轮按地形原始属性判定，冰面细节留给以后按需调整）。 */
+  isShallowWaterAt(x: number, y: number): boolean {
+    return this.isShallowWater(x, y);
   }
 
   private tilesInRadius(center: { x: number; y: number }, radiusPx: number): TileCoord[] {
@@ -211,6 +223,70 @@ export class SurfaceGrid {
     return consumed;
   }
 
+  /**
+   * M3（玩法与生态升级提案 §3 M3）：生成器播种的油洼——不随时间蒸发（expiresAtMs=Infinity），
+   * 只会被 consumeOilAt/consumeOilInRadius 消耗到 0。只覆盖可走地面格。
+   */
+  seedOilAt(cells: readonly TileCoord[], amountPerTile: number): void {
+    if (amountPerTile <= 0) return;
+    for (const tile of cells) {
+      if (!this.grid.isWalkable(tile.x, tile.y)) continue;
+      const key = tileKey(tile.x, tile.y);
+      const existing = this.oil.get(key);
+      this.oil.set(key, {
+        x: tile.x,
+        y: tile.y,
+        amount: Math.min(100, (existing?.amount ?? 0) + amountPerTile),
+        expiresAtMs: Number.POSITIVE_INFINITY,
+      });
+    }
+  }
+
+  /** M3：精确读取单格油量（蔓延/消耗判定用，不做半径查询）。 */
+  oilAmountAt(x: number, y: number): number {
+    return this.oil.get(tileKey(x, y))?.amount ?? 0;
+  }
+
+  /** M3：精确消耗单格油量（燃烧 tick 用），返回实际消耗量；烧到 0 的格移除。 */
+  consumeOilAt(x: number, y: number, amount: number): number {
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const key = tileKey(x, y);
+    const cell = this.oil.get(key);
+    if (!cell) return 0;
+    const take = Math.min(cell.amount, amount);
+    cell.amount -= take;
+    if (cell.amount <= 1e-9) this.oil.delete(key);
+    return take;
+  }
+
+  /** M10：生成器播种的湿地格——不随时间蒸发（expiresAtMs=Infinity），只覆盖可走地面格。 */
+  seedWetAt(cells: readonly TileCoord[]): void {
+    for (const tile of cells) {
+      if (!this.grid.isWalkable(tile.x, tile.y)) continue;
+      const key = tileKey(tile.x, tile.y);
+      const existing = this.wet.get(key);
+      this.wet.set(key, { x: tile.x, y: tile.y, expiresAtMs: Math.max(existing?.expiresAtMs ?? 0, Number.POSITIVE_INFINITY) });
+    }
+  }
+
+  /** M10：水瓶在落点半径内临时弄湿——寿命 durationMs（ECOLOGY_REACTION_CONFIG.wetland.bottleWetTileMs）。 */
+  wetInRadius(center: { x: number; y: number }, radiusPx: number, nowMs: number, durationMs: number): TileCoord[] {
+    const changes: TileCoord[] = [];
+    for (const tile of this.tilesInRadius(center, radiusPx)) {
+      if (!this.grid.isWalkable(tile.x, tile.y)) continue;
+      const key = tileKey(tile.x, tile.y);
+      const existing = this.wet.get(key);
+      this.wet.set(key, { x: tile.x, y: tile.y, expiresAtMs: Math.max(existing?.expiresAtMs ?? 0, nowMs + durationMs) });
+      if (!existing) changes.push(tile);
+    }
+    return changes;
+  }
+
+  /** M10：是否视为“湿”（供冻结延长/油火缓烧/蠕虫钻不进判定复用）。 */
+  isWetAt(x: number, y: number): boolean {
+    return this.wet.has(tileKey(x, y));
+  }
+
   /** 过期冰层；玩家脚点所在的格先保留，离开后下个 tick 再恢复水面碰撞。 */
   expire(nowMs: number, protectedTile?: TileCoord): SurfaceChange[] {
     const changes: SurfaceChange[] = [];
@@ -222,6 +298,9 @@ export class SurfaceGrid {
     }
     for (const [key, cell] of this.oil) {
       if (cell.expiresAtMs <= nowMs) this.oil.delete(key);
+    }
+    for (const [key, cell] of this.wet) {
+      if (cell.expiresAtMs <= nowMs) this.wet.delete(key);
     }
     return changes;
   }
@@ -259,6 +338,10 @@ export class SurfaceGrid {
 
   get oilTiles(): readonly OilCell[] {
     return [...this.oil.values()].map((cell) => ({ ...cell }));
+  }
+
+  get wetTiles(): readonly WetCell[] {
+    return [...this.wet.values()].map((cell) => ({ ...cell }));
   }
 
   get size(): number {
