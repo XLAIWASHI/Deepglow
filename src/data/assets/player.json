@@ -140,6 +140,127 @@
       "notes": "素材清单 §2.4：手枪攻击 5 帧"
     },
     {
+      "id": "player_pistol_attack_directional",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_pistol_attack_directional.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 15,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "pistol_attack_up",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_left",
+          "frames": [
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_right",
+          "frames": [
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定"
+    },
+    {
+      "id": "player_knife_attack_directional",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_knife_attack_directional.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 18,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "knife_attack_up",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_left",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_right",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定"
+    },
+    {
       "id": "player_run",
       "kind": "spritesheet",
       "path": "assets/characters/player/player_run.png",

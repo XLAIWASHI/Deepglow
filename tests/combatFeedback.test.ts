@@ -38,10 +38,10 @@ describe('combat feedback geometry', () => {
   });
 
   it('开枪播放玩家手枪动作，近战播放刀具动作', () => {
-    expect(attackAnimationFor('projectile')).toEqual({
+    expect(attackAnimationFor('projectile', 'down')).toEqual({
       assetId: 'player_pistol_attack', animationId: 'pistol_attack',
     });
-    expect(attackAnimationFor('melee')).toEqual({
+    expect(attackAnimationFor('melee', 'down')).toEqual({
       assetId: 'player_knife_attack', animationId: 'knife_attack',
     });
   });

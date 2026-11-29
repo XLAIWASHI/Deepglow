@@ -75,6 +75,11 @@ export const PLAYER_SPRITE_SHEET_IDS = [
   'player_stand',
 ] as const;
 
+export const DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS = [
+  'player_knife_attack_directional',
+  'player_pistol_attack_directional',
+] as const;
+
 /** 用户交付黄桃动作表的同源裁剪；布局由生成脚本固定，不开放给任意新增表。 */
 export const TRANSFORMED_PLAYER_SPRITE_SHEET_IDS = [
   'player_yellow_peach_idle',
@@ -84,6 +89,7 @@ export const TRANSFORMED_PLAYER_SPRITE_SHEET_IDS = [
 
 export const SPRITE_SHEET_ALLOWED_IDS = [
   ...PLAYER_SPRITE_SHEET_IDS,
+  ...DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
   ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
   'enemy_glow_beetle',
   'enemy_green_slime',

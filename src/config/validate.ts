@@ -8,6 +8,7 @@ import {
   RESOURCE_IDS,
   SELECTOR_ATTRIBUTE_ROOTS,
   PLAYER_SPRITE_SHEET_IDS,
+  DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
   SPRITE_SHEET_ALLOWED_IDS,
   TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
 } from './enums';
@@ -1183,7 +1184,11 @@ export class Validator {
     }
     const playerFile = files.get('player');
     if (playerFile) {
-      const expectedPlayerSheetIds = [...PLAYER_SPRITE_SHEET_IDS, ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS];
+      const expectedPlayerSheetIds = [
+        ...PLAYER_SPRITE_SHEET_IDS,
+        ...DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
+        ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
+      ];
       const sheetIds = playerFile.entries
         .filter((entry) => entry['kind'] === 'spritesheet')
         .map((entry) => strOf(entry['id']))
@@ -1195,7 +1200,7 @@ export class Validator {
         this.report.error(
           playerFile.label,
           '$.entries',
-          `玩家 spritesheet 必须为 ${PLAYER_SPRITE_SHEET_IDS.length} 张基础表加 ${TRANSFORMED_PLAYER_SPRITE_SHEET_IDS.length} 张已登记变身表，实际 ${sheetIds.length}`,
+          `玩家 spritesheet 必须为 ${PLAYER_SPRITE_SHEET_IDS.length} 张基础表加 ${DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS.length} 张方向攻击衍生表加 ${TRANSFORMED_PLAYER_SPRITE_SHEET_IDS.length} 张已登记变身表，实际 ${sheetIds.length}`,
         );
       }
       if (playerFile.entries.some((entry) => strOf(entry['id']) === 'player_death')) {

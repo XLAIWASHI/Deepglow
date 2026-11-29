@@ -469,3 +469,12 @@ npm run qa:pacing
 - 截图已逐张查看并保存：`temp/画面讨论/黄桃与左右攻击_2026-11-29/01_手枪左攻_中帧.png`、`02_手枪右攻_中帧.png`、`03_刀左攻_中帧.png`、`04_刀右攻_中帧.png`、`05_黄桃待机.png`、`06_黄桃跑动.png`；另生成同帧放大的 `08_左右攻击对比.png`。截图只在 temp，不提交。
 - 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1054 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）；黄桃脚本可重复重建三张 PNG。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在），不是本轮回归。
 - 提交边界：本轮只提交黄桃素材纠正、真实左右攻击、生成数据/清单/测试与交接记录；环境可读性、定向风助燃、藤蔓墙宝藏尚未开始，不混入本提交。
+
+### 2026-11-29 · 四向攻击动画修复（已完成，待提交）
+
+- 根因：`PlayerController` 对四个方向都选择同一张正面攻击表，仅靠朝向字段无法让身体、枪口和刀刃真正转向。
+- 实现：保留原正面攻击表；新增脚本 `scripts/build-directional-player-attacks.py`，以原始攻击首帧为中性底图，只提取后续帧相对首帧发生变化的手臂/武器像素，再合成到上/左/右站姿身体，左向预镜像。生成手枪 15 帧、刀 18 帧方向表，并通过数据管线登记为 2 张独立衍生表；运行时按 facing 选择对应动画，攻击判定、伤害和时序不变。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，真实键鼠，控制台 0 error）：手枪左/上/右/下分别为 `player_pistol_attack_directional:pistol_attack_left/up/right` 与 `player_pistol_attack:pistol_attack`；刀左/上/右/下分别为 `player_knife_attack_directional:knife_attack_left/up/right` 与 `player_knife_attack:knife_attack`。左向帧已预镜像，运行时 `flipX=false`。
+- 截图已逐张查看：`temp/画面讨论/方向攻击修复_2026-11-29/pistol_left.png`、`pistol_up.png`、`pistol_right.png`、`pistol_down.png`、`knife_left.png`、`knife_up.png`、`knife_right.png`、`knife_down.png`；报告为同目录 `report.json`。只在 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1059 测试通过；`npm run build` exit 0（manifest 185 files，仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮回归。
+- 提交边界：只提交方向攻击源码、生成脚本/PNG、生成数据与清单、相关测试和本节记录；前一轮浅水交互源码/测试与文档改动继续保留为未提交，不混入本提交。

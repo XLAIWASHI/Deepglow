@@ -48,10 +48,18 @@ export function directionalAttackFrame(facing: Exclude<PlayerFacing, 'down'>): n
   return facing === 'left' ? 1 : 2;
 }
 
-export function attackAnimationFor(mode: 'projectile' | 'melee'): { assetId: string; animationId: string } {
-  return mode === 'projectile'
-    ? { assetId: 'player_pistol_attack', animationId: 'pistol_attack' }
-    : { assetId: 'player_knife_attack', animationId: 'knife_attack' };
+export function attackAnimationFor(
+  mode: 'projectile' | 'melee',
+  facing: PlayerFacing,
+): { assetId: string; animationId: string } {
+  const weapon = mode === 'projectile' ? 'pistol' : 'knife';
+  if (facing === 'down') {
+    return { assetId: `player_${weapon}_attack`, animationId: `${weapon}_attack` };
+  }
+  return {
+    assetId: `player_${weapon}_attack_directional`,
+    animationId: `${weapon}_attack_${facing}`,
+  };
 }
 
 /** 只写 body 速度与动画；位移和碰撞完全交给 Arcade。 */
@@ -102,11 +110,11 @@ export class PlayerController {
 
   playAttack(mode: 'projectile' | 'melee', aim: MoveVector): void {
     this.facing = facingFromAim(aim, this.facing);
-    const action = attackAnimationFor(mode);
+    const action = attackAnimationFor(mode, this.facing);
     const key = animationKeyFor(action.assetId, action.animationId);
     if (!this.sprite.scene.anims.exists(key)) return;
     const serial = ++this.actionSerial;
-    this.sprite.setFlipX(this.facing === 'left');
+    this.sprite.setFlipX(false);
     this.sprite.setAngle(0);
     this.sprite.setScale(1);
     this.actionAnimation = key;

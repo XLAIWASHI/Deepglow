@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attackAnimationFor,
   directionalAttackFrame,
   facingFromAim,
   facingFromMove,
@@ -41,6 +42,25 @@ describe('attack facing', () => {
     // player_stand 帧序：0=上，1=左，2=右。
     expect(directionalAttackFrame('left')).toBe(1);
     expect(directionalAttackFrame('right')).toBe(2);
+  });
+
+  it('四向攻击分别使用正面或对应方向的实际逐帧动画', () => {
+    expect(attackAnimationFor('projectile', 'down')).toEqual({
+      assetId: 'player_pistol_attack',
+      animationId: 'pistol_attack',
+    });
+    expect(attackAnimationFor('projectile', 'up')).toEqual({
+      assetId: 'player_pistol_attack_directional',
+      animationId: 'pistol_attack_up',
+    });
+    expect(attackAnimationFor('melee', 'left')).toEqual({
+      assetId: 'player_knife_attack_directional',
+      animationId: 'knife_attack_left',
+    });
+    expect(attackAnimationFor('melee', 'right')).toEqual({
+      assetId: 'player_knife_attack_directional',
+      animationId: 'knife_attack_right',
+    });
   });
 });
 

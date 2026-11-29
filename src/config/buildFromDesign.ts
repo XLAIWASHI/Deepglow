@@ -728,6 +728,28 @@ const PLAYER_SHEETS: Array<{
     note: '素材清单 §2.4：手枪攻击 5 帧',
   },
   {
+    id: 'player_pistol_attack_directional',
+    path: 'assets/characters/player/player_pistol_attack_directional.png',
+    frame_count: 15,
+    animations: [
+      { id: 'pistol_attack_up', frames: [0, 1, 2, 3, 4], frame_rate: 12, repeat: 0 },
+      { id: 'pistol_attack_left', frames: [5, 6, 7, 8, 9], frame_rate: 12, repeat: 0 },
+      { id: 'pistol_attack_right', frames: [10, 11, 12, 13, 14], frame_rate: 12, repeat: 0 },
+    ],
+    note: '由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定',
+  },
+  {
+    id: 'player_knife_attack_directional',
+    path: 'assets/characters/player/player_knife_attack_directional.png',
+    frame_count: 18,
+    animations: [
+      { id: 'knife_attack_up', frames: [0, 1, 2, 3, 4, 5], frame_rate: 12, repeat: 0 },
+      { id: 'knife_attack_left', frames: [6, 7, 8, 9, 10, 11], frame_rate: 12, repeat: 0 },
+      { id: 'knife_attack_right', frames: [12, 13, 14, 15, 16, 17], frame_rate: 12, repeat: 0 },
+    ],
+    note: '由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定',
+  },
+  {
     id: 'player_run',
     path: 'assets/characters/player/player_run.png',
     frame_count: 24,
@@ -970,7 +992,6 @@ const EFFECT_ASSETS: Array<{ id: string; path: string; width: number; height: nu
  * （水体动画、岩墙变体全部退化成一块纯色），所以 `data:build` 跳过这些文件。
  */
 export const DELIVERY_OWNED_ASSET_FILES: readonly string[] = [
-  'src/data/assets/player.json',
   'src/data/assets/enemies.json',
   'src/data/assets/bosses.json',
   'src/data/assets/items.json',
