@@ -62,6 +62,18 @@ describe('attack facing', () => {
       animationId: 'knife_attack_right',
     });
   });
+
+  it('黄桃形态两种武器四向攻击都保留黄桃身体', () => {
+    for (const mode of ['projectile', 'melee'] as const) {
+      const weapon = mode === 'projectile' ? 'pistol' : 'knife';
+      for (const facing of ['down', 'up', 'left', 'right'] as const) {
+        expect(attackAnimationFor(mode, facing, true)).toEqual({
+          assetId: `player_yellow_peach_${weapon}_attack`,
+          animationId: `${weapon}_attack_${facing}`,
+        });
+      }
+    }
+  });
 });
 
 describe('runAnimationKeyFor', () => {

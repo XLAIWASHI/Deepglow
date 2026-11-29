@@ -121,9 +121,9 @@ describe('I05 风瓶定向有限风束', () => {
     expect(release.windImpulse?.x).toBeGreaterThan(0);
     expect(release.windImpulse?.y).toBe(0);
     expect(release.windBeams[0]).toMatchObject({
-      lengthPx: 144,
-      widthPx: 36,
-      impulse: 360,
+      lengthPx: 192,
+      widthPx: 48,
+      impulse: 720,
     });
   });
 

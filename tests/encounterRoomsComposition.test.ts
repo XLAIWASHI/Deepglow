@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compositionPoolFor, pickCompositionEnemy, ENCOUNTER_ROOM_COMPOSITION } from '../src/systems/map/encounterRooms';
+import { compositionPoolFor, encounterRoomEcologyFor, pickCompositionEnemy, ENCOUNTER_ROOM_COMPOSITION } from '../src/systems/map/encounterRooms';
 
 /** M11：遭遇房间敌人组成表的纯逻辑单测。 */
 
@@ -9,6 +9,13 @@ describe('M11：encounterRooms 组成表', () => {
     expect(compositionPoolFor('luminous_fungus')).toBe(ENCOUNTER_ROOM_COMPOSITION.luminous_fungus);
     expect(compositionPoolFor('underground_water')).toBe(ENCOUNTER_ROOM_COMPOSITION.underground_water);
     expect(compositionPoolFor(null)).toBe(ENCOUNTER_ROOM_COMPOSITION.default);
+  });
+
+  it('遭遇房间生态按主题绑定，无主题不强制添加', () => {
+    expect(encounterRoomEcologyFor('dark_rock')).toBe('oil_pool');
+    expect(encounterRoomEcologyFor('luminous_fungus')).toBe('fungus_clump');
+    expect(encounterRoomEcologyFor('underground_water')).toBe('wetland');
+    expect(encounterRoomEcologyFor(null)).toBeNull();
   });
 
   it('pickCompositionEnemy 按权重区间抽取：roll 落在前面权重区间抽到对应敌人', () => {

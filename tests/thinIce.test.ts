@@ -58,6 +58,9 @@ describe('1.3 先行：浅水薄冰', () => {
   it('冰瓶打在浅水上：半径内浅水格冻成薄冰（thin），角色速度从 0.85 恢复到 1，道具摩擦降为冰面摩擦', () => {
     const { grid, surface, world } = fixtures();
     expect(grid.isWalkable(4, 2)).toBe(true);
+    expect(surface.isWaterAt(4, 2)).toBe(true);
+    expect(surface.isWaterAt(7, 4)).toBe(true);
+    expect(surface.isWaterAt(1, 1)).toBe(false);
     expect(surface.characterSpeedMultiplierAt(4, 2)).toBe(INTERACTION_PLACEHOLDERS.shallowWaterSpeedMultiplier);
     expect(surface.characterSpeedMultiplierAt(1, 1)).toBe(1);
     const at = center(4, 2);
@@ -106,6 +109,8 @@ describe('1.3 先行：浅水薄冰', () => {
     expect(surface.iceAt(5, 4)?.thin).toBe(true);
     const melt = world.releasePayload(item('fire_bottle', at.x, at.y), 'projectile_hit', at, 1000);
     expect(melt.iceChanges.some((change) => change.state === 'melted')).toBe(true);
+    expect(melt.fireZones).toHaveLength(0);
+    expect(world.fireZones).toHaveLength(0);
     expect(surface.iceAt(7, 4)).toBeNull();
     expect(surface.iceAt(5, 4)).toBeNull();
     expect(surface.isWalkable(7, 4)).toBe(false);

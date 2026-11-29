@@ -51,8 +51,15 @@ export function directionalAttackFrame(facing: Exclude<PlayerFacing, 'down'>): n
 export function attackAnimationFor(
   mode: 'projectile' | 'melee',
   facing: PlayerFacing,
+  transformed = false,
 ): { assetId: string; animationId: string } {
   const weapon = mode === 'projectile' ? 'pistol' : 'knife';
+  if (transformed) {
+    return {
+      assetId: `player_yellow_peach_${weapon}_attack`,
+      animationId: `${weapon}_attack_${facing}`,
+    };
+  }
   if (facing === 'down') {
     return { assetId: `player_${weapon}_attack`, animationId: `${weapon}_attack` };
   }
@@ -110,7 +117,7 @@ export class PlayerController {
 
   playAttack(mode: 'projectile' | 'melee', aim: MoveVector): void {
     this.facing = facingFromAim(aim, this.facing);
-    const action = attackAnimationFor(mode, this.facing);
+    const action = attackAnimationFor(mode, this.facing, this.transformed);
     const key = animationKeyFor(action.assetId, action.animationId);
     if (!this.sprite.scene.anims.exists(key)) return;
     const serial = ++this.actionSerial;

@@ -3,6 +3,7 @@ import { ITEM_CATALOG } from '../src/game/inventory/defaultInventory';
 import { LAUNCHER_CONFIG } from '../src/systems/interaction/gadgetConfig';
 import {
   LauncherContactGate,
+  cardinalLauncherAngle,
   deflectLauncherAngle,
   isLauncherPayload,
   launcherDirection,
@@ -58,6 +59,35 @@ describe('I18 投射器拨向：攻击传播方向的有符号转向', () => {
   });
 });
 
+describe('I18 放置初始炮口：吸附四向网格，不保留斜角', () => {
+  it('上下左右按主导轴吸附，45° 也不再歪着放', () => {
+    const cases: Array<{ offset: { x: number; y: number }; angle: number }> = [
+      { offset: { x: 1, y: 0.2 }, angle: 0 },
+      { offset: { x: -1, y: 0.2 }, angle: Math.PI },
+      { offset: { x: 0.2, y: -1 }, angle: -Math.PI / 2 },
+      { offset: { x: 0.2, y: 1 }, angle: Math.PI / 2 },
+      { offset: { x: 1, y: 1 }, angle: 0 },
+      { offset: { x: -0.2, y: -0.2 }, angle: Math.PI },
+    ];
+    for (const { offset, angle } of cases) {
+      const actual = cardinalLauncherAngle(offset);
+      expect(actual).toBeCloseTo(angle, 12);
+      const direction = launcherDirection(actual);
+      expect(Math.abs(direction.x) + Math.abs(direction.y)).toBeCloseTo(1, 12);
+    }
+  });
+
+  it('零向量与非法方向回退朝右，不产生 NaN', () => {
+    expect(cardinalLauncherAngle({ x: 0, y: 0 })).toBe(0);
+    expect(cardinalLauncherAngle({ x: Number.NaN, y: 1 })).toBe(0);
+  });
+
+  it('每次受击拨动 22.5°，不是 45°', () => {
+    expect(LAUNCHER_CONFIG.turnStepRad).toBeCloseTo(Math.PI / 8, 12);
+    expect(deflectLauncherAngle(0, { x: 0, y: 1 })).toBeCloseTo(Math.PI / 8, 12);
+  });
+});
+
 describe('I18 可装填载荷（设计 1.1 §13#3）', () => {
   it('只有保龄球、斥力球、炸弹、磁铁', () => {
     for (const id of ['bowling_ball', 'repulsion_ball', 'bomb', 'magnet']) expect(isLauncherPayload(id), id).toBe(true);
@@ -101,10 +131,10 @@ describe('投射器保龄球接触增伤', () => {
 describe('I18 接触去重：同一次接触只发射一次，离开后才能再触发', () => {
   const R = 16;
   it('进入接触 → 允许发射；仍在接触中不重复；离开后再进入可再发射', () => {
-    const gate = new LauncherContactGate({ launcherCooldownMs: 300, itemRefireMs: 400 });
+    const gate = new LauncherContactGate();
     expect(gate.observe('L', 'ball', 30, R, 0)).toBe('outside');
     expect(gate.observe('L', 'ball', 15, R, 10)).toBe('fire');
-    gate.commit('L', 'ball', 10);
+    gate.commit('ball', 10);
     // 发射点在炮口外（接触半径 + 间隙），仍在离开余量内：不会原地再触发。
     expect(gate.observe('L', 'ball', R + 2, R, 20)).toBe('same_contact');
     expect(gate.observe('L', 'ball', 10, R, 30)).toBe('same_contact');
@@ -112,29 +142,79 @@ describe('I18 接触去重：同一次接触只发射一次，离开后才能再
     expect(gate.observe('L', 'ball', 12, R, 1000)).toBe('fire');
   });
 
-  it('投射器冷却内再接触不发射，且必须先离开再判定（不会每帧重试）', () => {
-    const gate = new LauncherContactGate({ launcherCooldownMs: 300, itemRefireMs: 0 });
-    expect(gate.observe('L', 'a', 10, R, 0)).toBe('fire');
-    gate.commit('L', 'a', 0);
-    expect(gate.observe('L', 'b', 10, R, 100)).toBe('launcher_cooldown');
-    expect(gate.observe('L', 'b', 10, R, 500)).toBe('same_contact');
-    expect(gate.observe('L', 'b', 40, R, 510)).toBe('outside');
-    expect(gate.observe('L', 'b', 10, R, 520)).toBe('fire');
+  it('静止进入不占用接触记录，开始移动即可发射', () => {
+    const gate = new LauncherContactGate({ minArrivalSpeed: 0.1 });
+    expect(gate.observe('L', 'ball', 10, R, 0, 0)).toBe('too_slow');
+    expect(gate.observe('L', 'ball', 10, R, 16, 0)).toBe('too_slow');
+    expect(gate.observe('L', 'ball', 10, R, 32, 0.1)).toBe('fire');
   });
 
-  it('双机关同帧：同一载荷刚被 A 发射，B 在再发射冷却内不发射', () => {
-    const gate = new LauncherContactGate({ itemRefireMs: 400 });
+  it('发射后在离开区撞停仍会清理接触记录，再次进入可发射', () => {
+    const gate = new LauncherContactGate({ minArrivalSpeed: 0.1 });
+    expect(gate.observe('L', 'ball', 10, R, 0, 100)).toBe('fire');
+    gate.commit('ball', 0);
+    expect(gate.observe('L', 'ball', R + 2, R, 16, 0)).toBe('same_contact');
+    expect(gate.observe('L', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 32, 0)).toBe('outside');
+    expect(gate.observe('L', 'ball', 10, R, 48, 100)).toBe('fire');
+  });
+
+  it('同一载荷同一帧只发射一次；被抢先后下一帧仍在接触内可接手', () => {
+    const gate = new LauncherContactGate();
+    expect(gate.observe('A', 'ball', 10, R, 0, 360)).toBe('fire');
+    gate.commit('ball', 0);
+    expect(gate.observe('B', 'ball', 10, R, 0, 360)).toBe('same_frame');
+    expect(gate.observe('B', 'ball', 10, R, 16, 360)).toBe('fire');
+    gate.commit('ball', 16);
+  });
+
+  it('无时间冷却允许约 3 格（48px）的双机关对射', () => {
+    const gate = new LauncherContactGate();
+    expect(gate.observe('A', 'ball', 10, R, 0, 360)).toBe('fire');
+    gate.commit('ball', 0);
+    expect(gate.observe('A', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 30, 360)).toBe('outside');
+    expect(gate.observe('B', 'ball', 10, R, 44, 360)).toBe('fire');
+    gate.commit('ball', 44);
+    expect(gate.observe('B', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 70, 360)).toBe('outside');
+    expect(gate.observe('A', 'ball', 10, R, 88, 360)).toBe('fire');
+  });
+
+  it('无时间冷却允许约 5 格（80px）的双机关对射', () => {
+    const gate = new LauncherContactGate();
+    expect(gate.observe('A', 'ball', 10, R, 0, 360)).toBe('fire');
+    gate.commit('ball', 0);
+    expect(gate.observe('A', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 60, 360)).toBe('outside');
+    expect(gate.observe('B', 'ball', 10, R, 118, 360)).toBe('fire');
+    gate.commit('ball', 118);
+    expect(gate.observe('B', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 180, 360)).toBe('outside');
+    expect(gate.observe('A', 'ball', 10, R, 236, 360)).toBe('fire');
+  });
+
+  it('无时间冷却允许约 160px 的两台机关相隔 311ms 先后发射', () => {
+    const gate = new LauncherContactGate();
     expect(gate.observe('A', 'ball', 10, R, 0)).toBe('fire');
-    gate.commit('A', 'ball', 0);
-    expect(gate.observe('B', 'ball', 10, R, 0)).toBe('item_cooldown');
+    gate.commit('ball', 0);
+    expect(gate.observe('A', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 100)).toBe('outside');
+    expect(gate.observe('B', 'ball', 10, R, 311)).toBe('fire');
+    gate.commit('ball', 311);
+    expect(gate.observe('B', 'ball', R + LAUNCHER_CONFIG.leaveMarginPx + 1, R, 400)).toBe('outside');
+    expect(gate.observe('A', 'ball', 10, R, 622)).toBe('fire');
   });
 
-  it('未停稳连发上限防止两台对射无限触发；停稳后清零', () => {
-    const gate = new LauncherContactGate({ launcherCooldownMs: 0, itemRefireMs: 0, maxChainWithoutRest: 2 });
+  it('默认未停稳连发上限为 8，防止对射无限触发', () => {
+    const gate = new LauncherContactGate();
+    for (let i = 0; i < 8; i += 1) {
+      expect(gate.observe(`L${i}`, 'ball', 10, R, i * 16, 360)).toBe('fire');
+      gate.commit('ball', i * 16);
+    }
+    expect(gate.observe('L8', 'ball', 10, R, 128, 360)).toBe('chain_limit');
+  });
+
+  it('未停稳连发上限可配置；停稳后清零', () => {
+    const gate = new LauncherContactGate({ maxChainWithoutRest: 2 });
     let now = 0;
     for (const launcher of ['A', 'B']) {
       expect(gate.observe(launcher, 'ball', 10, R, now)).toBe('fire');
-      gate.commit(launcher, 'ball', now);
+      gate.commit('ball', now);
       now += 100;
     }
     expect(gate.observe('C', 'ball', 10, R, now)).toBe('chain_limit');
@@ -143,10 +223,10 @@ describe('I18 接触去重：同一次接触只发射一次，离开后才能再
     expect(gate.observe('C', 'ball', 10, R, now + 1)).toBe('fire');
   });
 
-  it('发射被墙挡住（不 commit）：不记冷却、不累计连发，载荷离开后可再试', () => {
+  it('发射被墙挡住（不 commit）：不记发射帧、不累计连发，载荷离开后可再试', () => {
     const gate = new LauncherContactGate();
     expect(gate.observe('L', 'ball', 10, R, 0)).toBe('fire');
-    expect(gate.lastFiredAt('L')).toBeUndefined();
+    expect(gate.lastItemFiredAt('ball')).toBeUndefined();
     expect(gate.chainOf('ball')).toBe(0);
     expect(gate.observe('L', 'ball', 10, R, 16)).toBe('same_contact');
   });
@@ -154,7 +234,7 @@ describe('I18 接触去重：同一次接触只发射一次，离开后才能再
   it('实例回收/销毁后清理记录', () => {
     const gate = new LauncherContactGate();
     gate.observe('L', 'ball', 10, R, 0);
-    gate.commit('L', 'ball', 0);
+    gate.commit('ball', 0);
     gate.forget('ball');
     expect(gate.lastItemFiredAt('ball')).toBeUndefined();
     expect(gate.chainOf('ball')).toBe(0);

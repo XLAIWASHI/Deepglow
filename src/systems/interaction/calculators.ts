@@ -80,10 +80,13 @@ export const INTERACTION_PLACEHOLDERS = {
   carryHeatDissipationPerSecond: 4,
   /** 设计 §12 已定：冰瓶冷区 5 秒；与冻结时长、冰面寿命分别命名。 */
   coldZoneDurationMs: 5000,
-  /** I05 工程值：风瓶定向风束的基础宽度、长度/冲量倍率与目标上限。 */
-  windBeamWidthPx: 36,
-  windBeamLengthScale: 1.5,
-  windBeamImpulseScale: 1.5,
+  /**
+   * I05 工程值：风瓶定向风束的基础宽度、长度/冲量倍率与目标上限。
+   * 2026-11-29 用户要求「风力拉大、多来点」：宽度 36→48，长度 ×1.5→×2（96→192px），冲量 ×1.5→×3（240→720）。
+   */
+  windBeamWidthPx: 48,
+  windBeamLengthScale: 2,
+  windBeamImpulseScale: 3,
   windBeamMaxTargets: 8,
   windBeamStepPx: 4,
   /** I07 工程值：碰撞冲击能量 0.5·m_eff·vn² 超过门槛后换算伤害并限幅（设计 §6.1）。 */

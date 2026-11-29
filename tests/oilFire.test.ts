@@ -106,6 +106,29 @@ describe('OilFireField', () => {
     expect(oilDry.oilAmountAt(1, 1)).toBeCloseTo(90, 5); // 10*1*1s = 10 消耗
   });
 
+  it('水域等 canBurnAt=false 的格立即熄灭，不消耗油也不生成危险区', () => {
+    const field = new OilFireField(CONFIG, 16);
+    const oil = new FakeOil([[1, 1, 100]]);
+    field.ignite(oil, 1, 1, 0);
+    const result = field.tick(oil, 100, 100, () => 1, () => false);
+    expect(result.extinguished).toContainEqual({ x: 1, y: 1 });
+    expect(field.isBurning(1, 1)).toBe(false);
+    expect(field.hazardZones()).toHaveLength(0);
+    expect(oil.oilAmountAt(1, 1)).toBe(100);
+  });
+
+  it('火势不会蔓延到 canBurnAt=false 的邻格', () => {
+    const field = new OilFireField(CONFIG, 16);
+    const oil = new FakeOil([
+      [1, 1, 100],
+      [2, 1, 100],
+    ]);
+    field.ignite(oil, 1, 1, 0);
+    field.tick(oil, 150, 150, () => 1, (x) => x !== 2);
+    expect(field.isBurning(1, 1)).toBe(true);
+    expect(field.isBurning(2, 1)).toBe(false);
+  });
+
   it('hazardZones 输出世界像素坐标（格中心），供现有 FireHazardGate 复用', () => {
     const field = new OilFireField(CONFIG, 16);
     const oil = new FakeOil([[2, 3, 60]]);

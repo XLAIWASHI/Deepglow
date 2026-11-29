@@ -196,7 +196,7 @@
       ],
       "certainty": "confirmed",
       "tbd_refs": [],
-      "notes": "由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定"
+      "notes": "由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定"
     },
     {
       "id": "player_knife_attack_directional",
@@ -258,7 +258,7 @@
       ],
       "certainty": "confirmed",
       "tbd_refs": [],
-      "notes": "由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定"
+      "notes": "由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定"
     },
     {
       "id": "player_run",
@@ -568,6 +568,156 @@
       "certainty": "confirmed",
       "tbd_refs": [],
       "notes": "用户最新黄色六帧图：正面站姿，右侧为水平镜像；源图无侧向专属帧"
+    },
+    {
+      "id": "player_yellow_peach_pistol_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_pistol_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "pistol_attack_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付黄桃四向站姿与真实手枪素材程序合成的四向攻击动作；保留黄桃身体，攻击判定不变"
+    },
+    {
+      "id": "player_yellow_peach_knife_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_knife_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "knife_attack_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付黄桃四向站姿与真实刀具素材程序合成的四向攻击动作；保留黄桃身体，攻击判定不变"
     }
   ]
 }

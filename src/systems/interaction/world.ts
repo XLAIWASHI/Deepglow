@@ -542,7 +542,7 @@ export class InteractionWorld {
     definitions: readonly ObjectDefinition[],
     placements: readonly ObjectPlacement[],
     readonly surface: SurfaceGrid,
-    tileSize: number,
+    private readonly tileSize: number,
   ) {
     const byId = new Map(definitions.map((definition) => [definition.id, definition]));
     for (const placement of placements) {
@@ -810,6 +810,7 @@ export class InteractionWorld {
     meltedTargets: string[];
     iceChanges: SurfaceChange[];
     zone: FireZone | null;
+    suppressed: boolean;
   } {
     const budget = payloadBudget(source.payload);
     const iceChanges = this.surface.meltInRadius(
@@ -820,6 +821,13 @@ export class InteractionWorld {
     );
     const igniteTargets: string[] = [];
     const meltedTargets: string[] = [];
+    const waterAtImpact = this.surface.isWaterAt(
+      Math.floor(center.x / this.tileSize),
+      Math.floor(center.y / this.tileSize),
+    );
+    if (waterAtImpact) {
+      return { igniteTargets, meltedTargets, iceChanges, zone: null, suppressed: true };
+    }
     for (const state of this.objectsInRadius(center, budget.radiusPx)) {
       const ticked = this.applyObjectRules(source, state, 'element_tick', {
         heat: budget.heat,
@@ -859,7 +867,7 @@ export class InteractionWorld {
       this.fire.push(zone);
       this.fireTickedAtMs.set(zone.id, nowMs);
     }
-    return { igniteTargets, meltedTargets, iceChanges, zone };
+    return { igniteTargets, meltedTargets, iceChanges, zone, suppressed: false };
   }
 
   private applyColdArea(
@@ -1202,6 +1210,7 @@ export class InteractionWorld {
       : [];
     let actorWater = 0;
     let released = false;
+    let heatSuppressedByWater = false;
     for (const rule of matchingRules(event, source)) {
       result.ruleIds.push(rule.id);
       result.designRuleIds.push(rule.design_rule_id);
@@ -1218,6 +1227,7 @@ export class InteractionWorld {
         released = true;
         if (source.tags.includes('heat_source')) {
           const area = this.applyFlameArea(source, center, nowMs, protectedTile);
+          heatSuppressedByWater = area.suppressed;
           result.igniteTargets.push(...area.igniteTargets);
           result.meltedTargets.push(...area.meltedTargets);
           result.iceChanges.push(...area.iceChanges);
@@ -1268,7 +1278,7 @@ export class InteractionWorld {
               source,
               actor,
               {
-                heat: budget.heat,
+                heat: heatSuppressedByWater ? 0 : budget.heat,
                 cold: budget.cold,
                 water,
                 oil: budget.oil,

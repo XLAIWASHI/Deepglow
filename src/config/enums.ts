@@ -87,10 +87,17 @@ export const TRANSFORMED_PLAYER_SPRITE_SHEET_IDS = [
   'player_yellow_peach_stand',
 ] as const;
 
+/** 黄桃身体与已交付武器合成的攻击衍生表；布局只由生成脚本维护。 */
+export const TRANSFORMED_PLAYER_ATTACK_SPRITE_SHEET_IDS = [
+  'player_yellow_peach_pistol_attack',
+  'player_yellow_peach_knife_attack',
+] as const;
+
 export const SPRITE_SHEET_ALLOWED_IDS = [
   ...PLAYER_SPRITE_SHEET_IDS,
   ...DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
   ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
+  ...TRANSFORMED_PLAYER_ATTACK_SPRITE_SHEET_IDS,
   'enemy_glow_beetle',
   'enemy_green_slime',
   'enemy_burrowing_worm',

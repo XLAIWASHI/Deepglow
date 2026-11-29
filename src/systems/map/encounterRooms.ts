@@ -35,6 +35,16 @@ export const ENCOUNTER_ROOM_COMPOSITION: Readonly<Record<EcologicalTheme | 'defa
   ],
 } as const;
 
+export type EncounterRoomEcologyKind = 'oil_pool' | 'fungus_clump' | 'wetland';
+
+/** 房间主题与对应生态绑定；无主题房间不强制添加生态。 */
+export function encounterRoomEcologyFor(theme: EcologicalTheme | null): EncounterRoomEcologyKind | null {
+  if (theme === 'dark_rock') return 'oil_pool';
+  if (theme === 'luminous_fungus') return 'fungus_clump';
+  if (theme === 'underground_water') return 'wetland';
+  return null;
+}
+
 /** 按权重从组成表里抽一个敌人 id（纯函数，roll 是调用方传入的 0..1 随机数，便于单测）。 */
 export function pickCompositionEnemy(pool: readonly EnemyWeight[], roll: number): string | null {
   const valid = pool.filter((entry) => Number.isFinite(entry.weight) && entry.weight > 0);

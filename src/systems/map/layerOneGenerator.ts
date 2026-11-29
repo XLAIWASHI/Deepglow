@@ -32,10 +32,15 @@ import { carveBranches, type CarvedBranch, type BranchClearanceZone } from './br
 import { fillEnclosedLakeIslands, fillLakeCauseways, generateHydrology, reinforceShoreline, waterSourcePoints, type HydrologyResult } from './hydrology';
 import { EMPTY_DEEP_WATER_RESULT, ensureReachableAroundDeepWater, placeDeepWater } from './deepWater';
 import { carveUndergroundSea, nodeAreaForSea, pickSeaBand, placeSeaDeep, type SeaResult } from './undergroundSea';
-import { distributeThemes, getThemeAt, type ThemeDistribution } from './themeDistribution';
+import { distributeThemes, getThemeAt, type EcologicalTheme, type ThemeDistribution } from './themeDistribution';
 import { relaxCaveWalls } from './caveRelaxation';
 import { hasLineOfSight } from './lineOfSight';
-import { compositionPoolFor, pickCompositionEnemy } from './encounterRooms';
+import {
+  compositionPoolFor,
+  encounterRoomEcologyFor,
+  pickCompositionEnemy,
+  type EncounterRoomEcologyKind,
+} from './encounterRooms';
 import { biomeSurfaceAt, emptyBiomeSurfacePlan, planBiomeSurfaces, type BiomeSurfacePlan } from './biomeSurface';
 import { distToWater, reachableMask, validateConnectivity, type WaterDistanceField } from './connectivity';
 import { SeededRng, mixSeeds } from './seededRandom';
@@ -163,6 +168,8 @@ export interface LayerOneMapResult {
   readonly wetlandCells: readonly TilePoint[];
   /** M11：遭遇房间诊断信息——房间数量与房间内敌人总数（散落遭遇不计入）。 */
   readonly encounterRoomStats: { readonly roomCount: number; readonly enemyCount: number };
+  /** M11+：每个遭遇房间的主题生态落位结果，供测试与生成诊断消费。 */
+  readonly encounterRoomEcologies: readonly EncounterRoomEcologyResult[];
   readonly reachableTiles: number;
   /** 可行走格占全图比例，V1.0 用来看「岩壁/洞穴」的大致比例是否合理。 */
   readonly walkableRatio: number;
@@ -183,6 +190,16 @@ export interface PropPlacement {
   readonly objectId: string;
   readonly point: TilePoint;
   readonly theme: string | null;
+}
+
+export interface EncounterRoomEcologyResult {
+  readonly roomId: number;
+  readonly nodeId: string;
+  readonly anchor: TilePoint;
+  readonly theme: EcologicalTheme | null;
+  readonly kind: EncounterRoomEcologyKind | null;
+  readonly status: 'placed' | 'unmet' | 'not_applicable';
+  readonly cells: readonly TilePoint[];
 }
 
 export interface BranchTipContent {
@@ -628,7 +645,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     specialEncounter,
   );
   // M11：遭遇房间先吸纳一部分敌人预算（占用 ContentOccupancy），散落单只遭遇只分剩余预算，且封顶 scatteredEncounters。
-  const encounterRooms = pickEncounterRooms(config, candidate, query, occupancy, rules.enemy, mixSeeds(seed, ENCOUNTER_ROOM_PICK_SALT));
+  const encounterRooms = pickEncounterRooms(
+    config,
+    candidate,
+    query,
+    occupancy,
+    rules.enemy,
+    rules.decor,
+    mixSeeds(seed, ENCOUNTER_ROOM_PICK_SALT),
+  );
   const exploratoryBudget = layerOneDensityCount(config, config.content.enemiesPerThousandTiles);
   const scatteredBudget = Math.min(
     config.encounterRooms.scatteredEncounters,
@@ -649,9 +674,15 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
   );
   const decorRng = new SeededRng(mixSeeds(seed, DECOR_PICK_SALT + 1));
   const decorCells = pickClusteredDecorCells(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, DECOR_PICK_SALT));
-  const oilPools = pickOilPools(config, candidate, query, mixSeeds(seed, OIL_POOL_PICK_SALT));
-  const fungusClumpCells = pickFungusClumps(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, FUNGUS_CLUMP_PICK_SALT));
-  const wetlandCells = pickWetlandCells(config, candidate, query);
+  const oilPools = mergeOilPools(
+    encounterRooms.oilPools,
+    pickOilPools(config, candidate, query, mixSeeds(seed, OIL_POOL_PICK_SALT)),
+  );
+  const fungusClumpCells = [
+    ...encounterRooms.fungusClumpCells,
+    ...pickFungusClumps(config, candidate, query, occupancy, rules.decor, mixSeeds(seed, FUNGUS_CLUMP_PICK_SALT)),
+  ];
+  const wetlandCells = mergeTileCells(encounterRooms.wetlandCells, pickWetlandCells(config, candidate, query));
 
   // I13：正式设计 1.1 删除地图补给点/补给箱/治疗点，不再生成 supply_station 放置与 supply_points。
   // I28：交互物按面积/主题生成（prop_），不再由 GameScene 在前六个遭遇点硬塞。
@@ -771,6 +802,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     fungusClumpCells,
     wetlandCells,
     encounterRoomStats: { roomCount: encounterRooms.roomCount, enemyCount: encounterRooms.enemyCount },
+    encounterRoomEcologies: encounterRooms.ecologies,
     trunkSpines: candidate.trunkSpines,
 
     branches: candidate.branches,
@@ -899,12 +931,25 @@ function pickEncounterRooms(
   query: PlacementQuery,
   occupancy: ContentOccupancy,
   rule: PlacementRule,
+  decorRule: PlacementRule,
   rngSeed: number,
-): { readonly encounters: EncounterDefinition[]; readonly roomCount: number; readonly enemyCount: number } {
+): {
+  readonly encounters: EncounterDefinition[];
+  readonly roomCount: number;
+  readonly enemyCount: number;
+  readonly oilPools: OilPoolPlacement[];
+  readonly fungusClumpCells: TilePoint[];
+  readonly wetlandCells: TilePoint[];
+  readonly ecologies: EncounterRoomEcologyResult[];
+} {
   const rng = new SeededRng(rngSeed);
   const cfg = config.encounterRooms;
   const encounters: EncounterDefinition[] = [];
   const anchors: TilePoint[] = [];
+  const oilPools: OilPoolPlacement[] = [];
+  const fungusClumpCells: TilePoint[] = [];
+  const wetlandCells: TilePoint[] = [];
+  const ecologies: EncounterRoomEcologyResult[] = [];
   let roomCount = 0;
   for (const node of candidate.nodes) {
     if (node.role !== 'hub' && node.role !== 'minor') continue;
@@ -918,6 +963,8 @@ function pickEncounterRooms(
           const point = { xTiles: x, yTiles: y };
           if (!canPlace(query, occupancy, point, rule)) continue;
           if (anchors.some((a) => chebyshevTiles(a, point) < cfg.roomEnemySpreadTiles * 2)) continue;
+          const theme = getThemeAt(candidate.themes, point.xTiles, point.yTiles);
+          if (!encounterRoomEcologyAnchorFits(config, candidate, query, occupancy, decorRule, node, point, theme)) continue;
           anchorCandidates.push(point);
         }
       }
@@ -956,10 +1003,198 @@ function pickEncounterRooms(
       if (placedInRoom === 0) {
         roomCount -= 1;
         anchors.pop();
+        continue;
+      }
+      const ecology = placeEncounterRoomEcology(
+        config,
+        candidate,
+        query,
+        occupancy,
+        decorRule,
+        node,
+        anchor,
+        theme,
+        roomCount,
+        rng,
+      );
+      ecologies.push(ecology.result);
+      if (ecology.oilPool) oilPools.push(ecology.oilPool);
+      fungusClumpCells.push(...ecology.fungusCells);
+      wetlandCells.push(...ecology.wetlandCells);
+    }
+  }
+  return {
+    encounters,
+    roomCount,
+    enemyCount: encounters.length,
+    oilPools,
+    fungusClumpCells,
+    wetlandCells,
+    ecologies,
+  };
+}
+
+function encounterRoomEcologyAnchorFits(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  decorRule: PlacementRule,
+  node: LayerOneNodeResult,
+  anchor: TilePoint,
+  theme: EcologicalTheme | null,
+): boolean {
+  const kind = encounterRoomEcologyFor(theme);
+  if (!kind) return true;
+  const spread = config.encounterRooms.roomEnemySpreadTiles;
+  let available = 0;
+  for (let dy = -spread; dy <= spread; dy += 1) {
+    for (let dx = -spread; dx <= spread; dx += 1) {
+      const point = { xTiles: anchor.xTiles + dx, yTiles: anchor.yTiles + dy };
+      if (!inRect(node.interior, point)) continue;
+      if (getThemeAt(candidate.themes, point.xTiles, point.yTiles) !== theme) continue;
+      if (kind === 'fungus_clump') {
+        if (canPlace(query, occupancy, point, decorRule)) available += 1;
+      } else if (reachableFloorAt(query, point)) {
+        if (kind === 'oil_pool' &&
+          tileDistancePx(point, query.spawn, query.tileSize) < config.ecologyFeatures.oilPools.minDistanceFromSpawnPx) continue;
+        available += 1;
       }
     }
   }
-  return { encounters, roomCount, enemyCount: encounters.length };
+  if (kind === 'oil_pool') return available >= Math.min(6, config.ecologyFeatures.oilPools.poolSizeTiles[0]);
+  if (kind === 'fungus_clump') {
+    const enemyFootprint = config.placement.footprintTiles.enemy;
+    const reservedPerEnemy = (enemyFootprint * 2 + 1) ** 2;
+    return available >= config.ecologyFeatures.fungusClumps.clumpSize[0] +
+      config.encounterRooms.roomSize[1] * reservedPerEnemy;
+  }
+  return available > 0;
+}
+
+function reachableFloorAt(query: PlacementQuery, point: TilePoint): boolean {
+  const { grid, mask } = query;
+  if (point.xTiles < 0 || point.yTiles < 0 || point.xTiles >= grid.widthTiles || point.yTiles >= grid.heightTiles) return false;
+  if (mask.length !== grid.widthTiles * grid.heightTiles) return false;
+  return grid.cellAt(point.xTiles, point.yTiles) === CELL_FLOOR &&
+    mask[point.yTiles * grid.widthTiles + point.xTiles] === 1;
+}
+
+function placeEncounterRoomEcology(
+  config: LayerOneMapConfig,
+  candidate: Candidate,
+  query: PlacementQuery,
+  occupancy: ContentOccupancy,
+  decorRule: PlacementRule,
+  node: LayerOneNodeResult,
+  anchor: TilePoint,
+  theme: EcologicalTheme | null,
+  roomId: number,
+  rng: SeededRng,
+): {
+  readonly result: EncounterRoomEcologyResult;
+  readonly oilPool: OilPoolPlacement | null;
+  readonly fungusCells: readonly TilePoint[];
+  readonly wetlandCells: readonly TilePoint[];
+} {
+  const kind = encounterRoomEcologyFor(theme);
+  if (!kind) {
+    return {
+      result: { roomId, nodeId: node.id, anchor, theme, kind: null, status: 'not_applicable', cells: [] },
+      oilPool: null,
+      fungusCells: [],
+      wetlandCells: [],
+    };
+  }
+  const spread = config.encounterRooms.roomEnemySpreadTiles;
+  const nearby: TilePoint[] = [];
+  for (let dy = -spread; dy <= spread; dy += 1) {
+    for (let dx = -spread; dx <= spread; dx += 1) {
+      const point = { xTiles: anchor.xTiles + dx, yTiles: anchor.yTiles + dy };
+      if (inRect(node.interior, point)) nearby.push(point);
+    }
+  }
+  nearby.sort((a, b) => chebyshevTiles(a, anchor) - chebyshevTiles(b, anchor) || a.yTiles - b.yTiles || a.xTiles - b.xTiles);
+
+  if (kind === 'oil_pool') {
+    const cfg = config.ecologyFeatures.oilPools;
+    const target = rng.rangeInclusive(cfg.poolSizeTiles[0], cfg.poolSizeTiles[1]);
+    const cells: TilePoint[] = [];
+    const frontier: TilePoint[] = [anchor];
+    const visited = new Set<string>([`${anchor.xTiles},${anchor.yTiles}`]);
+    while (frontier.length > 0 && cells.length < target) {
+      const current = frontier.shift();
+      if (!current) break;
+      if (chebyshevTiles(current, anchor) > spread || !inRect(node.interior, current)) continue;
+      if (getThemeAt(candidate.themes, current.xTiles, current.yTiles) !== 'dark_rock') continue;
+      if (!reachableFloorAt(query, current)) continue;
+      if (tileDistancePx(current, query.spawn, query.tileSize) < cfg.minDistanceFromSpawnPx) continue;
+      cells.push(current);
+      for (const neighbor of neighborsOf4(current)) {
+        const key = `${neighbor.xTiles},${neighbor.yTiles}`;
+        if (visited.has(key)) continue;
+        visited.add(key);
+        frontier.push(neighbor);
+      }
+    }
+    if (cells.length < Math.min(6, cfg.poolSizeTiles[0])) {
+      return {
+        result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'unmet', cells: [] },
+        oilPool: null,
+        fungusCells: [],
+        wetlandCells: [],
+      };
+    }
+    return {
+      result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'placed', cells },
+      oilPool: { cells },
+      fungusCells: [],
+      wetlandCells: [],
+    };
+  }
+
+  if (kind === 'fungus_clump') {
+    const cfg = config.ecologyFeatures.fungusClumps;
+    const candidates = nearby.filter((point) =>
+      getThemeAt(candidate.themes, point.xTiles, point.yTiles) === 'luminous_fungus' &&
+      canPlace(query, occupancy, point, decorRule),
+    );
+    if (candidates.length < cfg.clumpSize[0]) {
+      return {
+        result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'unmet', cells: [] },
+        oilPool: null,
+        fungusCells: [],
+        wetlandCells: [],
+      };
+    }
+    const target = rng.rangeInclusive(cfg.clumpSize[0], cfg.clumpSize[1]);
+    const cells = candidates.slice(0, target).map((point) => place(occupancy, point, decorRule));
+    return {
+      result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'placed', cells },
+      oilPool: null,
+      fungusCells: cells,
+      wetlandCells: [],
+    };
+  }
+
+  const cells = nearby.filter((point) =>
+    getThemeAt(candidate.themes, point.xTiles, point.yTiles) === 'underground_water' &&
+    reachableFloorAt(query, point),
+  );
+  if (cells.length === 0) {
+    return {
+      result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'unmet', cells: [] },
+      oilPool: null,
+      fungusCells: [],
+      wetlandCells: [],
+    };
+  }
+  return {
+    result: { roomId, nodeId: node.id, anchor, theme, kind, status: 'placed', cells },
+    oilPool: null,
+    fungusCells: [],
+    wetlandCells: cells,
+  };
 }
 
 /** I28：交互物按面积配额落在 hub/minor 探索腔，对象按落点生态主题的权重池抽取。 */
@@ -1236,6 +1471,37 @@ function pickWetlandCells(config: LayerOneMapConfig, candidate: Candidate, query
     }
   }
   return cells;
+}
+
+function mergeOilPools(...groups: readonly (readonly OilPoolPlacement[])[]): OilPoolPlacement[] {
+  const used = new Set<string>();
+  const merged: OilPoolPlacement[] = [];
+  for (const group of groups) {
+    for (const pool of group) {
+      const cells = pool.cells.filter((cell) => {
+        const key = `${cell.xTiles},${cell.yTiles}`;
+        if (used.has(key)) return false;
+        used.add(key);
+        return true;
+      });
+      if (cells.length > 0) merged.push({ cells });
+    }
+  }
+  return merged;
+}
+
+function mergeTileCells(...groups: readonly (readonly TilePoint[])[]): TilePoint[] {
+  const used = new Set<string>();
+  const merged: TilePoint[] = [];
+  for (const group of groups) {
+    for (const cell of group) {
+      const key = `${cell.xTiles},${cell.yTiles}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      merged.push(cell);
+    }
+  }
+  return merged;
 }
 
 /**

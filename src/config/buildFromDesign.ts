@@ -736,7 +736,7 @@ const PLAYER_SHEETS: Array<{
       { id: 'pistol_attack_left', frames: [5, 6, 7, 8, 9], frame_rate: 12, repeat: 0 },
       { id: 'pistol_attack_right', frames: [10, 11, 12, 13, 14], frame_rate: 12, repeat: 0 },
     ],
-    note: '由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定',
+    note: '由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定',
   },
   {
     id: 'player_knife_attack_directional',
@@ -747,7 +747,7 @@ const PLAYER_SHEETS: Array<{
       { id: 'knife_attack_left', frames: [6, 7, 8, 9, 10, 11], frame_rate: 12, repeat: 0 },
       { id: 'knife_attack_right', frames: [12, 13, 14, 15, 16, 17], frame_rate: 12, repeat: 0 },
     ],
-    note: '由已交付正面攻击变化像素与上/左/右站姿合成；不改变攻击判定',
+    note: '由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定',
   },
   {
     id: 'player_run',
@@ -806,6 +806,18 @@ const PLAYER_SHEETS: Array<{
     ],
     note: '用户最新黄色六帧图：正面站姿，右侧为水平镜像；源图无侧向专属帧',
   },
+  ...(['pistol', 'knife'] as const).map((weapon) => ({
+    id: `player_yellow_peach_${weapon}_attack`,
+    path: `assets/characters/player/player_yellow_peach_${weapon}_attack.png`,
+    frame_count: 24,
+    animations: (['down', 'up', 'left', 'right'] as const).map((facing, index) => ({
+      id: `${weapon}_attack_${facing}`,
+      frames: Array.from({ length: 6 }, (_, frame) => index * 6 + frame),
+      frame_rate: 12,
+      repeat: 0,
+    })),
+    note: `由已交付黄桃四向站姿与真实${weapon === 'pistol' ? '手枪' : '刀具'}素材程序合成的四向攻击动作；保留黄桃身体，攻击判定不变`,
+  })),
 ];
 
 const ENEMY_ASSETS: Array<{ id: string; path: string; name: string; note: string }> = [

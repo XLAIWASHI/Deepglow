@@ -67,19 +67,15 @@ export const LAUNCHER_CONFIG = {
    */
   payloadItemIds: ['bowling_ball', 'repulsion_ball', 'bomb', 'magnet'] as readonly string[],
   /** 每次被玩家攻击拨动的最大转角（弧度，工程值）；方向按攻击传播方向的有符号转向，不是固定 +90°。 */
-  turnStepRad: Math.PI / 4,
+  turnStepRad: Math.PI / 8,
   /** 接触判定：投射器半径 + 载荷半径 + 该余量（像素）。 */
   contactPaddingPx: 2,
   /** 离开判定：距离超过「接触半径 + 该余量」才算离开，之后同一实例才允许再次触发。 */
   leaveMarginPx: 4,
-  /** 同一投射器两次发射的最短间隔（世界毫秒）。 */
-  launcherCooldownMs: 300,
-  /** 同一载荷被任意投射器再次发射的最短间隔（世界毫秒）：防止双机关同帧循环。 */
-  itemRefireMs: 400,
-  /** 载荷未停稳前最多被连续发射的次数；停稳后清零。防止两台对射无限触发。 */
-  maxChainWithoutRest: 4,
-  /** 载荷须以至少该速度（px/s）进入接触才算「接触」；静止物不会因放置在旁边而被吞装。 */
-  minArrivalSpeed: 20,
+  /** 载荷未停稳前最多被连续发射的次数；停稳后清零。不设时间冷却，近距离对射按球的实际飞行时间触发。 */
+  maxChainWithoutRest: 8,
+  /** 载荷有任何可辨识移动即可触发；完全静止的载荷不会因投射器放在旁边而被吞装。 */
+  minArrivalSpeed: 0.1,
   /** 发射点在炮口外：投射器半径 + 载荷半径 + 该间隙（像素）。 */
   muzzleGapPx: 2,
   /** 发射速度回退值（数据 item_launcher.payload.launch_speed 优先）。 */

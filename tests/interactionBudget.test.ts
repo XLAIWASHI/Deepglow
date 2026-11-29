@@ -22,6 +22,16 @@ import type { ItemDefinition, ObjectFile, TerrainFile } from '../src/types/gamep
 import type { LevelDefinition, LevelFile } from '../src/types/level';
 
 const LEVEL = (caveRaw as unknown as LevelFile).entries[0] as LevelDefinition;
+const WATER_ROWS = ['#######', '#.....#', '#.==~.#', '#.....#', '#######'];
+const WATER_LEVEL = {
+  id: 'water_fire_test',
+  biome: 'cave',
+  tile_size: TILE_SIZE,
+  width_tiles: WATER_ROWS[0]?.length ?? 0,
+  height_tiles: WATER_ROWS.length,
+  terrain_palette: { '#': 'wall', '.': 'ground', '=': 'shallow_water', '~': 'deep_water' },
+  rows: WATER_ROWS,
+} as unknown as LevelDefinition;
 const TERRAIN = (terrainRaw as unknown as TerrainFile).entries;
 const OBJECTS = (objectsRaw as unknown as ObjectFile).entries;
 
@@ -29,8 +39,11 @@ function center(tile: { x: number; y: number }): { x: number; y: number } {
   return { x: tile.x * TILE_SIZE + TILE_SIZE / 2, y: tile.y * TILE_SIZE + TILE_SIZE / 2 };
 }
 
-function makeWorld(placements: ObjectPlacement[]): { world: InteractionWorld; surface: SurfaceGrid } {
-  const grid = new TerrainGrid(LEVEL, TERRAIN);
+function makeWorld(
+  placements: ObjectPlacement[],
+  level: LevelDefinition = LEVEL,
+): { world: InteractionWorld; surface: SurfaceGrid } {
+  const grid = new TerrainGrid(level, TERRAIN);
   const surface = new SurfaceGrid(grid);
   return { world: new InteractionWorld(OBJECTS, placements, surface, TILE_SIZE), surface };
 }
@@ -135,6 +148,25 @@ describe('I03 火瓶燃料与火区', () => {
     const expired = world.fireTick(60_000).expired;
     expect(expired).toEqual([release.fireZones[0]?.id]);
     expect(world.fireZones).toHaveLength(0);
+  });
+
+  it('火瓶落浅水或深水不生成持续火区、不点燃岸边可燃物；地面仍正常燃烧', () => {
+    const { world } = makeWorld([{ objectId: 'flammable_vine', x: 1, y: 2 }], WATER_LEVEL);
+    const vine = world.objectState('flammable_vine');
+    const shallow = center({ x: 2, y: 2 });
+    const shallowRelease = world.releasePayload(item('fire_bottle', shallow), 'projectile_hit', shallow, 0);
+    expect(shallowRelease.fireZones).toHaveLength(0);
+    expect(shallowRelease.igniteTargets).toHaveLength(0);
+    expect(vine.burning).toBe(false);
+
+    const deep = center({ x: 4, y: 2 });
+    const deepRelease = world.releasePayload(item('fire_bottle', deep), 'projectile_hit', deep, 100);
+    expect(deepRelease.fireZones).toHaveLength(0);
+    expect(world.fireZones).toHaveLength(0);
+
+    const ground = center({ x: 1, y: 2 });
+    const groundRelease = world.releasePayload(item('fire_bottle', ground), 'projectile_hit', ground, 200);
+    expect(groundRelease.fireZones).toHaveLength(1);
   });
 
   it('火区燃料消耗与帧率无关（30/60/144FPS 一秒后剩余燃料一致）', () => {

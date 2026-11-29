@@ -3,6 +3,7 @@ export const EFFECT_VISUAL_CONFIG = {
   areaBurstDiameterScale: 0.65,
   explosionDiameterScale: 1.25,
   fireZoneDiameterRatio: 0.95,
+  steamCloudDiameterRatio: 1.1,
   coldZoneDiameterRatio: 1.3,
   coldZoneRestAlpha: 0.22,
   coldBurstDurationMs: 240,

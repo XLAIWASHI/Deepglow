@@ -128,6 +128,8 @@ import {
   directionalEffectRotation,
   muzzlePoint,
   projectileDirectionFromMuzzle,
+  slashPoint,
+  SLASH_ARC_BASE_ANGLE,
 } from '../systems/combat/effectGeometry';
 import {
   ContactAttackGate,
@@ -166,7 +168,14 @@ import {
   type PlacementTerrain,
   type PlacementTile,
 } from '../systems/interaction/placement';
-import { LauncherContactGate, deflectLauncherAngle, isLauncherPayload, launcherDirection, launcherImpactDamageBonus } from '../systems/interaction/launcher';
+import {
+  LauncherContactGate,
+  cardinalLauncherAngle,
+  deflectLauncherAngle,
+  isLauncherPayload,
+  launcherDirection,
+  launcherImpactDamageBonus,
+} from '../systems/interaction/launcher';
 import {
   GRAPPLE_REASON_TEXT,
   resolveGrapple,
@@ -677,6 +686,7 @@ export class GameScene extends Phaser.Scene {
   /** 1128 特效美术：按 zone.id 跟踪持续火区/冰冻区的动画精灵（zone 消失即销毁，不复用悬挂实例）。 */
   private fireZoneSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private coldZoneSprites = new Map<string, Phaser.GameObjects.Sprite>();
+  private steamSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly steamGate = new ContactAttackGate();
   private readonly itemContactGate = new ContactAttackGate();
   private playerFrozenUntilMs = 0;
@@ -769,6 +779,9 @@ export class GameScene extends Phaser.Scene {
     this.playerFlashTimer = undefined;
     this.itemRuntimes = [];
     this.sandboxSprites.clear();
+    this.fireZoneSprites.clear();
+    this.coldZoneSprites.clear();
+    this.steamSprites.clear();
     this.enemyStatuses.clear();
     this.throwSequence = 0;
     this.springLaunches = 0;
@@ -840,6 +853,13 @@ export class GameScene extends Phaser.Scene {
     this.enemyTelegraphs = this.add.graphics().setDepth(ENEMY_TELEGRAPH_DEPTH);
     this.createInteractions(grid, factory, level, blockers);
     this.grantDebugSupply();
+    if (this.tutorialMode) {
+      for (const grant of TUTORIAL_CONFIG.initialItems) {
+        this.runState.inventory.grantItem(grant.itemId, grant.count);
+        this.runState.inventory.autoSlot(grant.itemId);
+      }
+      this.registry.set('scene.tutorialInitialItems', TUTORIAL_CONFIG.initialItems);
+    }
     this.createInteractMarker();
     this.createAimIndicator();
     this.registry.set('scene.aim', { active: false });
@@ -1889,9 +1909,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 地图生成的验收标记：出生点 / Boss 场入口用程序化 Graphics + Text 标出（I13 已删除补给点/治疗点），
-   * 供浏览器走位验证可达性；正式美术与消费逻辑属于后续模块，不新增 asset_id。
-   * 终端已随 D29 废弃，出口在击败 Boss 后才生成，因此这里只标 Boss 场入口。
+   * 地图验收只标记 Boss 场入口与 Boss 后出口；出生点不画任何标识。
+   * 调试标记只在显式 ?debug=1 时显示，不新增 asset_id。
    */
   private drawLayerOneMarkers(layerOne: ActiveMap['layerOne']): void {
     this.mapMarkerTexts = [];
@@ -1900,7 +1919,6 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.debugMarkers', enabled);
     if (!layerOne || !enabled) return;
     const markers: { label: string; xTiles: number; yTiles: number; color: number }[] = [
-      { label: '出生点', xTiles: layerOne.spawn.xTiles, yTiles: layerOne.spawn.yTiles, color: 0x8ad3ff },
       { label: 'Boss 场入口', xTiles: layerOne.bossGate.xTiles, yTiles: layerOne.bossGate.yTiles, color: 0xff6b6b },
       { label: '出口（Boss 后）', xTiles: layerOne.exit.xTiles, yTiles: layerOne.exit.yTiles, color: 0xffe066 },
     ];
@@ -2589,15 +2607,18 @@ export class GameScene extends Phaser.Scene {
     if (result.igniteTargets.length > 0 || result.extinguishedTargets.length > 0) {
       this.refreshSandboxVisuals();
     }
+    const heatApplied = definition.tags.includes('heat_source') &&
+      (result.fireZones.length > 0 || result.igniteTargets.length > 0);
     for (const other of [...this.itemRuntimes]) {
       if (
+        heatApplied &&
         other.definition.tags.includes('detonatable') &&
         other.armed &&
         !other.triggered &&
         Math.hypot(other.sprite.x - center.x, other.sprite.y - center.y) <=
           payloadBudget(definition.payload).radiusPx + THROW_HIT_RADIUS
       ) {
-        if (definition.tags.includes('heat_source')) this.activateBomb(other, 'heat_source');
+        this.activateBomb(other, 'heat_source');
       }
     }
     this.lastPayload = {
@@ -3031,6 +3052,7 @@ export class GameScene extends Phaser.Scene {
     // 1128 特效美术：火区/冰冻区不再用纯色 Graphics 圆，改成真实多帧动画精灵（见 syncHazardZoneSprites）。
     // 判定/半径/寿命完全不变——仍读 world.fireZones/world.coldZones 的 x/y/radiusPx，只是视觉表现换成 sprite。
     this.syncHazardZoneSprites();
+    this.syncSteamSprites();
     for (const beam of world.windBeams) {
       const half = beam.widthPx / 2;
       const nx = -beam.direction.y * half;
@@ -3048,11 +3070,34 @@ export class GameScene extends Phaser.Scene {
         true,
       );
     }
+  }
+
+  private syncSteamSprites(): void {
+    const world = this.interactionWorld;
+    if (!world) return;
+    const seen = new Set<string>();
+    const frameSize = this.frameSizeOf(STEAM_TEXTURE);
+    const animationKey = EFFECT_ANIMATIONS.get(STEAM_TEXTURE);
     for (const cloud of world.steamClouds) {
-      graphics.fillStyle(0xdfe8ee, 0.3);
-      graphics.fillCircle(cloud.x, cloud.y, cloud.radiusPx);
-      graphics.lineStyle(1, 0xffffff, 0.55);
-      graphics.strokeCircle(cloud.x, cloud.y, cloud.radiusPx);
+      seen.add(cloud.id);
+      const scale = (cloud.radiusPx * EFFECT_VISUAL_CONFIG.steamCloudDiameterRatio * 2) /
+        Math.max(1, frameSize.width);
+      let sprite = this.steamSprites.get(cloud.id);
+      if (!sprite) {
+        sprite = this.add.sprite(cloud.x, cloud.y, STEAM_TEXTURE).setDepth(PLACED_OVERLAY_DEPTH);
+        if (animationKey) sprite.play({ key: animationKey, repeat: -1 });
+        this.steamSprites.set(cloud.id, sprite);
+      }
+      const remainingMs = Math.max(0, cloud.expiresAtMs - this.worldNow);
+      sprite.setPosition(cloud.x, cloud.y);
+      sprite.setScale(scale);
+      sprite.setAlpha(0.9 * Math.min(1, remainingMs / 240));
+    }
+    for (const [id, sprite] of this.steamSprites) {
+      if (!seen.has(id)) {
+        sprite.destroy();
+        this.steamSprites.delete(id);
+      }
     }
   }
 
@@ -3461,7 +3506,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * I18 / 设计 1.1 §5.4：载荷清单内的场上实例以足够速度接触已放置投射器，即自动装填并立即沿炮口发射。
-   * 同一实例同一次接触只发射一次，离开后才能再触发；投射器冷却、载荷再发射冷却、未停稳连发上限防止无限循环。
+   * 同一实例同一次接触只发射一次，离开后才能再触发；不设时间冷却，同一帧只发射一次，未停稳连发上限防止无限循环。
    * 发射点被墙/边界挡住则失败：保留原物、不扣库存（本来就不经过库存）。
    */
   private tryLauncherContact(runtime: ItemRuntime): boolean {
@@ -3472,9 +3517,7 @@ export class GameScene extends Phaser.Scene {
       if (launcher === runtime || !launcher.placed || !launcher.definition.tags.includes('launcher')) continue;
       const distance = Math.hypot(launcher.sprite.x - runtime.sprite.x, launcher.sprite.y - runtime.sprite.y);
       const contactRadius = launcher.radiusPx + runtime.radiusPx + LAUNCHER_CONFIG.contactPaddingPx;
-      // 慢到几乎静止的道具不算「接触」（不会因为把投射器放在静止球旁边就吞装）；离开判定照常进行。
-      if (distance <= contactRadius + LAUNCHER_CONFIG.leaveMarginPx && speed < LAUNCHER_CONFIG.minArrivalSpeed) continue;
-      const decision = this.launcherGate.observe(launcher.id, runtime.id, distance, contactRadius, this.worldNow);
+      const decision = this.launcherGate.observe(launcher.id, runtime.id, distance, contactRadius, this.worldNow, speed);
       if (decision === 'outside' || decision === 'same_contact') continue;
       if (decision !== 'fire') {
         this.lastLauncher = {
@@ -3489,7 +3532,7 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       if (this.fireFromLauncher(launcher, runtime)) {
-        this.launcherGate.commit(launcher.id, runtime.id, this.worldNow);
+        this.launcherGate.commit(runtime.id, this.worldNow);
         return true;
       }
     }
@@ -4012,7 +4055,7 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  /** 放置查询：越界/墙/不可容纳（深水等）/已有道具或场景对象。 */
+  /** 放置查询：越界/墙/未结冰水域/不可容纳/已有道具或场景对象。 */
   private placementQuery(): { terrainAt(x: number, y: number): PlacementTerrain; isOccupied(x: number, y: number): boolean } {
     const grid = this.grid;
     const surface = this.surfaceGrid;
@@ -4020,6 +4063,8 @@ export class GameScene extends Phaser.Scene {
       terrainAt: (x, y) => {
         if (!grid || !grid.inBounds(x, y)) return 'out_of_bounds';
         if (grid.terrainIdAt(x, y) === 'wall') return 'wall';
+        const water = surface ? surface.isWaterAt(x, y) : grid.definitionAt(x, y)?.swimmable === true;
+        if (water && !surface?.iceAt(x, y)) return 'water';
         const walkable = surface ? surface.isWalkable(x, y) : grid.isWalkable(x, y);
         return walkable ? 'open' : 'blocked';
       },
@@ -4099,13 +4144,15 @@ export class GameScene extends Phaser.Scene {
         const placement = evaluation.placement;
         if (!placement?.ok) return;
         const spawn = { x: (placement.tile.x + 0.5) * TILE_SIZE, y: (placement.tile.y + 0.5) * TILE_SIZE };
-        // 投射器初始炮口朝「玩家 → 放置格」方向（放在脚下时朝鼠标）；放置后只能被攻击拨向。
-        const facing = normalizeAimVector(spawn.x - player.x, spawn.y - player.y) ?? evaluation.aim ?? { x: 1, y: 0 };
+        // 投射器初始炮口吸附到四向网格（不再斜 45°）；之后只能被攻击拨向。
+        const placementDirection = normalizeAimVector(spawn.x - player.x, spawn.y - player.y) ?? evaluation.aim ?? { x: 1, y: 0 };
         const isLauncher = definition.tags.includes('launcher');
+        const launcherAngle = isLauncher ? cardinalLauncherAngle(placementDirection) : undefined;
+        const facing = launcherAngle === undefined ? placementDirection : launcherDirection(launcherAngle);
         const placed = this.spawnItemRuntime(definition, spawn, facing, 0, {
           placed: true,
           armed: definition.tags.includes('detonatable'),
-          ...(isLauncher ? { angle: Math.atan2(facing.y, facing.x) } : {}),
+          ...(launcherAngle === undefined ? {} : { angle: launcherAngle }),
         });
         this.consumeOnUse(itemId);
         this.registry.set('scene.lastUse', {
@@ -4887,6 +4934,7 @@ export class GameScene extends Phaser.Scene {
     if (!surface) return;
     const tiles = surface.walkableTilesInRadius(center, radiusPx);
     for (const tile of tiles) {
+      if (surface.isWaterAt(tile.x, tile.y)) continue;
       if (surface.oilAmountAt(tile.x, tile.y) <= 0) continue;
       this.oilFireField.ignite(surface, tile.x, tile.y, this.worldNow, eventId);
     }
@@ -4896,8 +4944,14 @@ export class GameScene extends Phaser.Scene {
   private updateOilFire(deltaMs: number): void {
     const surface = this.surfaceGrid;
     if (!surface) return;
-    // M10：湿地格上的油洼着火燃烧减半（burnOilPerSecond × oilOnWetBurnScale），其余格恒 1。
-    this.oilFireField.tick(surface, this.worldNow, deltaMs, (x, y) => (surface.isWetAt(x, y) ? ECOLOGY_REACTION_CONFIG.wetland.oilOnWetBurnScale : 1));
+    // 水域不燃；湿地格上的油洼着火燃烧减半（burnOilPerSecond × oilOnWetBurnScale）。
+    this.oilFireField.tick(
+      surface,
+      this.worldNow,
+      deltaMs,
+      (x, y) => (surface.isWetAt(x, y) ? ECOLOGY_REACTION_CONFIG.wetland.oilOnWetBurnScale : 1),
+      (x, y) => !surface.isWaterAt(x, y),
+    );
     this.updateOilSeep();
   }
 
@@ -5438,9 +5492,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private spawnSlashArc(origin: Vector2, aim: Vector2): void {
-    this.spawnEffect(SLASH_ARC_TEXTURE, muzzlePoint(origin, aim), {
+    this.spawnEffect(SLASH_ARC_TEXTURE, slashPoint(origin, aim), {
       sizePx: 36,
-      rotation: directionalEffectRotation(aim, -Math.PI / 2),
+      rotation: directionalEffectRotation(aim, SLASH_ARC_BASE_ANGLE),
     });
   }
 

@@ -2,11 +2,21 @@ import type { Vector2 } from './attack';
 
 export const MUZZLE_FORWARD_PX = 14;
 export const MUZZLE_HEIGHT_OFFSET_Y = -20;
+export const SLASH_FORWARD_PX = 16;
+export const SLASH_HEIGHT_OFFSET_Y = -4;
+export const SLASH_ARC_BASE_ANGLE = -Math.PI;
 
 export function muzzlePoint(origin: Vector2, aim: Vector2): Vector2 {
   return {
     x: origin.x + aim.x * MUZZLE_FORWARD_PX,
     y: origin.y + aim.y * MUZZLE_FORWARD_PX + MUZZLE_HEIGHT_OFFSET_Y,
+  };
+}
+
+export function slashPoint(origin: Vector2, aim: Vector2): Vector2 {
+  return {
+    x: origin.x + aim.x * SLASH_FORWARD_PX,
+    y: origin.y + aim.y * SLASH_FORWARD_PX + SLASH_HEIGHT_OFFSET_Y,
   };
 }
 

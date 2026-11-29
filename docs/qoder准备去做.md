@@ -470,7 +470,17 @@ npm run qa:pacing
 - 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1054 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）；黄桃脚本可重复重建三张 PNG。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在），不是本轮回归。
 - 提交边界：本轮只提交黄桃素材纠正、真实左右攻击、生成数据/清单/测试与交接记录；环境可读性、定向风助燃、藤蔓墙宝藏尚未开始，不混入本提交。
 
-### 2026-11-29 · 四向攻击动画修复（已完成，待提交）
+### 2026-11-29 · 浅水燃烧与放置规则修复（完成，未提交）
+
+- 用户复核口径：燃烧瓶不能在浅水继续燃烧，放置类道具不能放在浅水。正式设计 §6 的“燃烧需要干燥条件”与 §5.7 的放置约束已足够，本轮不新增玩法数值。
+- 实现：`SurfaceGrid.isWaterAt` 以静态地形 `swimmable` 统一浅/深水身份，冰层不改变水域身份；`placement.ts` 新增独立 `water` 拒绝原因，`GameScene.placementQuery` 拒绝未结冰水域但允许已有冰面；`InteractionWorld.applyFlameArea` 先融冰再按落点水域抑制火区、物体点燃和角色受热；火瓶不再仅因视觉爆裂连锁附近炸弹；`OilFireField.tick` 增加禁燃格回调，水域油火立即熄灭且不耗油、不蔓延。
+- 改动源码：`src/systems/interaction/surfaceGrid.ts`、`placement.ts`、`world.ts`、`oilFire.ts`、`src/scenes/GameScene.ts`；回归测试：`tests/placement.test.ts`、`interactionBudget.test.ts`、`thinIce.test.ts`、`oilFire.test.ts`。定向 4 文件/32 测试通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，正式第一层 seed 8；角色用 `body.reset` 摆到浅水 (51,92) 的邻格 (52,92)，选格、投放、放置、取消全部走真实键盘/鼠标）：炸弹/弹簧/投射器在浅水均显示“水域不能放置”，二次右键后库存不扣且不生成实例；炸弹在地面邻格 (51,91) 正常放置并扣 1。火瓶在浅水 `(824,1480)` 释放后 `fireZones=[]`、`igniteTargets=[]`，附近已武装炸弹仍 `armed=true/triggered=false`、`lastBlast=null`；油瓶铺到浅水后再投火瓶，`oilBurningCount=0`；冰瓶冻结浅水后投火瓶，目标冰格融化但 `fireZones=[]`；地面对照火瓶生成有限火区并在燃料耗尽后清零。控制台 0 error。
+- 截图已逐张查看：`temp/画面讨论/浅水交互修复_2026-11-29/放置拒绝_bomb.png`、`浅水火瓶_无持续火区.png`、`冰上火瓶_融冰无火区.png`、`地面火瓶_正常有限火区.png`；报告为同目录 `report.json`。只在 temp，不提交。
+- 检查：`npm run typecheck` exit 0；首次全量因与 build/validate 并发导致 `fluorescentTerrain.test.ts` 5 秒超时（1/1058），单独复跑 6/6 通过，随后顺序全量 exit 0，77 文件/1058 测试通过；`npm run build` exit 0（manifest 183 files，仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（173 条目/172 存在），不是本轮回归。
+- 边界：保留瓶子破裂的一次性视觉爆裂，只取消水域上的持续燃烧/点燃/受热；冰面按实体表面处理，允许放置。草案 M10 已同步用户本次裁定，`wetFireBurnScale` 仍只属于湿地地面提案参数，本轮未接线、未改数值。未提交、未推送。
+
+### 2026-11-29 · 四向攻击动画修复（已提交 `e07230d`，二次修正见下）
 
 - 根因：`PlayerController` 对四个方向都选择同一张正面攻击表，仅靠朝向字段无法让身体、枪口和刀刃真正转向。
 - 实现：保留原正面攻击表；新增脚本 `scripts/build-directional-player-attacks.py`，以原始攻击首帧为中性底图，只提取后续帧相对首帧发生变化的手臂/武器像素，再合成到上/左/右站姿身体，左向预镜像。生成手枪 15 帧、刀 18 帧方向表，并通过数据管线登记为 2 张独立衍生表；运行时按 facing 选择对应动画，攻击判定、伤害和时序不变。
@@ -478,3 +488,111 @@ npm run qa:pacing
 - 截图已逐张查看：`temp/画面讨论/方向攻击修复_2026-11-29/pistol_left.png`、`pistol_up.png`、`pistol_right.png`、`pistol_down.png`、`knife_left.png`、`knife_up.png`、`knife_right.png`、`knife_down.png`；报告为同目录 `report.json`。只在 temp，不提交。
 - 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1059 测试通过；`npm run build` exit 0（manifest 185 files，仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮回归。
 - 提交边界：只提交方向攻击源码、生成脚本/PNG、生成数据与清单、相关测试和本节记录；前一轮浅水交互源码/测试与文档改动继续保留为未提交，不混入本提交。
+
+### 2026-11-29 · 方向攻击二次修正与出生点标记清理（已完成，未提交）
+
+- 用户复核：第一次修正后侧向/向上攻击时身体仍会转回正面。根因是合成脚本不仅复制了武器变化像素，也复制了正面攻击帧里头部、身体姿势的变化像素，覆盖了方向站姿。
+- 修正：方向攻击表不再覆盖正面身体，只使用 `player_stand` 的上/左/右站姿，并按攻击帧做 1px 后坐位移；左/右/上身体始终保持对应朝向。手枪枪口火光与弹丸、刀光仍由现有战斗特效按瞄准方向播放。向下继续使用原正面攻击表，伤害、判定、冷却不变。
+- 出生点：删除 `GameScene.drawLayerOneMarkers` 的“出生点”文字与圆点；Boss 入口/出口仍只在显式 `?debug=1` 下显示。用户截图中的标记来自验收用的调试 URL，不是正式地图内容。
+- 浏览器实测：Vite dev＋独立 Edge/CDP 9224，真实键鼠验证手枪/刀各左、上、右、下 8 组；动画键与纹理全部匹配，控制台 0 error；运行时标记列表只剩“Boss 场入口”“出口（Boss 后）”，无“出生点”。近景对比图 `temp/画面讨论/方向攻击二次修复_2026-11-29/00_六向攻击近景.png`，原图与 `report.json` 同目录，仅留 temp。
+- 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1062 测试通过；`npm run build` exit 0（manifest 185 files，仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮回归。
+- 边界：按用户要求停止地图生成改动；本地此前地图生态与浅水修复仍保持未提交。二次攻击修正也未提交，等待用户确认。
+
+### 2026-11-29 · 方向攻击三次修正：抬手、举枪与举刀（已完成，未提交）
+
+- 用户复核：二次修正虽然保留了身体朝向，但向右攻击仍只有枪口火光，角色没有抬手，视觉上等同于站桩。
+- 实现：继续使用上/左/右站姿身体，不复制正面帧；生成脚本在侧向帧上叠加可见手臂与 `pistol_world` / `knife_world` 缩小最近邻武器，按“待机 → 抬手 → 举枪/举刀 → 后坐 → 收手”播放。向上武器与手臂置于背部身体之后，避免遮住头部；向下仍使用原正面攻击表。伤害、命中、冷却和弹丸/刀光方向不变。
+- 浏览器实测：Vite dev＋独立 Edge/CDP 9224，真实键鼠验证手枪/刀各左、上、右、下 8 组；纹理、动画键和 `flipX=false` 全部匹配，运行时无“出生点”标记，控制台 0 error。逐张截图、近景拼图与向右攻击逐帧图位于 `temp/画面讨论/方向攻击三次修复_2026-11-29/`（`00_六向攻击近景.png`、`01_向右攻击逐帧.png`），仅留 temp。
+- 检查：`npm run typecheck` exit 0；首次全量测试与生产构建并行时两个地图用例发生 5s 并发超时，按仓库既有方式 `npx vitest run --maxWorkers=1` 重跑后 77 文件/1062 测试全部通过；最终抬手幅度调整后复跑素材清单/动画/玩家控制器 3 文件/20 测试通过；`npm run build` exit 0（仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮回归。
+- 边界：地图生成未再改动；本轮仅修正方向攻击表现、生成脚本、生成数据和本记录，未提交。
+
+### 2026-11-29 · 遭遇房间生态绑定（已完成，未提交）
+
+- 用户批准顺序：先提交四向攻击修复，再改进地图；本阶段只改地图，不提交，完成后提供真实截图。攻击修复已提交 `e07230d`；本地地图与浅水修复仍为未提交改动。
+- 方案：沿用 M11 现有遭遇房间，不新开几何房间。`dark_rock` 房间在锚点周围生成一片连通油洼，`luminous_fungus` 房间生成一丛 `flammable_vine`，`underground_water` 房间在主题一致的合法地面格标记湿地；无主题房间不强制生态。环境湿地仍沿用原距水规则，房间湿地的主题绑定不额外要求距水阈值，避免水域主题房间因噪声主题与真实水体错位而永久缺生态。
+- 约束：生态只落房间节点内部、敌人散布半径内、可达且可走的合法格；油/湿地是地表标记不占实体，菌丛走 decor 占用并避开敌人。房间生态先合并，环境生态继续保留并对油/湿地去重。放不下时记录 unmet，不强占非法格、不阻断地图生成。
+- 参数：不新增玩法数值，房间油池与菌丛复用 `ecologyFeatures.oilPools.poolSizeTiles`、`fungusClumps.clumpSize`，落位范围复用 `encounterRooms.roomEnemySpreadTiles`；环境湿地仍使用 `wetland.wetlandDistanceTiles`。Boss 场油池/投射器逻辑不变。
+- 实现：生成器新增 `encounterRoomEcologies` 诊断，逐房记录 `placed/unmet/not_applicable`；主题匹配生态实际合并进 `level.ecology_features` 与 `fungus_*` 对象，不是只改诊断。新增主题映射、落位范围、跨类型占用、合并去重与失败边界回归测试。
+- 多种子检查：seed 1–20 共 294 个遭遇房间；油房 28 间、菌房 12 间、湿房间 16 间全部 `placed`，0 间 `unmet`；其余 238 间无主题，按规则 `not_applicable`。
+- 浏览器实看：Vite dev＋独立 Edge/CDP 9224，种子 2；使用真实标题键鼠进入正式第一层，再在受控诊断中暂停模拟并移到各房间锚点截图（不代表从出生点自然跑图抵达）。已逐张查看油房、菌房、两处湿房间及全图总览；控制台 0 error。截图与报告位于 `temp/画面讨论/遭遇房间生态绑定_2026-11-29/`，其中 `00_三类房间生态对比_诊断描边.png` 仅叠加生态格描边便于核对，原图分别为 `10_oil_pool_room10.png`、`02_fungus_clump_room2.png`、`07_wetland_room7.png`。所有截图仅留 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run --maxWorkers=1` exit 0，77 文件/1062 测试通过；`npm run build` exit 0（manifest 185 files，仅主 chunk >500kB 警告）；`git diff --check` exit 0。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮地图回归。
+
+### 2026-11-29 · 近战刀光方向、持续蒸汽 V2 与教学黄桃（已完成，未提交）
+
+- 用户要求：修正疑似放反的近战特效；蒸汽改用更明显的 V2 动画；教学关卡给角色一个黄桃。地图生成未改动。
+- 刀光：新增独立 `slashPoint`，不再复用抬高 20px 的枪口点；近战特效前移 16px、仅上抬 4px，旋转基准由 `-Math.PI/2` 改为 `-Math.PI`。左/上/右/下分别落在玩家左侧/上方/右侧/下方，伤害、距离、冷却与命中规则不变。`tests/combatFeedback.test.ts` 增加位置与四向旋转断言。
+- 蒸汽：确认规则仍存在且执行——水与足够热量相遇生成持续蒸汽云，`steamTick` 继续按世界时间结算伤害/状态。按用户要求把持续云的 Graphics 圆环替换为 `effect_steam_v2` 循环动画，按云半径缩放、到期前 240ms 缩淡；火焰/冰冻等一次性蒸汽仍沿用原 V2 触发特效。蒸汽半径、热量、5 秒寿命与规则效果均未改。
+- 教学黄桃：`TUTORIAL_CONFIG.initialItems` 配置教学专属黄桃×1，场景创建时发放一次并自动填入第一个空快捷格；不加入步骤补给，不加入正式 `INITIAL_LOADOUT`。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，真实键鼠，控制台 0 error）：Q 切刀后左/上/右/下刀光中心相对玩家分别为 (-16,-4)/(0,-20)/(+16,-4)/(0,+12)，旋转与动画键正确；受控补给一瓶水后，真实右键投火瓶再投水瓶生成持续云，记录到 `effect_steam_v2:steam`、`repeat=-1`、scale=2.933、alpha=0.9；教学开局黄桃数量 1、快捷格第 5 格，真实两次右键使用后数量 0、`transformed=true`、贴图切到黄桃形态；非 debug 正式新局黄桃数量 0。**边界**：蒸汽验收的额外水瓶由运行时补给用于复现，不是自然拾取路径。
+- 截图与报告已保存并查看：`temp/画面讨论/刀光教学桃与蒸汽_2026-11-29/01_刀光_down.png`、`02_持续蒸汽_V2.png`、`03_教学开局_黄桃一格.png`、`04_教学黄桃变身.png`、`report.json`；仅留 temp，不提交。
+- 检查：`npm run typecheck` exit 0；定向 4 文件/62 测试通过；`npx vitest run --maxWorkers=1` 全量 exit 0，77 文件/1063 测试通过；`npm run build` exit 0（manifest 185 files，仅主 chunk >500kB 警告）。`npm run validate` exit 1：数据 0 error/14 warning，素材仍只有既有 `public/assets/enemies/cave/enemy_peach_slime.png` 缺失（175 条目/174 存在），不是本轮回归。
+- 边界：未提交、未推送；保留工作区其它未提交改动。蒸汽显示比例与到期缩淡是视觉工程值，已登记实现问题清单 §6，最终观感待用户复核。
+
+### 2026-11-29 · 黄桃攻击保持变身、近战举刀与斩击开口（已完成，未提交）
+
+- 用户复核：黄桃攻击时短暂恢复普通角色；近战动作仍像拿枪；月牙斩击缺口应朝玩家、外侧弧线朝攻击目标。本轮不改地图、伤害、距离、冷却或命中规则。
+- 黄桃攻击：根因是 `playAttack` 选择动画时未传入变身状态。新增 `player_yellow_peach_pistol_attack` 与 `player_yellow_peach_knife_attack` 两张四向攻击衍生表（各 24 帧、12fps、单次播放），由生成脚本用黄桃四向站姿与真实武器素材合成；运行时按武器、朝向和形态选择动画，攻击期间不再切回普通身体。
+- 近战轮廓：方向刀的世界素材放大显示尺寸由 12×4px 调整为 20×9px，并同步调整刀柄与手的位置；保留抬手、举刀、后坐、收手时序。生成源、白名单、数据契约与生成 JSON 同步更新，未手改生成数据。
+- 斩击：将原始图集向右的开口向量旋转为 `-aim`，即缺口朝玩家、外侧弧线朝目标。`SLASH_ARC_BASE_ANGLE = -Math.PI` 集中登记在 `effectGeometry.ts`；`GameScene.spawnSlashArc` 使用该基准与独立 `slashPoint`，单测直接断言旋转后的原始开口向量等于 `-aim`。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，教学 seed 8，WebGL，真实键盘/鼠标，控制台 0 error）：普通手枪四向、普通刀四向、食用黄桃后手枪四向、黄桃刀四向共 16 组均捕获到第 2 攻击帧。普通动画使用原角色表，黄桃两种攻击贴图均以 `player_yellow_peach_` 开头；刀光均存在，四向开口向量与 `-aim` 点积为 1 或约 0.99997。
+- 截图与报告已保存并查看：`temp/画面讨论/变身近战与刀光_2026-11-29/04_普通近战四向_攻击中帧.png`、`05_黄桃近战四向_攻击中帧.png`、`06_黄桃手枪四向_攻击中帧.png`；逐组原图及机器可读结果在同目录，最终报告为 `final_probe_report.json`。仅留 temp，不提交。
+- 检查：`npm test` exit 0，77 文件/1064 测试通过；`npm run build` exit 0（含 `tsc --noEmit` 与 manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · 投射器接触发射修复与双机关对射（已完成，未提交）
+
+- 用户反馈：保龄球碰到投射器应该发射，当前偶尔不触发，并询问两台投射器互相投射是否可行。本轮不改地图、不改载荷清单、不允许投射器装填投射器。
+- 根因：`GameScene.tryLauncherContact` 原先在低速且位于离开余量内时直接 `continue`，跳过 `LauncherContactGate.observe`。载荷已发射后在离开区撞停，`inside` 接触记录无法清理，之后再次进入会永久返回 `same_contact`；原 20px/s 门槛也让慢速滚动漏触发。
+- 实现：将速度判断移入 `LauncherContactGate.observe` 并新增 `too_slow`；离开判定仍在低速/静止帧执行，低速进入不占用接触记录。`LAUNCHER_CONFIG.minArrivalSpeed` 从 20 调为 0.1px/s：完全静止不触发，任何可辨识移动均可触发。实际发射仍复用同一实例、不扣库存，失败不提交冷却。
+- 回归测试：`tests/launcher.test.ts` 新增“静止进入不占用接触记录，开始移动即可发射”和“发射后在离开区撞停仍会清理接触记录，再次进入可发射”；定向 18 条通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，`?debug=1&seed=8`，Phaser 3.90 WebGL，控制台 0 error）：正常滚入以 360px/s 发射；速度 0 返回 `too_slow` 不发射；速度 0.1px/s 发射；复现序列“首次发射→离开区 26px 撞停→29px 离开→模拟时间 +1000ms→100px/s 再进入”成功第二次发射。两台临时投射器相距 192px、相向放置，同一保龄球实例按 A→B→A→B 连续发射 4 次，随后返回 `chain_limit` 停止；未复制实例、未二次扣库存。对射使用正常场景更新，其余接触边界为受控同步诊断，不代表自然跑图命中。
+- 证据：`temp/画面讨论/投射器接触修复_2026-11-29/report.json`（仅留 temp，不提交）。
+- 检查：`npm run typecheck` exit 0；`npm test` exit 0，77 文件/1066 测试通过（含 launcher 18 条）；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · 投射器初始朝向与近距离对射复核（已完成，未提交）
+
+- 用户实测反馈：两台投射器对射不了；放置后的炮口一直是歪的，初始角度应和网格对齐。本轮不改地图、不改载荷清单、不新增机关种类。
+- 初始朝向：新增 `cardinalLauncherAngle`，把「玩家脚点→放置格中心」吸附到最近的四向（右/下/左/上）；对角线按主导轴决定，完全重合朝右。`GameScene.executeAim` 的 place 分支统一用它生成炮口和 `runtime.angle`，不再保留 45° 斜角。
+- 参数：`LAUNCHER_CONFIG.turnStepRad` 从 `Math.PI / 4` 调为 `Math.PI / 8`（单次受击 22.5°）；`itemRefireMs` 从 400 调为 150ms。后者针对实际跑图 128–160px 间距：球以 360px/s 出发并受摩擦减速，400ms 时还没到对端，对端只能跳过；150ms 仍高于同帧双机关循环所需的下限，并由投射器 300ms 冷却和连发上限 4 继续兜底（2026-11-29 五格复核后两者已下调为 50ms，见下条）。
+- 回归：`tests/launcher.test.ts` 增至 22 条，新增四向吸附（含 45° 对角输入）、零/非法向量回退、22.5° 步长、160px 间距 311ms 先后发射；修正近距离对射用例，显式模拟载荷离开 A 的余量后再返回。定向 22/22 通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，正式第一层图，Phaser 3.90 WebGL，真实键鼠）：seed 8 下把投射器放在玩家右下 45° 的格子 (77,82)，`lastUse.angle === 3.14`（π，水平向左），不是 45°；真实手枪命中同一台机关一次，`scene.lastRotation` 记录炮口从 π 变为 −2.749 rad，归一化步长 +22.5°。长按 R 重开得到 seed 108077469，在开阔地以真实移动和右键两段放置两台相距 128px 的水平机关：A tile(10,113) 朝右 0，B tile(18,113) 朝左 π；玩家在 B 右侧投出保龄球，同一 runtimeId `item-4` 依次被 B、A 反向发射，采样到向右 349/360px/s 与向左 −360px/s 的往返；最终 `scene.lastLauncher` 为 `skipped / chain_limit`，球停稳在 x≈380，未复制实例、库存未二次扣减。
+- 边界：机关与保龄球库存通过 debug run state 补给，避免等待随机掉落；玩家移动、放置、真实手枪攻击和投掷都是真实输入，未传送、未直接写角度或速度。前置 seed 8 布置期间角色被地图敌人击杀，重开后重新完成；没有改敌人或地图。
+- 证据：`temp/画面讨论/投射器接触修复_2026-11-29/report_real_pingpong.json` 与已查看截图 `temp/qw/launcher_pingpong_actual.png`（仅留 temp，不提交）。
+- 检查：`npm run typecheck` exit 0；`npx vitest run tests/launcher.test.ts` 22/22；`npm test` 首轮 77 文件/1070 测试中 1068 通过、2 条既有地图生成用例在并发下 5s 超时（`fluorescentTerrain`、`mapHydrology`），单独重跑这两个文件 21/21 通过；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · 五格投射器对射冷却复核（已完成，未提交）
+
+- 用户复核：把保龄球投向上方投射器后，上方朝下发射，但球穿过下方投射器，没有再次反射回来。本轮不改地图、不改载荷清单、不改发射速度与连发上限。
+- 根因：不是穿透或漏判。80px（5 格）间距下单程约 117–133ms；旧 `launcherCooldownMs=300` 与 `itemRefireMs=150` 会分别拦掉下方首次回射和第二段回程，`LauncherContactGate` 返回 `launcher_cooldown`/`item_cooldown`，球继续飞过。临时脚本直接驱动 gate 复现：100ms 时 `item_cooldown`，180ms 时 `same_contact`。
+- 实现：`LAUNCHER_CONFIG.launcherCooldownMs` 300→50，`itemRefireMs` 150→50；同帧双机关仍被 50ms 拦下，未停稳连发上限 4 继续防无限循环；接触半径、离开余量、`minArrivalSpeed`、`maxChainWithoutRest` 均未改。
+- 回归：`tests/launcher.test.ts` 新增“默认间隔允许约 5 格（80px）的双机关对射”和“默认短冷却仍拦同一帧的双机关发射”，24/24 通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，`?debug=1`，Phaser 3.90 WebGL，真实键鼠，控制台 0 error）：正式第一层图放置上/下两台相距 80px、炮口相对的投射器，真实右键投出保龄球；同一 `item-4` 依次被上、下、上、下发射 4 次，世界时间 2752.971 / 2869.641 / 2999.601 / 3132.951ms（单程 116.7 / 130.0 / 133.4ms），每次速度 360px/s；第 5 次接触返回 `skipped / chain_limit`。场上仍只有 1 个保龄球，库存未二次扣减。
+- 边界：为在开阔地复现，布置阶段用 debug 传送玩家并补给两台投射器与保龄球；放置和投掷是真实右键输入，发射由正常场景接触逻辑驱动，不是直接调用发射或写速度。截图只作辅助，关键证据是上述世界时间与实例记录。
+- 截图：`temp/画面讨论/投射器5格对射_2026-11-29/01_五格对射进行中.png`、`02_五格对射结束.png`；脚本 `temp/qw/verify_launcher_5tile.mjs`，仅留 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run tests/launcher.test.ts` 24/24；`npx vitest run --maxWorkers=1` 全量 77 文件/1072 测试通过；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · 投射器无时间冷却与连发上限 8（已完成，未提交）
+
+- 用户裁定：时间冷却不够好玩，要求取消冷却；随后确认方案为“无时间冷却＋同一颗球同一帧最多发射一次＋未停稳连发上限 8”，并实测 1/3/5 格。
+- 实现：删除 `LAUNCHER_CONFIG.launcherCooldownMs` 与 `itemRefireMs`，删除 `launcher_cooldown`/`item_cooldown` 决策和按机关/载荷的时间记录；`LauncherContactGate.observe` 新增 `same_frame`：同一载荷同一模拟帧被一台机关发射后，其他机关本帧不再发射，且不记接触，下一帧仍在接触内可接手。`commit(itemId, nowMs)` 只记录载荷发射帧并累计连发；`maxChainWithoutRest` 4→8。接触半径、离开余量、`minArrivalSpeed`、炮口间隙、发射速度均未改。
+- 回归：`tests/launcher.test.ts` 更新为无冷却语义，新增 3 格 48px、5 格 80px、160px 间隔、同帧只发射一次、默认上限 8 的断言；24/24 通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，Phaser 3.90 WebGL，真实键鼠，控制台 0 error）：在正式第一层图分别以 1/3/5 格垂直间距放置炮口相对的投射器并真实右键投球，同一 `item-4` 保龄球：
+  - 5 格 80px：上→下→上→下交替发射 8 次，世界时间 2560.241 / 2657.211 / 2760.261 / 2857.211 / 2960.281 / 3057.221 / 3160.271 / 3257.191ms，单程约 96.9–103.1ms，每次 360px/s；第 9 次接触返回 `skipped / chain_limit`。场上仍只有 1 个保龄球，库存未二次扣减。
+  - 3 格 48px：只完成上→下 1 次交换（2559.674 / 2565.744ms），球从下机关向上飞出并停在上方，未再反射。
+  - 1 格 16px：同样只完成上→下 1 次交换（2629.835 / 2635.895ms），球向上飞出。
+- 近距离限制原因：接触半径 24px（投射器 15＋球 7＋2px），离开判定再加 4px；3 格时下机关的接触点距上机关正好 24px，仍在上机关 28px 的离开区内，上机关的接触记录没有清空，所以球经过时只返回 `same_contact`。1 格时炮口间距 24px 已超过 16px 的中心距，接触区直接重叠。两者都不是冷却或漏判；若要让 3 格及以内也连续对射，需要另定“对端重新发射时清空本端接触记录”一类规则，本轮未改。
+- 截图与报告：`temp/画面讨论/投射器无冷却对射_2026-11-29/`（1/3/5 格各自的对射中/结束截图与 `report.json`）；脚本 `temp/qw/verify_launcher_spacings.mjs`，仅留 temp，不提交。
+- 检查：`npm run typecheck` exit 0；`npx vitest run tests/launcher.test.ts` 24/24；`npx vitest run --maxWorkers=1` 全量 77 文件/1072 测试通过；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · 风瓶风力加强（已完成，未提交）
+
+- 用户要求：把风瓶风力拉大、多来点。只调集中工程值，不改规则：风束宽 36→48px，长度倍率 ×1.5→×2（风瓶 96→192px），冲量倍率 ×1.5→×3（240→720）；每束每目标一次、≤8 目标、墙体截断、沿轴衰减至 50% 均保持不变（`src/systems/interaction/calculators.ts`）。
+- 回归：`tests/interactionZones.test.ts` 风束断言更新为 192×48px / 720 冲量；该文件 23/23、interaction 30/30 通过。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，Phaser 3.90 WebGL，真实右键投掷，控制台 0 error）：先在正式第一层图真实投出保龄球并等它停稳，再用 debug 把球和玩家摆到同一条开阔长通道两端（摆位是受控诊断，风瓶投掷与破碎是真实输入），真实右键把风瓶砸在球上风侧 24px。风束实测 192×48px、冲量 720、完整展开；球被从 x=717.3 推到 x=876.2（+158.9px），1.8s 时仍有 31.7px/s 余速，`lastPayload.windImpulse≈(684, 223)`。
+- 截图（逐张查看，非黑图）：`temp/画面讨论/风瓶加强_2026-11-29/01_风吹前.png`、`02_风束.png`、`03_风吹后.png`；脚本 `temp/qw/verify_wind_boost.mjs`，仅留 temp，不提交。
+- 检查：`npm run typecheck` exit 0；全量 77 文件/1072 测试通过；`npm run build` exit 0（仅主 chunk >500kB 警告）；`npm run validate:data` 0 error/14 warning；`npm run validate:assets` 仍只缺既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
+- 边界：未新增元素反应或风的新规则；地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。

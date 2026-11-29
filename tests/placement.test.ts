@@ -8,7 +8,7 @@ import {
   type PlacementQuery,
 } from '../src/systems/interaction/placement';
 
-/** '#' 墙、'~' 深水（不能容纳物体）、'.' 地面、'o' 已有物体。 */
+/** '#' 墙、'=' 浅水、'~' 深水、'x' 不可容纳、'.' 地面、'o' 已有物体。 */
 function query(rows: string[]): PlacementQuery {
   return {
     terrainAt: (x, y) => {
@@ -16,7 +16,8 @@ function query(rows: string[]): PlacementQuery {
       const char = row?.[x];
       if (row === undefined || char === undefined || x < 0 || y < 0) return 'out_of_bounds';
       if (char === '#') return 'wall';
-      if (char === '~') return 'blocked';
+      if (char === '=' || char === '~') return 'water';
+      if (char === 'x') return 'blocked';
       return 'open';
     },
     isOccupied: (x, y) => rows[y]?.[x] === 'o',
@@ -49,16 +50,22 @@ describe('I22 放置：以玩家所在格为中心的 3×3', () => {
     expect(validatePlacement(CENTER, { x: 1, y: 3 }, query(MAP)).ok).toBe(true);
   });
 
-  it('拒绝墙、深水（容不下物体）、已有物体、越界与 3×3 之外，并给出原因', () => {
+  it('拒绝墙、浅水、深水、已有物体、越界与 3×3 之外，并给出原因', () => {
     const q = query(MAP);
     expect(validatePlacement(CENTER, { x: 2, y: 1 }, q)).toMatchObject({ ok: false, reason: 'wall' });
-    expect(validatePlacement(CENTER, { x: 1, y: 2 }, q)).toMatchObject({ ok: false, reason: 'blocked' });
+    expect(validatePlacement(CENTER, { x: 1, y: 2 }, q)).toMatchObject({ ok: false, reason: 'water' });
     expect(validatePlacement(CENTER, { x: 3, y: 2 }, q)).toMatchObject({ ok: false, reason: 'occupied' });
     expect(validatePlacement({ x: 0, y: 0 }, { x: -1, y: 0 }, q)).toMatchObject({ ok: false, reason: 'out_of_bounds' });
     expect(validatePlacement(CENTER, { x: 4, y: 2 }, q)).toMatchObject({ ok: false, reason: 'out_of_range' });
-    for (const reason of ['wall', 'blocked', 'occupied', 'out_of_bounds', 'out_of_range'] as const) {
+    for (const reason of ['wall', 'water', 'blocked', 'occupied', 'out_of_bounds', 'out_of_range'] as const) {
       expect(PLACEMENT_REASON_TEXT[reason].length).toBeGreaterThan(0);
     }
+  });
+
+  it('浅水即使可涉水行走也拒绝放置；不可容纳格仍走 blocked', () => {
+    const q = query(['#####', '#.=x.#', '#....#', '#####']);
+    expect(validatePlacement({ x: 2, y: 1 }, { x: 2, y: 1 }, q)).toMatchObject({ ok: false, reason: 'water' });
+    expect(validatePlacement({ x: 2, y: 1 }, { x: 3, y: 1 }, q)).toMatchObject({ ok: false, reason: 'blocked' });
   });
 
   it('范围先于地形判定：远处空地也不能放（不是旧的「沿瞄准方向 28px」）', () => {

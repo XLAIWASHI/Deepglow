@@ -78,6 +78,10 @@ export const TUTORIAL_CONFIG = {
   ],
   /** 出口：cave.json 的 exit (61,2)。 */
   exitTile: { x: 61, y: 2 },
+  /** 教学开局额外给予；只发放一次，不参与步骤补给，也不进入正式局。 */
+  initialItems: [
+    { itemId: 'yellow_peach', count: 1 },
+  ],
   /** 稳定补给：步骤 untilStep 完成前，库存低于 min 时补到 refillTo；retained 道具场上已有实例时不补。 */
   supply: [
     { itemId: 'fire_bottle', min: 1, refillTo: 2, untilStep: 'fire_vine', retained: false },
@@ -88,6 +92,7 @@ export const TUTORIAL_CONFIG = {
   moveDistancePx: number;
   objects: readonly { objectId: string; x: number; y: number }[];
   exitTile: { x: number; y: number };
+  initialItems: readonly { itemId: string; count: number }[];
   supply: readonly { itemId: string; min: number; refillTo: number; untilStep: TutorialStepId; retained: boolean }[];
 };
 

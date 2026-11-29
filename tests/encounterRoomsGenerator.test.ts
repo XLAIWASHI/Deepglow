@@ -78,6 +78,56 @@ describe('M11：遭遇集中成房间，多 seed 1-20', () => {
     }
   });
 
+  it('每个有主题房间都落位对应生态，且生态格集中在房间锚点周围', () => {
+    const expected = {
+      dark_rock: 'oil_pool',
+      luminous_fungus: 'fungus_clump',
+      underground_water: 'wetland',
+    } as const;
+    for (const { seed, result } of RESULTS) {
+      expect(result.encounterRoomEcologies.length, `seed ${seed}`).toBe(result.encounterRoomStats.roomCount);
+      for (const ecology of result.encounterRoomEcologies) {
+        if (!ecology.theme) {
+          expect(ecology.status, `seed ${seed} room ${ecology.roomId}`).toBe('not_applicable');
+          expect(ecology.cells, `seed ${seed} room ${ecology.roomId}`).toHaveLength(0);
+          continue;
+        }
+        expect(ecology.kind, `seed ${seed} room ${ecology.roomId}`).toBe(expected[ecology.theme]);
+        expect(ecology.status, `seed ${seed} room ${ecology.roomId}`).toBe('placed');
+        expect(ecology.cells.length, `seed ${seed} room ${ecology.roomId}`).toBeGreaterThan(0);
+        for (const cell of ecology.cells) {
+          const dx = Math.abs(cell.xTiles - ecology.anchor.xTiles);
+          const dy = Math.abs(cell.yTiles - ecology.anchor.yTiles);
+          expect(Math.max(dx, dy), `seed ${seed} room ${ecology.roomId}`).toBeLessThanOrEqual(
+            CONFIG.encounterRooms.roomEnemySpreadTiles,
+          );
+        }
+      }
+    }
+  });
+
+  it('房间生态已合并进实际关卡数据，不只停留在诊断里', () => {
+    for (const { seed, result } of RESULTS) {
+      const oilCells = new Set(
+        result.level.ecology_features!.oil_pools.flatMap((pool) => pool.cells.map((cell) => `${cell.x_tiles},${cell.y_tiles}`)),
+      );
+      const wetlandCells = new Set(result.level.ecology_features!.wetland!.cells.map((cell) => `${cell.x_tiles},${cell.y_tiles}`));
+      const fungusPlacements = new Set(
+        result.level.object_placements
+          .filter((placement) => placement.instance_id.startsWith('fungus_'))
+          .map((placement) => `${placement.x_tiles},${placement.y_tiles}`),
+      );
+      for (const ecology of result.encounterRoomEcologies) {
+        for (const cell of ecology.cells) {
+          const key = `${cell.xTiles},${cell.yTiles}`;
+          if (ecology.kind === 'oil_pool') expect(oilCells.has(key), `seed ${seed} room ${ecology.roomId}`).toBe(true);
+          if (ecology.kind === 'wetland') expect(wetlandCells.has(key), `seed ${seed} room ${ecology.roomId}`).toBe(true);
+          if (ecology.kind === 'fungus_clump') expect(fungusPlacements.has(key), `seed ${seed} room ${ecology.roomId}`).toBe(true);
+        }
+      }
+    }
+  });
+
   it('敌人总数仍在原配额附近（提案原文“敌人总数大致不变”），不会因为房间化而失控暴涨', () => {
     for (const { seed, result } of RESULTS) {
       const ambient = result.encounters.filter((enc) => !enc.encounter_id.startsWith('enc_branch_'));

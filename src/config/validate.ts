@@ -11,6 +11,7 @@ import {
   DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
   SPRITE_SHEET_ALLOWED_IDS,
   TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
+  TRANSFORMED_PLAYER_ATTACK_SPRITE_SHEET_IDS,
 } from './enums';
 import { validateAssetPath } from './pathRules';
 import { ICON_REUSE, SUPPLEMENTARY_ITEMS_LABEL } from './supplementaryItems';
@@ -1188,6 +1189,7 @@ export class Validator {
         ...PLAYER_SPRITE_SHEET_IDS,
         ...DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS,
         ...TRANSFORMED_PLAYER_SPRITE_SHEET_IDS,
+        ...TRANSFORMED_PLAYER_ATTACK_SPRITE_SHEET_IDS,
       ];
       const sheetIds = playerFile.entries
         .filter((entry) => entry['kind'] === 'spritesheet')
@@ -1200,7 +1202,7 @@ export class Validator {
         this.report.error(
           playerFile.label,
           '$.entries',
-          `玩家 spritesheet 必须为 ${PLAYER_SPRITE_SHEET_IDS.length} 张基础表加 ${DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS.length} 张方向攻击衍生表加 ${TRANSFORMED_PLAYER_SPRITE_SHEET_IDS.length} 张已登记变身表，实际 ${sheetIds.length}`,
+          `玩家 spritesheet 必须为 ${PLAYER_SPRITE_SHEET_IDS.length} 张基础表加 ${DIRECTIONAL_PLAYER_SPRITE_SHEET_IDS.length} 张方向攻击衍生表加 ${TRANSFORMED_PLAYER_SPRITE_SHEET_IDS.length} 张黄桃动作表加 ${TRANSFORMED_PLAYER_ATTACK_SPRITE_SHEET_IDS.length} 张黄桃攻击衍生表，实际 ${sheetIds.length}`,
         );
       }
       if (playerFile.entries.some((entry) => strOf(entry['id']) === 'player_death')) {

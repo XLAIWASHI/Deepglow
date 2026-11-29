@@ -89,6 +89,11 @@ export class SurfaceGrid {
     return this.isShallowWater(x, y);
   }
 
+  /** 统一水域判定：浅水与深水都以静态地形的 swimmable 为准，冰层不改变水域身份。 */
+  isWaterAt(x: number, y: number): boolean {
+    return this.grid.definitionAt(x, y)?.swimmable === true;
+  }
+
   private tilesInRadius(center: { x: number; y: number }, radiusPx: number): TileCoord[] {
     const radius = Math.max(0, radiusPx);
     const tileSize = this.grid.tileSize || TILE_SIZE;

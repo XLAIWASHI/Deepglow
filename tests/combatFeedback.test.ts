@@ -3,8 +3,12 @@ import {
   directionalEffectRotation,
   MUZZLE_FORWARD_PX,
   MUZZLE_HEIGHT_OFFSET_Y,
+  SLASH_ARC_BASE_ANGLE,
+  SLASH_FORWARD_PX,
+  SLASH_HEIGHT_OFFSET_Y,
   muzzlePoint,
   projectileDirectionFromMuzzle,
+  slashPoint,
 } from '../src/systems/combat/effectGeometry';
 import { enemyAnimationIds } from '../src/systems/combat/enemyRoster';
 import { attackAnimationFor } from '../src/entities/player/PlayerController';
@@ -46,11 +50,32 @@ describe('combat feedback geometry', () => {
     });
   });
 
-  it('朝上的斩击素材按瞄准方向旋转', () => {
-    const down = directionalEffectRotation({ x: 0, y: 1 }, -Math.PI / 2);
-    const right = directionalEffectRotation({ x: 1, y: 0 }, -Math.PI / 2);
-    expect(angleDifference(down, Math.PI)).toBeCloseTo(0);
-    expect(angleDifference(right, Math.PI / 2)).toBeCloseTo(0);
+  it('斩击弧贴近地面并沿瞄准方向前移', () => {
+    expect(slashPoint({ x: 100, y: 80 }, { x: 1, y: 0 })).toEqual({
+      x: 100 + SLASH_FORWARD_PX,
+      y: 80 + SLASH_HEIGHT_OFFSET_Y,
+    });
+    expect(slashPoint({ x: 100, y: 80 }, { x: 0, y: 1 })).toEqual({
+      x: 100,
+      y: 80 + SLASH_FORWARD_PX + SLASH_HEIGHT_OFFSET_Y,
+    });
+  });
+
+  it('斩击素材在四个方向分别位于左、上、右、下', () => {
+    const rotations = [
+      { aim: { x: -1, y: 0 }, expected: 0 },
+      { aim: { x: 0, y: -1 }, expected: Math.PI / 2 },
+      { aim: { x: 1, y: 0 }, expected: Math.PI },
+      { aim: { x: 0, y: 1 }, expected: -Math.PI / 2 },
+    ];
+    for (const { aim, expected } of rotations) {
+      const rotation = directionalEffectRotation(aim, SLASH_ARC_BASE_ANGLE);
+      expect(angleDifference(rotation, expected)).toBeCloseTo(0);
+      const openingX = Math.cos(rotation);
+      const openingY = Math.sin(rotation);
+      expect(openingX).toBeCloseTo(-aim.x);
+      expect(openingY).toBeCloseTo(-aim.y);
+    }
   });
 });
 

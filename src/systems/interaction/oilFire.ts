@@ -79,19 +79,25 @@ export class OilFireField {
 
   /**
    * 推进一次：消耗本格油量（油尽即熄灭）；每格每 spreadDelayMs 尝试把火传给四邻有油且未燃的格
-   * （同一事件链 id 延续，供连锁计分）。burnScale：湿地/浅水格上传入 <1 让燃烧更快熄灭（M10）。
+   * （同一事件链 id 延续，供连锁计分）。burnScale 控制燃烧速度；canBurnAt 为 false 时立即熄灭且不蔓延。
    */
   tick(
     oil: OilAmountSource,
     nowMs: number,
     deltaMs: number,
     burnScaleAt: (x: number, y: number) => number = () => 1,
+    canBurnAt: (x: number, y: number) => boolean = () => true,
   ): OilFireTickResult {
     const ignited: TileCoord[] = [];
     const extinguished: TileCoord[] = [];
     if (deltaMs <= 0) return { ignited, extinguished };
     const deltaSeconds = deltaMs / 1000;
     for (const [key, cell] of [...this.burning]) {
+      if (!canBurnAt(cell.x, cell.y)) {
+        this.burning.delete(key);
+        extinguished.push({ x: cell.x, y: cell.y });
+        continue;
+      }
       const scale = Math.max(0, burnScaleAt(cell.x, cell.y));
       const burnAmount = this.config.burnOilPerSecond * scale * deltaSeconds;
       const consumed = oil.consumeOilAt(cell.x, cell.y, burnAmount);
@@ -112,6 +118,7 @@ export class OilFireField {
           if (this.burning.size >= this.config.maxBurningCells) break;
           const neighborKey = tileKey(neighbor.x, neighbor.y);
           if (this.burning.has(neighborKey)) continue;
+          if (!canBurnAt(neighbor.x, neighbor.y)) continue;
           if (oil.oilAmountAt(neighbor.x, neighbor.y) <= 0) continue;
           this.burning.set(neighborKey, {
             x: neighbor.x,
