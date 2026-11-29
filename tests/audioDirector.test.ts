@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { describe, expect, it, vi } from 'vitest';
 import audioAssets from '../src/data/assets/audio.json';
+import peachFormAssets from '../src/assets/peachForm.assets.json';
 import {
   planRealAudioLoads,
   preloadRealAssets,
@@ -19,14 +20,15 @@ import {
   type MusicMode,
 } from '../src/systems/audio/AudioDirector';
 
-const deliveredIds = audioAssets.entries.map((entry) => entry.id);
+const deliveredIds = [...audioAssets.entries, ...peachFormAssets.entries].map((entry) => entry.id);
 
 describe('AudioDirector 纯映射与配置', () => {
-  it('只使用已交付清单中的 2 条 BGM 与 17 条 SFX', () => {
-    expect(DELIVERED_AUDIO_IDS.size).toBe(19);
+  it('只使用已交付清单中的 3 条 BGM 与 17 条 SFX（含黄桃形态专属曲）', () => {
+    expect(DELIVERED_AUDIO_IDS.size).toBe(20);
     expect([...DELIVERED_MUSIC_IDS].sort()).toEqual([
       'music_cave_ambient',
       'music_ocean_ambient',
+      'music_peach_form',
     ]);
     expect(DELIVERED_SFX_IDS.size).toBe(17);
     expect([...DELIVERED_AUDIO_IDS].sort()).toEqual([...deliveredIds].sort());
@@ -90,15 +92,15 @@ describe('AudioDirector 纯映射与配置', () => {
 });
 
 describe('AssetLoader 真实音频预加载', () => {
-  it('按 audio.json 的 asset_id 与 path 规划全部 19 条真实 WAV', () => {
+  it('按 audio.json 与黄桃形态清单的 asset_id/path 规划全部 20 条真实音频', () => {
     const plans = planRealAudioLoads(PUBLIC_ASSET_MANIFEST.files);
-    expect(plans).toHaveLength(19);
+    expect(plans).toHaveLength(20);
     expect(plans.map((plan) => plan.key).sort()).toEqual([...deliveredIds].sort());
-    for (const entry of audioAssets.entries) {
+    for (const entry of [...audioAssets.entries, ...peachFormAssets.entries]) {
       const plan = plans.find((candidate) => candidate.key === entry.id);
       expect(plan?.path).toBe(entry.paths[0]);
       expect(PUBLIC_ASSET_MANIFEST.files).toContain(plan?.path);
-      expect(plan?.path.endsWith('.wav')).toBe(true);
+      expect(plan?.path).toMatch(/\.(wav|mp3)$/);
     }
   });
 
@@ -121,7 +123,7 @@ describe('AssetLoader 真实音频预加载', () => {
     const result = preloadRealAssets({ load } as unknown as Phaser.Scene);
     const plans = planRealAudioLoads(PUBLIC_ASSET_MANIFEST.files);
 
-    expect(load.audio).toHaveBeenCalledTimes(19);
+    expect(load.audio).toHaveBeenCalledTimes(20);
     expect(audioCalls).toEqual(plans.map((plan) => [plan.key, assetUrl(plan.path)]));
     expect([...(result.audioKeys ?? [])].sort()).toEqual([...deliveredIds].sort());
     expect(result.requestedKeys.some((key) => DELIVERED_AUDIO_IDS.has(key))).toBe(false);

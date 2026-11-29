@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import audioAssets from '../../data/assets/audio.json';
+import peachFormAssets from '../../assets/peachForm.assets.json';
 import type { AssetFile } from '../../types/assets';
 
 export type MusicMode = 'title' | 'tutorial' | 'layer_one' | 'boss' | 'settlement' | 'off';
@@ -16,7 +17,8 @@ export const AUDIO_CONFIG = {
 } as const;
 
 const audioFile = audioAssets as unknown as AssetFile;
-const deliveredAudioIds = audioFile.entries
+const peachFormFile = peachFormAssets as unknown as AssetFile;
+const deliveredAudioIds = [...audioFile.entries, ...peachFormFile.entries]
   .filter((entry) => entry.kind === 'audio')
   .map((entry) => entry.id);
 
@@ -101,6 +103,9 @@ export class AudioDirector {
   private destroyed = false;
   private music: Phaser.Sound.BaseSound | null = null;
   private musicKey: string | null = null;
+  /** 黄桃形态等临时曲：存在时压制按模式切换的 BGM，结束后恢复当前 mode。 */
+  private specialMusic: Phaser.Sound.BaseSound | null = null;
+  private specialKey: string | null = null;
 
   private readonly handleGesture = (): void => {
     this.removeGestureListeners();
@@ -143,8 +148,15 @@ export class AudioDirector {
   }
 
   setMusic(mode: MusicMode): void {
-    if (this.destroyed || mode === this.mode) {
-      if (!this.destroyed && !this.music && this.audioUnlocked) this.startMusic();
+    if (this.destroyed) return;
+    if (this.specialKey) {
+      // 临时曲期间只记住场景模式（Boss 逼近/离开）；结算/停音属于更高优先级，直接结束临时曲。
+      this.mode = mode;
+      if (mode === 'settlement' || mode === 'off') this.stopSpecialMusic();
+      return;
+    }
+    if (mode === this.mode) {
+      if (!this.music && this.audioUnlocked) this.startMusic();
       return;
     }
 
@@ -155,6 +167,23 @@ export class AudioDirector {
 
     this.stopMusic();
     if (this.audioUnlocked) this.startMusic();
+  }
+
+  /** 播放临时循环曲（黄桃形态 15s）；期间 setMusic 只更新待恢复的场景模式。 */
+  playSpecialMusic(key: string): void {
+    if (this.destroyed) return;
+    if (this.specialKey === key) {
+      if (!this.specialMusic) this.startSpecialMusic();
+      return;
+    }
+    this.specialKey = key;
+    this.stopMusic();
+    this.startSpecialMusic();
+  }
+
+  /** 结束临时曲并恢复当前场景模式；重复调用无副作用。 */
+  stopSpecialMusic(): void {
+    this.stopSpecialMusicInternal(true);
   }
 
   playSfx(id: string): void {
@@ -181,6 +210,7 @@ export class AudioDirector {
     this.scene.sound.off('unlocked', this.handleUnlocked);
     this.scene.events.off('shutdown', this.destroy, this);
     this.scene.events.off('destroy', this.destroy, this);
+    this.stopSpecialMusicInternal(false);
     this.stopMusic();
     this.scene.sound.stopAll();
     this.scene.sound.removeAll();
@@ -206,6 +236,10 @@ export class AudioDirector {
 
   private startMusic(): void {
     if (this.destroyed || !this.audioUnlocked) return;
+    if (this.specialKey) {
+      this.startSpecialMusic();
+      return;
+    }
     const key = resolveMusicKey(this.mode);
     if (!key || !this.scene.cache.audio.exists(key) || this.musicKey === key) return;
     this.stopMusic();
@@ -218,6 +252,31 @@ export class AudioDirector {
     this.musicKey = key;
     music.play();
     if (this.paused) music.pause();
+  }
+
+  private startSpecialMusic(): void {
+    if (this.destroyed || !this.audioUnlocked || !this.specialKey || this.specialMusic) return;
+    const key = this.specialKey;
+    if (!this.scene.cache.audio.exists(key)) return;
+    const music = this.scene.sound.add(key, {
+      loop: true,
+      volume: AUDIO_CONFIG.musicVolume,
+    });
+    this.specialMusic = music;
+    music.play();
+    if (this.paused) music.pause();
+  }
+
+  private stopSpecialMusicInternal(resume: boolean): void {
+    const music = this.specialMusic;
+    const hadSpecial = this.specialKey !== null;
+    this.specialMusic = null;
+    this.specialKey = null;
+    if (music) {
+      music.stop();
+      this.scene.sound.remove(music);
+    }
+    if (resume && hadSpecial && this.audioUnlocked && !this.destroyed) this.startMusic();
   }
 
   private stopMusic(): void {

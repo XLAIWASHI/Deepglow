@@ -11,6 +11,7 @@ import playerAssets from '../data/assets/player.json';
 import terrainAssets from '../data/assets/terrain.json';
 import audioAssets from '../data/assets/audio.json';
 import uiAssets from '../data/assets/ui.json';
+import peachFormAssets from './peachForm.assets.json';
 import terrainV2Assets from './terrainV2.assets.json';
 import type { AssetFile, AssetsFileName } from '../types/assets';
 import { collectAnimationPlans, registerAnimations } from './animations';
@@ -39,6 +40,7 @@ const ASSET_FILE_SOURCES: readonly AssetFileSource[] = [
   { group: 'effects', file: assetFile(effectsAssets) },
   { group: 'effects', file: assetFile(effectsV2Assets) },
   { group: 'audio', file: assetFile(audioAssets) },
+  { group: 'audio', file: assetFile(peachFormAssets) },
   { group: 'fonts', file: assetFile(fontsAssets) },
   { group: 'backgrounds', file: assetFile(backgroundsAssets) },
   { group: 'ui', file: assetFile(uiAssets) },

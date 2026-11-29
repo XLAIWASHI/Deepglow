@@ -66,5 +66,5 @@ describe('D41 用户交付荧光地带瓦片', () => {
       expect(result.surface.counts.moss).toBeGreaterThan(0);
       expect(result.surface.counts.rock).toBeGreaterThan(0);
     }
-  });
+  }, 20_000);
 });

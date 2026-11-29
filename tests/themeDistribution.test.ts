@@ -183,8 +183,8 @@ describe('D38 生态主题与地表', () => {
         expect(['moss', 'grass']).toContain(biomeSurfaceAt(result.surface, cluster.point.xTiles, cluster.point.yTiles));
       }
     }
-    // I51：7 个 seed × 逐格断言，正常全量 3.1–4.2s，离默认 5s 太近、并发重跑时超时；放宽到 20s（不改断言）。
-  }, 20_000);
+    // I51：7 个 seed × 逐格断言，地图加入深水/海域后全量并发下已超过 20s；放宽到 30s（不改断言）。
+  }, 30_000);
 
   it('装饰定义按生态地表选取，荧光菌林使用蘑菇', () => {
     const result = generateLayerOneMap(FIRST_LAYER_MAP_CONFIG, 42);

@@ -25,12 +25,13 @@ export const DEMO_PROGRESSION_CONFIG = {
 export const DEMO_REWARD_IDS = ['yellow_peach_special_drop'] as const;
 
 /**
- * I25（设计 1.1 §7）：黄桃形态。持续到本局结束；使用普通攻击动作且攻击数值不变，不回血、不加速、不增伤（规则，非工程值）。
+ * 黄桃形态（2026-11-29 用户改定）：食用后持续 15 秒，期间无敌、循环播放指定音乐、左键攻击改为
+ * 从玩家向外扩张的环形冲击（替代手枪/刀），到期恢复普通形态与普通攻击。时长 15s 与「只有环形攻击」
+ * 为规则；其余为工程值。
  * fallbackName 只在 forms.json 缺名字时使用。
  *
- * M2（玩法与生态升级提案 §3.0 A4，草案 2026-11-27 的「建议初始工程值」；【冲突 1.1 §7】：1.1 §7 写的是
- * 「攻击数值不变、不默认回血」，本条新增「自身道具/环境免疫」与「道具/环境击杀回血」属新规则，2026-11-28 用户
- * 已授权按提案建议值直接实施，登记见 docs/实现问题清单.md 本轮条目）。
+ * 旧口径（设计 1.1 §7「持续到本局结束、攻击不变」）已被本次用户指令覆盖；M2 的自身道具/环境免疫与
+ * 道具/环境击杀回血保留。
  */
 export const PEACH_FORM_CONFIG = {
   formId: 'yellow_peach_form',
@@ -38,11 +39,28 @@ export const PEACH_FORM_CONFIG = {
   fallbackName: '黄桃形态',
   selfImmune: true,
   healOnItemKill: 5,
+  durationMs: 15_000,
+  invulnerable: true,
+  musicAssetId: 'music_peach_form',
+  ringAttack: {
+    damage: 14, // 工程值：介于手枪 8 与刀 10 之间，15s 限时 + 多目标。
+    cooldownMs: 400, // 工程值：用户 2026-11-29 要求缩短；15s 内最多约 37 次。
+    expandSpeedPxPerSec: 420, // 工程值：176px 约 0.42s 扩到最大。
+    maxRadiusPx: 176, // 工程值：约 11 格。
+    bandPx: 12, // 工程值：环带判定厚度（目标脚点距离落在扩张前后半径 ± 该值内）。
+    fadeMs: 160, // 工程值：到达最大半径后短暂淡出，让冲击收尾可见。
+  },
 } as const;
 
-/** 黄桃形态提示使用现有拾取飘字样式，HUD 左上点数下方加一行程序文字。 */
+/** 黄桃形态提示使用现有拾取飘字样式，HUD 右上点数板第三行加一行程序文字。 */
 export const PEACH_FORM_VISUAL = {
   hintColor: '#ffd166',
+  ringFillColor: 0xffb02e,
+  ringEdgeColor: 0xffe9a8,
+  ringGlowColor: 0xff9500,
+  ringFillAlpha: 0.45,
+  ringEdgeAlpha: 1,
+  ringGlowAlpha: 0.12,
 } as const;
 
 /** Demo 时间参数集中配置；以下均为 D41 工程值。 */

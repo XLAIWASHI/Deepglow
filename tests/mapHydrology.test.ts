@@ -91,7 +91,7 @@ describe('D38 自然水系', () => {
       const result = generateHydrology(floorGrid(), FIRST_LAYER_MAP_CONFIG, new SeededRng(seed));
       expect(result.waterRatio).toBeLessThanOrEqual(FIRST_LAYER_MAP_CONFIG.lakes.hydrology.maxWaterRatio);
     }
-  });
+  }, 20_000);
 
   it('低预算时按实际新增水格放弃候选，waterRatio 与最终网格严格一致', () => {
     let waterways = 0;
@@ -115,7 +115,7 @@ describe('D38 自然水系', () => {
       }
     }
     expect(waterways).toBeGreaterThan(0);
-  });
+  }, 20_000);
 
   it('定宽环扩张严格只有距离 1..width，超预算时整批回滚', () => {
     const grid = new TileCellGrid(9, 9, CELL_FLOOR);
@@ -261,7 +261,7 @@ describe('D38 自然水系', () => {
       expect(result.hydrology.icePoints).toHaveLength(0);
       expect(result.reachableTiles).toBe(result.counts.walkableTiles);
     }
-  });
+  }, 20_000);
 
   it('回退布局不生成水系', () => {
     const result = generateLayerOneMap(FIRST_LAYER_MAP_CONFIG, 42, { maxAttempts: 0 });

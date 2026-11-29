@@ -52,6 +52,7 @@ import {
 } from '../game/ui/demoHud';
 import { HEALING_CONFIG, HEALING_ITEM_ID } from '../game/progression/economyConfig';
 import {
+  buildExploredPixels,
   ExplorationGrid,
   isMinimapTerrain,
   MINIMAP_COLORS,
@@ -108,6 +109,18 @@ const RESTART_HUD_WIDTH = HUD_LAYOUT.restart.width - 24;
 const RESTART_HUD_Y = HUD_LAYOUT.restart.y + 16;
 const RESTART_HUD_DEPTH = UI_DEPTH.restartHold;
 
+/**
+ * 1.2 大地图（M）面板：正式图 256×144 以 3 倍画成 768×432，标题在上、探索度/关闭提示在下。
+ * 地图区按整数倍缩放并居中；小地图（教学场）也走同一套，最多 8 倍。
+ */
+const MAP_PANEL = { x: 64, y: 12, width: 832, height: 516 } as const;
+const MAP_TITLE_Y = MAP_PANEL.y + 24;
+const MAP_TOP = MAP_PANEL.y + 54;
+const MAP_MAX_WIDTH = MAP_PANEL.width - 32;
+const MAP_MAX_HEIGHT = 432;
+const MAP_MAX_SCALE = 8;
+const MAP_HINT_Y = MAP_PANEL.y + MAP_PANEL.height - 16;
+
 const DIGIT_KEY_CODES = [
   Phaser.Input.Keyboard.KeyCodes.ONE,
   Phaser.Input.Keyboard.KeyCodes.TWO,
@@ -126,6 +139,7 @@ const OWNED_KEY_CODES = [
   Phaser.Input.Keyboard.KeyCodes.ENTER,
   Phaser.Input.Keyboard.KeyCodes.C,
   Phaser.Input.Keyboard.KeyCodes.H,
+  Phaser.Input.Keyboard.KeyCodes.M,
   ...DIGIT_KEY_CODES,
 ];
 
@@ -240,6 +254,16 @@ export class UIScene extends Phaser.Scene {
   private minimapMask: Phaser.Display.Masks.GeometryMask | null = null;
   private minimapLastTile = '';
   private minimapFacing = { x: 0, y: 1 };
+  /** 1.2 大地图（M）：打开时暂停世界，只画已探索格子（迷雾保留）。 */
+  private mapOpen = false;
+  private mapOverlay: Phaser.GameObjects.Rectangle | null = null;
+  private mapContainer: Phaser.GameObjects.Container | null = null;
+  private mapBack: Phaser.GameObjects.Graphics | null = null;
+  private mapImage: Phaser.GameObjects.Image | null = null;
+  private mapMarkersFull: Phaser.GameObjects.Graphics | null = null;
+  private mapSummary: Phaser.GameObjects.Text | null = null;
+  private mapCanvas: Phaser.Textures.CanvasTexture | null = null;
+  private mapCanvasSeq = 0;
   /** 背包打开时隐藏的上方 HUD（状态板、点数板、提示行；背包面板占满上方，快捷栏保留以便 1-6 放入）。 */
   private topHudObjects: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics> = [];
 
@@ -298,6 +322,7 @@ export class UIScene extends Phaser.Scene {
   private enterKey: Phaser.Input.Keyboard.Key | null = null;
   private cKey: Phaser.Input.Keyboard.Key | null = null;
   private hKey: Phaser.Input.Keyboard.Key | null = null;
+  private mKey: Phaser.Input.Keyboard.Key | null = null;
   private digitKeys: Phaser.Input.Keyboard.Key[] = [];
 
   constructor(runState: RunState) {
@@ -307,6 +332,7 @@ export class UIScene extends Phaser.Scene {
 
   create(): void {
     // Scene 实例在 stop/launch 后可能再次 create，旧显示对象由 Phaser 销毁，引用必须重建。
+    this.destroyMapCanvas();
     this.slotIcons = [];
     this.slotNumbers = [];
     this.slotCounts = [];
@@ -321,6 +347,13 @@ export class UIScene extends Phaser.Scene {
     this.minimapTexture = null;
     this.minimapLastTile = '';
     this.minimapFacing = { x: 0, y: 1 };
+    this.mapOpen = false;
+    this.mapOverlay = null;
+    this.mapContainer = null;
+    this.mapBack = null;
+    this.mapImage = null;
+    this.mapMarkersFull = null;
+    this.mapSummary = null;
     this.hudSignature = '';
     this.statusTall = false;
     this.pointsTall = false;
@@ -349,6 +382,7 @@ export class UIScene extends Phaser.Scene {
     if (this.runState.flow.mode === 'title') {
       this.registry.set('ui.active', false);
       this.registry.set(DEMO_UI_KEYS.inventoryOpen, false);
+      this.registry.set(DEMO_UI_KEYS.mapOpen, false);
       this.registry.set(DEMO_UI_KEYS.pauseOpen, false);
       this.scene.stop();
       return;
@@ -356,6 +390,7 @@ export class UIScene extends Phaser.Scene {
 
     this.createHud();
     this.createMinimap();
+    this.createMapOverlay();
     this.createInteractPrompt();
     this.createHealthHud();
     this.createInventoryPanel();
@@ -371,6 +406,7 @@ export class UIScene extends Phaser.Scene {
     this.refreshHealthHud();
     this.registry.set('ui.active', true);
     this.registry.set(DEMO_UI_KEYS.inventoryOpen, false);
+    this.registry.set(DEMO_UI_KEYS.mapOpen, false);
     this.registry.set(DEMO_UI_KEYS.pauseOpen, false);
     this.registry.set(DEMO_UI_KEYS.deathOpen, false);
     this.registry.set(DEMO_UI_KEYS.restartHoldMs, 0);
@@ -400,6 +436,7 @@ export class UIScene extends Phaser.Scene {
 
     if (!this.runState.health.alive) {
       this.closeInventoryWithoutResume();
+      this.closeMapWithoutResume();
       this.setPauseMenuVisible(false);
       this.showDeathOverlay();
     }
@@ -419,6 +456,7 @@ export class UIScene extends Phaser.Scene {
 
     if (this.runState.flow.mode === 'settlement') {
       this.closeInventoryWithoutResume();
+      this.closeMapWithoutResume();
       this.setPauseMenuVisible(false);
       this.showSettlementOverlay();
       this.hideTutorialHint();
@@ -427,9 +465,22 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.settlementOpen) this.hideSettlementOverlay();
 
+    // 1.2 大地图（M）：世界暂停，M/Esc 关闭；打开期间不处理其它热键。
+    if (this.mapOpen) {
+      this.hideTutorialHint();
+      const toggle = this.mKey && Phaser.Input.Keyboard.JustDown(this.mKey);
+      if (toggle || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.closeMap();
+      return;
+    }
+
     if (this.pauseOpen) {
       this.hideTutorialHint();
       if (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey)) this.resumeFromPause();
+      return;
+    }
+
+    if (this.mKey && Phaser.Input.Keyboard.JustDown(this.mKey)) {
+      this.openMap();
       return;
     }
 
@@ -597,7 +648,7 @@ export class UIScene extends Phaser.Scene {
       .setVisible(false);
     // 完整按键说明移到暂停菜单；HUD 只留一行入口提示（B 布局：画面干净）。
     const hint = this.add
-      .text(HUD_LAYOUT.hint.x, HUD_LAYOUT.hint.y, `Tab 背包 · Esc 暂停（按键说明） · ${FULLSCREEN_KEY_LABEL} 全屏`, {
+      .text(HUD_LAYOUT.hint.x, HUD_LAYOUT.hint.y, `Tab 背包 · M 地图 · Esc 暂停（按键说明） · ${FULLSCREEN_KEY_LABEL} 全屏`, {
         ...caveTextStyle('tiny', CAVE_TEXT.muted),
         stroke: CAVE_TEXT.outline,
         strokeThickness: 2,
@@ -639,6 +690,9 @@ export class UIScene extends Phaser.Scene {
   }
 
   private resetMinimap(terrain: unknown): void {
+    this.destroyMapCanvas();
+    this.mapImage?.setVisible(false);
+    this.mapMarkersFull?.clear();
     this.minimapTerrainRef = terrain;
     this.minimapTexture?.destroy();
     this.minimapTexture = null;
@@ -666,11 +720,174 @@ export class UIScene extends Phaser.Scene {
     this.minimapCrystal?.setVisible(visible);
   }
 
+  /** 1.2 大地图（M，用户 2026-11-29）：沿用同一条已探索地形，只把迷雾揭开的格子画出来。 */
+  private createMapOverlay(): void {
+    const cx = LOGICAL_WIDTH / 2;
+    this.mapOverlay = this.add
+      .rectangle(cx, LOGICAL_HEIGHT / 2, LOGICAL_WIDTH, LOGICAL_HEIGHT, CAVE_COLORS.overlay, 0.82)
+      .setDepth(UI_DEPTH.mapOverlay)
+      .setVisible(false);
+    this.mapContainer = this.add.container(0, 0).setDepth(UI_DEPTH.mapPanel).setVisible(false);
+    const panel = addRockPanel(this, MAP_PANEL.x, MAP_PANEL.y, MAP_PANEL.width, MAP_PANEL.height, {
+      moss: true,
+      outerGlow: true,
+    });
+    const title = this.add
+      .text(cx, MAP_TITLE_Y, '地图', caveTextStyle('heading', CAVE_TEXT.glowCore))
+      .setOrigin(0.5);
+    const crystalLeft = addCrystal(this, MAP_PANEL.x + 6, MAP_PANEL.y + 6, 'teal', false, 2);
+    const crystalRight = addCrystal(this, MAP_PANEL.x + MAP_PANEL.width - 6, MAP_PANEL.y + 6, 'teal', true, 2);
+    this.mapBack = this.add.graphics();
+    this.mapImage = this.add.image(0, 0, '__DEFAULT').setOrigin(0).setVisible(false);
+    this.mapMarkersFull = this.add.graphics();
+    this.mapSummary = this.add
+      .text(cx, MAP_HINT_Y, '', {
+        ...caveTextStyle('tiny', CAVE_TEXT.muted),
+        stroke: CAVE_TEXT.outline,
+        strokeThickness: 2,
+      })
+      .setOrigin(0.5);
+    this.mapContainer.add([
+      panel,
+      crystalLeft,
+      crystalRight,
+      title,
+      this.mapBack,
+      this.mapImage,
+      this.mapMarkersFull,
+      this.mapSummary,
+    ]);
+  }
+
+  private setMapVisible(visible: boolean): void {
+    this.mapOverlay?.setVisible(visible);
+    this.mapContainer?.setVisible(visible);
+  }
+
+  private openMap(): void {
+    if (!this.runState.health.alive || this.pauseOpen || this.inventoryOpen) return;
+    if (this.runState.flow.mode === 'settlement') return;
+    if (!this.minimapTerrain || !this.minimapExplore) return;
+    this.buildMapView();
+    this.mapOpen = true;
+    this.setMapVisible(true);
+    this.registry.set(DEMO_UI_KEYS.mapOpen, true);
+    // 与背包一致：看地图时世界暂停，关闭后恢复；暂停会按既有逻辑取消两段式预备。
+    this.pauseGame();
+  }
+
+  private closeMap(): void {
+    if (!this.mapOpen) return;
+    this.mapOpen = false;
+    this.setMapVisible(false);
+    this.registry.set(DEMO_UI_KEYS.mapOpen, false);
+    if (!this.pauseOpen && this.runState.health.alive && this.runState.flow.mode !== 'settlement') {
+      this.scene.resume(GAME_SCENE_KEY);
+    }
+  }
+
+  private closeMapWithoutResume(): void {
+    if (!this.mapOpen) return;
+    this.mapOpen = false;
+    this.setMapVisible(false);
+    this.registry.set(DEMO_UI_KEYS.mapOpen, false);
+  }
+
+  /** 每次打开按当前迷雾重画：整数倍最近邻放大，未探索格 alpha=0 透出岩板。 */
+  private buildMapView(): void {
+    const terrain = this.minimapTerrain;
+    const explore = this.minimapExplore;
+    const image = this.mapImage;
+    const back = this.mapBack;
+    const markers = this.mapMarkersFull;
+    const summary = this.mapSummary;
+    if (!terrain || !explore || !image || !back || !markers || !summary) return;
+    const { widthTiles: w, heightTiles: h } = terrain;
+    if (w <= 0 || h <= 0) return;
+    const scale = Math.max(1, Math.min(MAP_MAX_SCALE, Math.floor(Math.min(MAP_MAX_WIDTH / w, MAP_MAX_HEIGHT / h))));
+    const mapX = Math.round((LOGICAL_WIDTH - w * scale) / 2);
+    const mapY = MAP_TOP;
+    const canvas = this.ensureMapCanvas(w, h);
+    if (!canvas) return;
+    const context = canvas.getContext();
+    const imageData = context.createImageData(w, h);
+    imageData.data.set(buildExploredPixels(terrain, explore));
+    context.putImageData(imageData, 0, 0);
+    canvas.refresh();
+    image.setTexture(canvas.key).setScale(scale).setPosition(mapX, mapY).setVisible(true);
+    const frameWidth = w * scale + 4;
+    const frameHeight = h * scale + 4;
+    back.clear();
+    back.fillStyle(CAVE_COLORS.rockShadow, 0.65);
+    back.fillRect(mapX - 2, mapY - 2, frameWidth, frameHeight);
+    back.lineStyle(1, CAVE_COLORS.rockLight, 1);
+    back.strokeRect(mapX - 2, mapY - 2, frameWidth, frameHeight);
+    this.drawFullMapMarkers(mapX, mapY, scale);
+    const percent = Math.round((explore.revealedCount / (w * h)) * 100);
+    summary.setText(`已探索 ${percent}% · M / Esc 关闭`);
+  }
+
+  private ensureMapCanvas(width: number, height: number): Phaser.Textures.CanvasTexture | null {
+    if (this.mapCanvas && this.mapCanvas.width === width && this.mapCanvas.height === height) {
+      return this.mapCanvas;
+    }
+    this.destroyMapCanvas();
+    this.mapCanvasSeq += 1;
+    this.mapCanvas = this.textures.createCanvas(`ui-map-full-${this.mapCanvasSeq}`, width, height);
+    return this.mapCanvas;
+  }
+
+  private destroyMapCanvas(): void {
+    if (!this.mapCanvas) return;
+    const key = this.mapCanvas.key;
+    this.mapCanvas = null;
+    this.textures.remove(key);
+  }
+
+  /** 玩家始终显示；出口/Boss 只有所在格已揭开才显示，避免大地图剧透迷雾里的目标。 */
+  private drawFullMapMarkers(mapX: number, mapY: number, scale: number): void {
+    const g = this.mapMarkersFull;
+    const explore = this.minimapExplore;
+    if (!g || !explore) return;
+    g.clear();
+    const revealedPoint = (point: { x: number; y: number }): { x: number; y: number } | null => {
+      const tileX = Math.floor(point.x / TILE_SIZE);
+      const tileY = Math.floor(point.y / TILE_SIZE);
+      if (!explore.isRevealed(tileX, tileY)) return null;
+      return { x: mapX + (point.x / TILE_SIZE) * scale, y: mapY + (point.y / TILE_SIZE) * scale };
+    };
+    const targets = this.layerOneTargets();
+    const exit = targets.exit ? revealedPoint(targets.exit) : null;
+    const boss = targets.boss ? revealedPoint(targets.boss) : null;
+    if (exit) this.drawFullMapTarget(g, exit.x, exit.y, CAVE_COLORS.gold);
+    if (boss) this.drawFullMapTarget(g, boss.x, boss.y, CAVE_COLORS.danger);
+    const foot = this.registry.get('scene.playerFoot') as { x?: unknown; y?: unknown } | null | undefined;
+    if (typeof foot?.x !== 'number' || typeof foot.y !== 'number') return;
+    const px = Math.round(mapX + (foot.x / TILE_SIZE) * scale);
+    const py = Math.round(mapY + (foot.y / TILE_SIZE) * scale);
+    const facing = this.playerFacing();
+    g.lineStyle(2, 0xffe3b0, 1);
+    g.lineBetween(px, py, px + facing.x * 8, py + facing.y * 8);
+    g.fillStyle(CAVE_COLORS.rockShadow, 0.9);
+    g.fillRect(px - 4, py - 4, 9, 9);
+    g.fillStyle(0xffc46b, 1);
+    g.fillRect(px - 2, py - 2, 5, 5);
+  }
+
+  private drawFullMapTarget(g: Phaser.GameObjects.Graphics, x: number, y: number, color: number): void {
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+    g.fillStyle(CAVE_COLORS.rockShadow, 0.9);
+    g.fillPoints([{ x: cx, y: cy - 6 }, { x: cx + 6, y: cy }, { x: cx, y: cy + 6 }, { x: cx - 6, y: cy }], true);
+    g.fillStyle(color, 1);
+    g.fillPoints([{ x: cx, y: cy - 4 }, { x: cx + 4, y: cy }, { x: cx, y: cy + 4 }, { x: cx - 4, y: cy }], true);
+  }
+
   private refreshMinimap(): void {
     if (!this.minimapMarkers) return;
     const terrain = this.registry.get('scene.minimapTerrain');
     if (terrain !== this.minimapTerrainRef) this.resetMinimap(terrain);
-    const hidden = this.inventoryOpen || this.pauseOpen || this.settlementOpen
+    const hidden = this.inventoryOpen || this.pauseOpen || this.mapOpen || this.settlementOpen
       || this.runState.flow.mode === 'settlement';
     const texture = this.minimapTexture;
     const explore = this.minimapExplore;
@@ -711,10 +928,8 @@ export class UIScene extends Phaser.Scene {
     this.minimapTexture.draw(paint);
   }
 
-  private drawMinimapMarkers(player: { x: number; y: number }): void {
-    const g = this.minimapMarkers;
-    if (!g) return;
-    g.clear();
+  /** 出口只在 Boss 死后（出口激活）显示；Boss 区方向在此之前显示。敌人/桃金/补给不显示（避免剧透，用户默认）。 */
+  private layerOneTargets(): { exit: { x: number; y: number } | null; boss: { x: number; y: number } | null } {
     const layerOne = this.registry.get('scene.layerOne') as
       | { exit?: { xTiles?: unknown; yTiles?: unknown }; nodes?: Array<{ role?: unknown; center?: { xTiles?: unknown; yTiles?: unknown } }> }
       | null
@@ -724,11 +939,27 @@ export class UIScene extends Phaser.Scene {
       point && typeof point.xTiles === 'number' && typeof point.yTiles === 'number'
         ? { x: point.xTiles * TILE_SIZE + TILE_SIZE / 2, y: point.yTiles * TILE_SIZE + TILE_SIZE / 2 }
         : null;
-    const markers: Array<'exit' | 'boss'> = [];
-    // 出口只在 Boss 死后（出口激活）显示；Boss 区方向在此之前显示。敌人/桃金/补给不显示（避免剧透，用户默认）。
     const exit = exitActive ? tileCenter(layerOne?.exit) : null;
     const bossNode = !exitActive ? layerOne?.nodes?.find((node) => node.role === 'boss') : undefined;
-    const boss = bossNode ? tileCenter(bossNode.center) : null;
+    return { exit, boss: bossNode ? tileCenter(bossNode.center) : null };
+  }
+
+  /** 朝向取最近一次的移动方向；小地图和大地图共用。 */
+  private playerFacing(): { x: number; y: number } {
+    const velocity = this.registry.get('scene.playerVelocity') as { x?: unknown; y?: unknown } | null | undefined;
+    if (typeof velocity?.x === 'number' && typeof velocity.y === 'number') {
+      const length = Math.hypot(velocity.x, velocity.y);
+      if (length > 1) this.minimapFacing = { x: velocity.x / length, y: velocity.y / length };
+    }
+    return this.minimapFacing;
+  }
+
+  private drawMinimapMarkers(player: { x: number; y: number }): void {
+    const g = this.minimapMarkers;
+    if (!g) return;
+    g.clear();
+    const markers: Array<'exit' | 'boss'> = [];
+    const { exit, boss } = this.layerOneTargets();
     if (exit) {
       this.drawMinimapTarget(g, minimapMarker(player, exit, TILE_SIZE), CAVE_COLORS.gold);
       markers.push('exit');
@@ -737,15 +968,11 @@ export class UIScene extends Phaser.Scene {
       this.drawMinimapTarget(g, minimapMarker(player, boss, TILE_SIZE), CAVE_COLORS.danger);
       markers.push('boss');
     }
-    // 玩家：圆心暖色点＋朝向短线（朝向取最近一次的移动方向）。
-    const velocity = this.registry.get('scene.playerVelocity') as { x?: unknown; y?: unknown } | null | undefined;
-    if (typeof velocity?.x === 'number' && typeof velocity.y === 'number') {
-      const length = Math.hypot(velocity.x, velocity.y);
-      if (length > 1) this.minimapFacing = { x: velocity.x / length, y: velocity.y / length };
-    }
+    // 玩家：圆心暖色点＋朝向短线。
+    const facing = this.playerFacing();
     const { centerX, centerY } = MINIMAP_CONFIG;
     g.lineStyle(2, 0xffe3b0, 1);
-    g.lineBetween(centerX, centerY, centerX + this.minimapFacing.x * 6, centerY + this.minimapFacing.y * 6);
+    g.lineBetween(centerX, centerY, centerX + facing.x * 6, centerY + facing.y * 6);
     g.fillStyle(CAVE_COLORS.rockShadow, 1);
     g.fillRect(centerX - 2, centerY - 2, 5, 5);
     g.fillStyle(0xffc46b, 1);
@@ -807,8 +1034,8 @@ export class UIScene extends Phaser.Scene {
     if (!this.promptText) return;
     const raw = this.registry.get('scene.interactPrompt') as { label?: unknown } | null | undefined;
     const label = raw && typeof raw.label === 'string' ? raw.label : null;
-    const blocked = this.inventoryOpen || this.pauseOpen || this.deathOpen || this.settlementOpen
-      || !this.runState.health.alive || this.runState.flow.mode === 'settlement';
+    const blocked = this.inventoryOpen || this.mapOpen || this.pauseOpen || this.deathOpen
+      || this.settlementOpen || !this.runState.health.alive || this.runState.flow.mode === 'settlement';
     const text = !blocked && label ? label : '';
     if (this.promptText.text !== text) {
       this.promptText.setText(text);
@@ -1313,6 +1540,7 @@ export class UIScene extends Phaser.Scene {
     this.hideDeathOverlay();
     this.hideSettlementOverlay();
     this.closeInventoryWithoutResume();
+    this.closeMapWithoutResume();
     this.setPauseMenuVisible(false);
     this.inventoryListIndex = 0;
     this.selectedRecipeIndex = 0;
@@ -1333,6 +1561,7 @@ export class UIScene extends Phaser.Scene {
     this.registry.set('scene.tutorialHint', null);
     this.registry.set('ui.active', false);
     this.closeInventoryWithoutResume();
+    this.closeMapWithoutResume();
     this.setPauseMenuVisible(false);
     this.hideDeathOverlay();
     this.hideSettlementOverlay();
@@ -1485,6 +1714,7 @@ export class UIScene extends Phaser.Scene {
     this.enterKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
     this.cKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C);
     this.hKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.H);
+    this.mKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
     this.digitKeys = DIGIT_KEY_CODES.map((code) => keyboard.addKey(code));
   }
 
@@ -1499,6 +1729,7 @@ export class UIScene extends Phaser.Scene {
   private readonly cleanupInput = (): void => {
     const canvas = this.game.canvas;
     canvas.removeEventListener('wheel', this.handleWheel);
+    this.destroyMapCanvas();
     const keyboard = this.input.keyboard;
     if (!keyboard) return;
     keyboard.removeCapture(OWNED_KEY_CODES);
@@ -1512,6 +1743,7 @@ export class UIScene extends Phaser.Scene {
       this.enterKey,
       this.cKey,
       this.hKey,
+      this.mKey,
       ...this.digitKeys,
     ]) {
       if (key) keyboard.removeKey(key);
@@ -1525,6 +1757,7 @@ export class UIScene extends Phaser.Scene {
     this.enterKey = null;
     this.cKey = null;
     this.hKey = null;
+    this.mKey = null;
     this.digitKeys = [];
     this.restartHold.reset();
     this.resetRestartHold();

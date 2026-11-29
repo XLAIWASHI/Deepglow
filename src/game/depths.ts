@@ -123,6 +123,9 @@ export const UI_DEPTH = {
   hudOverlay: 34,
   bossBar: 40,
   bossBarText: 41,
+  /** 1.2 大地图（M）：全屏压暗＋岩板地图，在 HUD/Boss 条之上、暂停/死亡/结算之下。 */
+  mapOverlay: 46,
+  mapPanel: 47,
   pauseOverlay: 50,
   pauseMenu: 51,
   deathOverlay: 60,

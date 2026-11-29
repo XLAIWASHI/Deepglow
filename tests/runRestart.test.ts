@@ -223,17 +223,21 @@ describe('I24 唯一特殊掉落（R25）', () => {
   });
 });
 
-describe('I25 黄桃形态：持续到本局结束，攻击不变，不回血/加速/增伤', () => {
-  it('当前 forms.json 解析为无攻击覆盖、无数值变化', () => {
+describe('黄桃形态（2026-11-29 改定）：15 秒无敌、专属音乐、环形冲击，不回血/加速/增伤', () => {
+  it('当前 forms.json 解析为 15s 形态，无攻击/数值覆盖', () => {
     expect(PEACH_FORM).toMatchObject({
       formId: PEACH_FORM_CONFIG.formId,
       sourceItemId: 'yellow_peach',
-      persistsUntilRunEnd: true,
+      durationMs: 15_000,
+      invulnerable: true,
+      musicAssetId: 'music_peach_form',
       attackOverride: null,
       healHp: 0,
       speedMultiplier: 1,
       damageMultiplier: 1,
     });
+    expect(PEACH_FORM.ringAttack.damage).toBeGreaterThan(0);
+    expect(PEACH_FORM.ringAttack.maxRadiusPx).toBeGreaterThan(0);
     expect(PEACH_FORM.name.length).toBeGreaterThan(0);
   });
 
@@ -245,6 +249,7 @@ describe('I25 黄桃形态：持续到本局结束，攻击不变，不回血/�
       attack_override: { weapon: 'peach_beam', damage: 40 },
       stat_overrides: { speed: 1.5, hp: 50 },
     });
+    expect(form.durationMs).toBe(PEACH_FORM_CONFIG.durationMs);
     expect(form.attackOverride).toBeNull();
     expect(form.speedMultiplier).toBe(1);
     expect(form.damageMultiplier).toBe(1);

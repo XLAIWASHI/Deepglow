@@ -28,6 +28,7 @@ export interface SettlementHudData {
 
 export const DEMO_UI_KEYS = {
   inventoryOpen: 'ui.inventoryOpen',
+  mapOpen: 'ui.mapOpen',
   pauseOpen: 'ui.pauseOpen',
   deathOpen: 'ui.deathOpen',
   restartHoldMs: 'ui.restartHoldMs',

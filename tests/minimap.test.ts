@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { HUD_LAYOUT } from '../src/game/ui/caveTheme';
 import {
+  buildExploredPixels,
   buildMinimapTerrain,
   classifyTerrain,
   ExplorationGrid,
   isMinimapTerrain,
   MINIMAP_CELL,
+  MINIMAP_COLORS,
   MINIMAP_CONFIG,
   minimapMarker,
 } from '../src/game/ui/minimap';
@@ -52,6 +54,35 @@ describe('1.2 圆形小地图：迷雾', () => {
     }
     expect(grid.revealedCount).toBe(first.length + step.length);
     expect(grid.isRevealed(-1, 0)).toBe(false);
+  });
+});
+
+describe('1.2 大地图（M）：迷雾像素', () => {
+  it('只输出已揭开的格子；未揭开 alpha=0，颜色与小地图一致', () => {
+    const terrain = buildMinimapTerrain(3, 2, (x, y) => ({
+      id: x === 0 ? 'terrain_cave_water' : null,
+      walkable: y === 0,
+    }));
+    const explore = new ExplorationGrid(3, 2);
+    explore.reveal(1, 0, 0);
+    const pixels = buildExploredPixels(terrain, explore);
+    expect(pixels.length).toBe(3 * 2 * 4);
+    const rgba = (x: number, y: number): number[] => {
+      const offset = (y * 3 + x) * 4;
+      return Array.from(pixels.slice(offset, offset + 4));
+    };
+    const floor = MINIMAP_COLORS[MINIMAP_CELL.floor];
+    expect(rgba(1, 0)).toEqual([(floor >> 16) & 0xff, (floor >> 8) & 0xff, floor & 0xff, 0xff]);
+    expect(rgba(0, 0)[3]).toBe(0);
+    expect(rgba(2, 0)[3]).toBe(0);
+    expect(rgba(0, 1)[3]).toBe(0);
+    expect(rgba(2, 1)[3]).toBe(0);
+
+    explore.reveal(0, 0, 0);
+    const next = buildExploredPixels(terrain, explore);
+    const shallow = MINIMAP_COLORS[MINIMAP_CELL.shallow];
+    expect(Array.from(next.slice(0, 3))).toEqual([(shallow >> 16) & 0xff, (shallow >> 8) & 0xff, shallow & 0xff]);
+    expect(next[3]).toBe(0xff);
   });
 });
 

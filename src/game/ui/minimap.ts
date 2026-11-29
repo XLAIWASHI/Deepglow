@@ -121,6 +121,30 @@ export class ExplorationGrid {
   }
 }
 
+/**
+ * 大地图（M）：只把已揭开的格子写成 RGBA 像素，未揭开保持 alpha=0，透出岩板底。
+ * 纯数据，不依赖 Phaser；UIScene 把它灌进 CanvasTexture。每格 1 像素，按整数倍最近邻放大。
+ */
+export function buildExploredPixels(
+  terrain: MinimapTerrain,
+  explore: { isRevealed(xTiles: number, yTiles: number): boolean },
+): Uint8Array {
+  const { widthTiles: w, heightTiles: h, cells } = terrain;
+  const pixels = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (!explore.isRevealed(x, y)) continue;
+      const color = MINIMAP_COLORS[cells[y * w + x] as MinimapCell];
+      const offset = (y * w + x) * 4;
+      pixels[offset] = (color >> 16) & 0xff;
+      pixels[offset + 1] = (color >> 8) & 0xff;
+      pixels[offset + 2] = color & 0xff;
+      pixels[offset + 3] = 0xff;
+    }
+  }
+  return pixels;
+}
+
 export interface MarkerPosition {
   readonly x: number;
   readonly y: number;

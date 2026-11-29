@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "music_peach_form",
+      "kind": "audio",
+      "paths": [
+        "assets/audio/music/music_peach_form.mp3"
+      ],
+      "certainty": "confirmed",
+      "notes": "用户 2026-11-29 指定的黄桃形态音乐（原文件 2twzn-e3pz4.mp3，约 15.2s）；只在黄桃形态 15s 内循环播放，结束后恢复当前场景 BGM。",
+      "tbd_refs": []
+    }
+  ]
+}

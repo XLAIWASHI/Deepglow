@@ -574,7 +574,7 @@ npm run qa:pacing
 - 检查：`npm run typecheck` exit 0；`npx vitest run tests/launcher.test.ts` 24/24；`npx vitest run --maxWorkers=1` 全量 77 文件/1072 测试通过；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
 - 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
 
-### 2026-11-29 · 投射器无时间冷却与连发上限 8（已完成，未提交）
+### 2026-11-29 · 投射器无时间冷却与连发上限 8（已完成，已提交 `a66e1a4`）
 
 - 用户裁定：时间冷却不够好玩，要求取消冷却；随后确认方案为“无时间冷却＋同一颗球同一帧最多发射一次＋未停稳连发上限 8”，并实测 1/3/5 格。
 - 实现：删除 `LAUNCHER_CONFIG.launcherCooldownMs` 与 `itemRefireMs`，删除 `launcher_cooldown`/`item_cooldown` 决策和按机关/载荷的时间记录；`LauncherContactGate.observe` 新增 `same_frame`：同一载荷同一模拟帧被一台机关发射后，其他机关本帧不再发射，且不记接触，下一帧仍在接触内可接手。`commit(itemId, nowMs)` 只记录载荷发射帧并累计连发；`maxChainWithoutRest` 4→8。接触半径、离开余量、`minArrivalSpeed`、炮口间隙、发射速度均未改。
@@ -588,7 +588,7 @@ npm run qa:pacing
 - 检查：`npm run typecheck` exit 0；`npx vitest run tests/launcher.test.ts` 24/24；`npx vitest run --maxWorkers=1` 全量 77 文件/1072 测试通过；`npm run build` exit 0（manifest 187 files，仅主 chunk >500kB 警告）；`npm run validate:data` exit 0，0 error/14 warning；`git diff --check` exit 0。`npm run validate:assets` exit 1：177 条目中 176 存在，唯一缺失仍为既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
 - 边界：地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
 
-### 2026-11-29 · 风瓶风力加强（已完成，未提交）
+### 2026-11-29 · 风瓶风力加强（已完成，已提交 `a66e1a4`）
 
 - 用户要求：把风瓶风力拉大、多来点。只调集中工程值，不改规则：风束宽 36→48px，长度倍率 ×1.5→×2（风瓶 96→192px），冲量倍率 ×1.5→×3（240→720）；每束每目标一次、≤8 目标、墙体截断、沿轴衰减至 50% 均保持不变（`src/systems/interaction/calculators.ts`）。
 - 回归：`tests/interactionZones.test.ts` 风束断言更新为 192×48px / 720 冲量；该文件 23/23、interaction 30/30 通过。
@@ -596,3 +596,27 @@ npm run qa:pacing
 - 截图（逐张查看，非黑图）：`temp/画面讨论/风瓶加强_2026-11-29/01_风吹前.png`、`02_风束.png`、`03_风吹后.png`；脚本 `temp/qw/verify_wind_boost.mjs`，仅留 temp，不提交。
 - 检查：`npm run typecheck` exit 0；全量 77 文件/1072 测试通过；`npm run build` exit 0（仅主 chunk >500kB 警告）；`npm run validate:data` 0 error/14 warning；`npm run validate:assets` 仍只缺既有 `assets/enemies/cave/enemy_peach_slime.png`，不是本轮回归。
 - 边界：未新增元素反应或风的新规则；地图生成未改动；保留工作区其它未提交改动。本轮未提交、未推送。
+
+### 2026-11-29 · M 键大地图（已完成，随检查点提交）
+
+- 用户要求：加一个可以打开的地图；按 M 打开，**保留迷雾**，不暴露未探索区域。
+- 实现：`src/game/ui/minimap.ts` 新增纯函数 `buildExploredPixels`，把已有 `ExplorationGrid` 的已揭开格写成 256×144 RGBA 像素，未揭开 alpha=0；`UIScene` 用 `CanvasTexture` 承载并整数倍最近邻放大（本次 3×，位置 96,66）。M 打开/关闭，Esc 也可关闭；地图打开时 `GameScene` 暂停、`worldNow` 不推进，Tab 等热键不生效，背包打开时 M 不打开；大地图打开时隐藏小地图，registry `ui.mapOpen`，摘要显示「已探索 N% · M / Esc 关闭」。`src/game/depths.ts` 新增地图层深度，HUD 底部提示加入「M 地图」；`tests/minimap.test.ts` 补 31 行、`tests/depths.test.ts` 同步。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，真实键盘，控制台 0 error）：先真实向右/向下走一段，已揭开格 489→714；M 打开后 `paused=true`、`worldNow` 700ms 不变、`opaquePixels=714`、覆盖率 1.9%、`cornerAlpha=0`（未探索区域透明）、`minimapVisible=false`、`mapRegistry=true`；地图打开时 Tab 不会打开背包；M 关闭后世界恢复推进，Esc 也能关闭；背包打开时 M 不打开。
+- 证据：`temp/画面讨论/大地图M_2026-11-29/report.json` 与已查看截图 `01_地图_打开.png`、`02_地图_关闭.png`、`03_地图_再次打开.png`；脚本 `temp/qw/verify_map_m.mjs`，仅留 temp，不提交。
+- 边界：地图只显示已探索地形，1.9% 是本次只走了很短一段的真实结果，不是渲染缺失；没有新增标记/敌人/桃金显示，未改地图生成。
+
+### 2026-11-29 · 黄桃形态 15 秒、无敌与环形冲击（已完成，随检查点提交）
+
+- 用户要求（原话要点）：把这个音频放到使用黄桃时；黄桃效果时间改成 10s；期间一直播放这个音乐；玩家无敌；攻击模式类似 Boss 的从内向外一个圈，可以打到敌人，且只有这一种攻击模式；10s 后结束，回到普通形态，攻击模式也变回来。同日后续要求：**时长改为 15s，环形攻击冷却缩短**。
+- 音频：用户附件 `D:\XLAIWASHI\Videos\2twzn-e3pz4.mp3` 复制为 `public/assets/audio/music/music_peach_form.mp3`（237,393 bytes，实测 15.204s，覆盖 15s 形态全程，loop 无害）；新增手写 `src/assets/peachForm.assets.json` 注册 asset_id `music_peach_form`（与 terrainV2/effectsV2 同型，不进 `src/data`），`src/assets/AssetLoader.ts` 纳入音频规划，`npm run assets:manifest` 重生成 `src/assets/publicAssets.generated.json`（188 files）。`AudioDirector` 新增 `playSpecialMusic/stopSpecialMusic`：形态期间压制模式 BGM，到期恢复当前 mode，`settlement`/`off` 强制结束形态曲。
+- 规则与工程值：`PEACH_FORM_CONFIG` 为 `durationMs 15_000`、`invulnerable true`、`musicAssetId music_peach_form`、`ringAttack { damage 14, cooldownMs 400, expandSpeedPxPerSec 420, maxRadiusPx 176, bandPx 12, fadeMs 160 }`；外观 `PEACH_FORM_VISUAL` 暖金环带＋细高光＋外发光。15s/无敌/音乐/只有环形攻击是规则，其余是工程值（冷却由 600ms 按用户要求缩到 400ms）。
+- 场景：`GameScene` 新增 `peachUntilMs`、`peachRings`、`peachNextRingAtMs` 等状态；食用时设置 15s、清旧环、播形态曲；`updatePeachForm` 每帧到期恢复普通形态/普通攻击/恢复 BGM/清环；`damagePlayer` 在形态期间统一拦截伤害并记 `scene.peachBlockedHit`；左键在形态期间只走 `tryPeachRingAttack`，不进入手枪/刀分支；环形冲击圆心锁食用时脚点，按 420px/s 扩张到 176px，用扫掠环带＋`hasPixelLineOfSight` 查墙，每目标每环一次，伤害走 `damageCombatTarget(..., 'rule')`，到最大半径后淡出 160ms。registry 新增 `scene.lastPeachRing`/`scene.lastPeachRingHit`/`scene.form`（含 untilMs/durationMs/invulnerable/ringAttack）/`scene.playerStatus.peachRemainingMs`。
+- 数据缺口：`src/data/gameplay/forms.json` 仍是旧 `end_conditions`（P10）、`attack_override: null`、`certainty: tbd`；运行时以 demoConfig 为准，未手改 `src/data/**`；下次数据迁移须同步并关闭 P10。详见问题清单「黄桃形态」小节第 6 条。
+- 回归：`tests/runRestart.test.ts` 黄桃组改为 15s/无敌/音乐/环形配置；`tests/audioDirector.test.ts` 交付音频 20 条（3 BGM 含 `music_peach_form`＋17 SFX）、加载 20 条；新增 `tests/peachForm.test.ts`（到期边界、半径线性/截断、环带扫掠）；`tests/fluorescentTerrain.test.ts` 与 `tests/mapHydrology.test.ts` 两个既有重地图用例加 20s 超时；`tests/themeDistribution.test.ts` 7-seed 重图用例在深水/海域后并发已超 20s，超时放宽到 30s；以上断言均未改。
+- 浏览器实测（Vite dev＋独立 Edge/CDP 9224，Phaser 3.90 WebGL，真实键鼠，控制台 0 error）：
+  - 功能（15s/400ms 终版）：教学黄桃槽 5，两次真实右键食用后 `scene.form` 15s/invulnerable/`music_peach_form`，普通 `music_cave_ambient` 停止；受控 `damagePlayer(30)` HP 100→100、`peachBlockedHit` 记录 30/剩 14.6s；真实左键第一环命中训练靶 20→6（−14）、`lastAttack=null`、0 投射物；满 400ms 后点击 serial 1→2，106ms 内再点仍为 2，再等 500ms 点击→3；以 `peachUntilMs - 15000` 推算形态起点、到 `formEndedAt` 为 15006ms（世界时间）后 `transformed=false`、形态曲停止并恢复 `music_cave_ambient`、环清空；到期左键恢复 `mode='projectile'`。
+  - 外观：真实键盘离开出生点让相机居中，环扩张到 62/176px 时暖金环可见；另一组临时隐藏 UI 并运行时把玩家移到空地，仅用于看清环形状（`visual2.json`，未改规则/命中）。
+- 证据：15s 功能报告与截图在 `temp/画面讨论/黄桃形态_15s_2026-11-29/`（`report.json`、01–02），脚本 `temp/qw/verify_peach_15s.mjs`；10s 首版证据保留在同日 `黄桃形态_10s_2026-11-29/`（`report.json`、`cooldown.json`、`visual2.json` 与截图 01–03/07–11，环视觉未改）。均仅留 temp，不提交。
+- 检查（2026-11-29 15s/400ms 终版，单独串行重跑）：`npm test` 全绿，78 文件 / 1076 用例（总 42.09s；最慢 `undergroundSea` 28.8s、`layerOneMap` 22.2s、`deepWater` 16.9s、`demoPacing` 10.0s）。`npm run validate:data` 0 error/14 warning，无新增音频 warning；`npm run build` 通过（assets:manifest 188 files、tsc 通过、vite 构建成功，仅既有主 chunk >500kB 警告）。
+- 边界：15s 是世界模拟时间，暂停不推进、35% 慢动作下真实时长会超过 15s；`selfImmune` 与 `healOnItemKill 5` 是既有 M2 实现，未在本轮改动，待数据迁移时核对设计口径；形态结束会清空未到最大半径的环。
+- 本轮未推送；与 M 键大地图同属本检查点提交（用户 2026-11-29 已确认）。

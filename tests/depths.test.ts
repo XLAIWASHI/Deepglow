@@ -124,7 +124,7 @@ describe('世界层级（GameScene）', () => {
 });
 
 describe('UI 层级（UIScene）', () => {
-  it('数值与 1.1 现状一致（1.2 D 轻量新增 minimap 28 / hudBackdrop 29 / hudOverlay 34，其余不变）', () => {
+  it('数值与 1.1 现状一致（1.2 D 轻量新增 minimap 28 / hudBackdrop 29 / hudOverlay 34，大地图新增 mapOverlay 46 / mapPanel 47，其余不变）', () => {
     expect(UI_DEPTH).toEqual({
       tutorialPanel: 18,
       inventoryOverlay: 20,
@@ -142,6 +142,8 @@ describe('UI 层级（UIScene）', () => {
       hudOverlay: 34,
       bossBar: 40,
       bossBarText: 41,
+      mapOverlay: 46,
+      mapPanel: 47,
       pauseOverlay: 50,
       pauseMenu: 51,
       deathOverlay: 60,
@@ -154,7 +156,7 @@ describe('UI 层级（UIScene）', () => {
     });
   });
 
-  it('关键顺序：教学 < 背包 < HUD < E 文字 < Boss 条 < 暂停 < 死亡 < 结算 < 长按 R', () => {
+  it('关键顺序：教学 < 背包 < HUD < E 文字 < Boss 条 < 大地图 < 暂停 < 死亡 < 结算 < 长按 R', () => {
     const order = [
       UI_DEPTH.tutorialPanel,
       UI_DEPTH.inventoryOverlay,
@@ -162,6 +164,8 @@ describe('UI 层级（UIScene）', () => {
       UI_DEPTH.hudGraphics,
       UI_DEPTH.interactPrompt,
       UI_DEPTH.bossBar,
+      UI_DEPTH.mapOverlay,
+      UI_DEPTH.mapPanel,
       UI_DEPTH.pauseOverlay,
       UI_DEPTH.deathOverlay,
       UI_DEPTH.settlementOverlay,

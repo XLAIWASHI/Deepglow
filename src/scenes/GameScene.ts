@@ -44,7 +44,12 @@ import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory
 import { RunState } from '../game/RunState';
 import { DROP_CONFIG, stackLimitOf, type DropSource } from '../game/progression/economyConfig';
 import { SPECIAL_DROPS } from '../game/progression/specialDrop';
-import { PEACH_FORM } from '../game/progression/peachForm';
+import {
+  PEACH_FORM,
+  peachFormActive,
+  peachRingRadiusPx,
+  peachRingTouches,
+} from '../game/progression/peachForm';
 import { PEACH_FORM_VISUAL } from '../game/progression/demoConfig';
 import {
   TUTORIAL_CONFIG,
@@ -438,6 +443,17 @@ interface ItemRuntime {
 /** I39：出手点到「已离开投掷者身体」的距离（像素，工程值，略大于玩家 12px 脚部碰撞体）。 */
 const THROW_OWNER_GRACE_PX = 16;
 
+/** 黄桃形态的环形冲击：圆心锁在出手时的玩家脚点，向外扩张；每个目标每环只结算一次。 */
+interface PeachRingRuntime {
+  serial: number;
+  center: Vector2;
+  startedAtMs: number;
+  previousRadiusPx: number;
+  hitIds: Set<string>;
+  /** 到达最大半径的时刻；之后只做淡出，不再结算命中。 */
+  burstAtMs: number | null;
+}
+
 interface EnemyStatusRuntime {
   frozenUntilMs: number;
   slowedUntilMs: number;
@@ -680,6 +696,13 @@ export class GameScene extends Phaser.Scene {
   private lastItemCollision: object | null = null;
   private enemyStatuses = new Map<string, EnemyStatusRuntime>();
   private transformed = false;
+  /** 黄桃形态到期时刻（worldNow 口径）；transform 时才有效。 */
+  private peachUntilMs = 0;
+  private peachRings: PeachRingRuntime[] = [];
+  private peachRingGraphics?: Phaser.GameObjects.Graphics;
+  private peachRingSerial = 0;
+  private peachNextRingAtMs = 0;
+  private peachBlockedHits = 0;
   private steamGraphics?: Phaser.GameObjects.Graphics;
   /** I06：空中道具的地面投影（显示高度与地面 XY 分离后的可读性提示）。 */
   private itemShadowGraphics?: Phaser.GameObjects.Graphics;
@@ -795,6 +818,12 @@ export class GameScene extends Phaser.Scene {
     this.lastContact = null;
     this.lastItemCollision = null;
     this.transformed = false;
+    this.peachUntilMs = 0;
+    this.peachRings = [];
+    this.peachRingGraphics = undefined;
+    this.peachRingSerial = 0;
+    this.peachNextRingAtMs = 0;
+    this.peachBlockedHits = 0;
     this.playerFrozenUntilMs = 0;
     this.playerSlowedUntilMs = 0;
     this.playerTerrainSpeed = 1;
@@ -1366,6 +1395,9 @@ export class GameScene extends Phaser.Scene {
     this.registry.set('scene.lastItemCollision', null);
     this.registry.set('scene.transformed', false);
     this.registry.set('scene.form', { active: false });
+    this.registry.set('scene.lastPeachRing', null);
+    this.registry.set('scene.lastPeachRingHit', null);
+    this.registry.set('scene.peachBlockedHit', null);
     this.registry.set('scene.lastSpecialDrop', null);
     this.registry.set('scene.springLaunches', 0);
     this.syncInteractionState();
@@ -2969,6 +3001,7 @@ export class GameScene extends Phaser.Scene {
         scaldedUntilMs: this.playerScaldedUntilMs,
       }),
       transformed: this.transformed,
+      peachRemainingMs: this.transformed ? Math.max(0, Math.round(this.peachUntilMs - now)) : 0,
       terrainSpeed: this.playerTerrainSpeed,
     });
     this.registry.set('scene.actorStatuses', {
@@ -4195,8 +4228,14 @@ export class GameScene extends Phaser.Scene {
     const source = itemInteractionEntity(definition, player.x, player.y);
     const effect = resolveActorRuleEffects('consume', source, playerEntity);
     const wasTransformed = this.transformed;
-    // I25：只记录形态状态；攻击、回血、速度、伤害都不变（PEACH_FORM 显式忽略 forms.json 的旧覆盖字段）。
-    if (effect.statuses.includes('transformed')) this.transformed = true;
+    if (effect.statuses.includes('transformed')) {
+      // 2026-11-29 用户改定：15 秒无敌 + 专属音乐 + 左键环形冲击；到期由 updatePeachForm 恢复普通形态。
+      this.transformed = true;
+      this.peachUntilMs = this.worldNow + PEACH_FORM.durationMs;
+      this.peachNextRingAtMs = 0;
+      this.clearPeachRings();
+      this.audio?.playSpecialMusic(PEACH_FORM.musicAssetId);
+    }
     this.runState.inventory.consumeOne(itemId);
     if (this.transformed && !wasTransformed) this.announceTransform(player);
     this.lastStatus = {
@@ -5347,6 +5386,12 @@ export class GameScene extends Phaser.Scene {
     if (this.registry.get('ui.inventoryOpen') === true) return;
     if (this.scene.isPaused() || !this.runState.health.alive) return;
 
+    // 黄桃形态期间只有环形冲击这一种攻击模式，手枪/刀不响应左键。
+    if (this.transformed) {
+      this.tryPeachRingAttack();
+      return;
+    }
+
     const player = this.playerSprite;
     if (!player) return;
     const aim = normalizeAimVector(pointer.worldX - player.x, pointer.worldY - player.y);
@@ -5816,6 +5861,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private damagePlayer(amount: number, impulse = 0, direction?: Vector2): void {
+    if (this.transformed && PEACH_FORM.invulnerable) {
+      this.peachBlockedHits += 1;
+      this.registry.set('scene.peachBlockedHit', {
+        amount,
+        count: this.peachBlockedHits,
+        at: this.worldNow,
+        remainMs: Math.max(0, Math.round(this.peachUntilMs - this.worldNow)),
+      });
+      return;
+    }
     const result = this.runState.health.tryDamage(amount, this.worldNow);
     if (result.blocked) return;
 
@@ -5852,23 +5907,163 @@ export class GameScene extends Phaser.Scene {
     this.playerSprite?.clearTint();
   }
 
-  /** I25：变身提示——切换实际黄桃素材、一行飘字、变身音效，并把形态写进 registry 供 HUD 常驻显示。 */
+  /** 变身提示——切换实际黄桃素材、一行飘字、变身音效，并把形态/到期时刻写进 registry 供 HUD 显示。 */
   private announceTransform(player: Phaser.Physics.Arcade.Sprite): void {
     this.restorePlayerTint();
     this.playerController?.setTransformed(true);
-    this.showPickupText(`吃下黄桃：${PEACH_FORM.name}（外形变化，攻击数值不变）`, { x: player.x, y: player.y - 18 }, PEACH_FORM_VISUAL.hintColor);
+    const seconds = Math.round(PEACH_FORM.durationMs / 1000);
+    this.showPickupText(
+      `吃下黄桃：${PEACH_FORM.name} ${seconds}s（无敌，左键环形冲击）`,
+      { x: player.x, y: player.y - 18 },
+      PEACH_FORM_VISUAL.hintColor,
+    );
     this.audio?.playSfx('transform');
     this.registry.set('scene.form', {
       active: true,
       formId: PEACH_FORM.formId,
       name: PEACH_FORM.name,
       at: this.worldNow,
+      untilMs: this.peachUntilMs,
+      durationMs: PEACH_FORM.durationMs,
+      invulnerable: PEACH_FORM.invulnerable,
+      ringAttack: PEACH_FORM.ringAttack,
       attackOverride: PEACH_FORM.attackOverride,
       healHp: PEACH_FORM.healHp,
       speedMultiplier: PEACH_FORM.speedMultiplier,
       damageMultiplier: PEACH_FORM.damageMultiplier,
       ignoredOverrides: PEACH_FORM.ignoredOverrides,
     });
+  }
+
+  /** 每帧：形态到期恢复普通形态与普通攻击，并推进所有环形冲击。 */
+  private updatePeachForm(): void {
+    if (this.transformed && !peachFormActive(this.peachUntilMs, this.worldNow)) this.endPeachForm();
+    this.updatePeachRings();
+  }
+
+  private endPeachForm(): void {
+    this.transformed = false;
+    this.peachUntilMs = 0;
+    this.peachNextRingAtMs = 0;
+    this.clearPeachRings();
+    this.playerController?.setTransformed(false);
+    this.restorePlayerTint();
+    this.audio?.stopSpecialMusic();
+    const player = this.playerSprite;
+    if (player) {
+      this.showPickupText(
+        `${PEACH_FORM.name}结束`,
+        { x: player.x, y: player.y - 18 },
+        PEACH_FORM_VISUAL.hintColor,
+      );
+    }
+    this.registry.set('scene.transformed', false);
+    this.registry.set('scene.form', {
+      active: false,
+      formId: PEACH_FORM.formId,
+      name: PEACH_FORM.name,
+      endedAt: this.worldNow,
+    });
+  }
+
+  /** 黄桃形态下的唯一攻击：锁定当前位置为圆心，向外扩张一圈；每环对每个目标只结算一次。 */
+  private tryPeachRingAttack(): void {
+    const player = this.playerSprite;
+    if (!this.transformed || !player) return;
+    if (this.worldNow < this.peachNextRingAtMs) return;
+    this.peachNextRingAtMs = this.worldNow + PEACH_FORM.ringAttack.cooldownMs;
+    this.peachRingSerial += 1;
+    const ring: PeachRingRuntime = {
+      serial: this.peachRingSerial,
+      center: { x: player.x, y: player.y },
+      startedAtMs: this.worldNow,
+      previousRadiusPx: 0,
+      hitIds: new Set(),
+      burstAtMs: null,
+    };
+    this.peachRings.push(ring);
+    this.audio?.playSfx('wind');
+    this.registry.set('scene.lastPeachRing', {
+      serial: ring.serial,
+      at: this.worldNow,
+      center: { x: Math.round(ring.center.x), y: Math.round(ring.center.y) },
+      damage: PEACH_FORM.ringAttack.damage,
+      maxRadiusPx: PEACH_FORM.ringAttack.maxRadiusPx,
+    });
+  }
+
+  private updatePeachRings(): void {
+    if (this.peachRings.length === 0) {
+      this.clearPeachRings();
+      return;
+    }
+    const graphics = this.peachRingGraphics ?? this.add.graphics().setDepth(BOSS_EFFECTS_DEPTH);
+    this.peachRingGraphics = graphics;
+    graphics.clear();
+    const config = PEACH_FORM.ringAttack;
+    const keep: PeachRingRuntime[] = [];
+    for (const ring of this.peachRings) {
+      const previousRadius = ring.previousRadiusPx;
+      const radius = peachRingRadiusPx(
+        this.worldNow - ring.startedAtMs,
+        config.expandSpeedPxPerSec,
+        config.maxRadiusPx,
+      );
+      ring.previousRadiusPx = radius;
+      if (ring.burstAtMs === null) {
+        this.applyPeachRingHits(ring, previousRadius, radius);
+        if (radius >= config.maxRadiusPx) ring.burstAtMs = this.worldNow;
+      }
+      const fade = ring.burstAtMs === null
+        ? 1
+        : Math.max(0, 1 - (this.worldNow - ring.burstAtMs) / Math.max(1, config.fadeMs));
+      if (radius > 0.5 && fade > 0) {
+        graphics.lineStyle(config.bandPx + 16, PEACH_FORM_VISUAL.ringGlowColor, PEACH_FORM_VISUAL.ringGlowAlpha * fade);
+        graphics.strokeCircle(ring.center.x, ring.center.y, radius);
+        graphics.lineStyle(config.bandPx, PEACH_FORM_VISUAL.ringFillColor, PEACH_FORM_VISUAL.ringFillAlpha * fade);
+        graphics.strokeCircle(ring.center.x, ring.center.y, Math.max(0, radius - config.bandPx / 2));
+        graphics.lineStyle(2, PEACH_FORM_VISUAL.ringEdgeColor, PEACH_FORM_VISUAL.ringEdgeAlpha * fade);
+        graphics.strokeCircle(ring.center.x, ring.center.y, radius);
+      }
+      if (fade > 0) keep.push(ring);
+    }
+    this.peachRings = keep;
+    if (keep.length === 0) this.clearPeachRings();
+  }
+
+  private applyPeachRingHits(ring: PeachRingRuntime, previousRadiusPx: number, radiusPx: number): void {
+    const grid = this.grid;
+    const hit: string[] = [];
+    for (const target of this.targets) {
+      if (!target.alive || ring.hitIds.has(target.id)) continue;
+      if (!peachRingTouches(
+        Math.hypot(target.x - ring.center.x, target.y - ring.center.y),
+        previousRadiusPx,
+        radiusPx,
+        PEACH_FORM.ringAttack.bandPx,
+      )) continue;
+      if (grid && !hasPixelLineOfSight(grid, ring.center, { x: target.x, y: target.y }, TILE_SIZE)) continue;
+      ring.hitIds.add(target.id);
+      hit.push(target.id);
+      this.damageCombatTarget(target, PEACH_FORM.ringAttack.damage, 'rule');
+      this.spawnEffect(IMPACT_SPARK_TEXTURE, { x: target.x, y: target.y }, { sizePx: 20 });
+    }
+    if (hit.length > 0) {
+      this.registry.set('scene.lastPeachRingHit', {
+        serial: ring.serial,
+        at: this.worldNow,
+        radius: Math.round(radiusPx),
+        targets: hit,
+        damage: PEACH_FORM.ringAttack.damage,
+      });
+    }
+  }
+
+  private clearPeachRings(): void {
+    this.peachRings = [];
+    const graphics = this.peachRingGraphics;
+    this.peachRingGraphics = undefined;
+    graphics?.destroy();
   }
 
   private handlePlayerDeath(): void {
@@ -6596,6 +6791,8 @@ export class GameScene extends Phaser.Scene {
     this.cancelAim(reason);
     if (reason === 'inventory') this.pausedForInventory = true;
     if (this.runState.flow.mode === 'settlement') {
+      // 结算优先于黄桃形态：结束临时曲，避免结算界面继续循环形态音乐。
+      this.audio?.stopSpecialMusic();
       this.audio?.setMusic('settlement');
       this.audio?.setPaused(false);
     } else {
@@ -6612,6 +6809,7 @@ export class GameScene extends Phaser.Scene {
     // 先经 RunState 限幅并剔除页面隐藏期间的时间，再按慢动作倍率换算成世界时间（I01）。
     const realMs = this.runState.advance(delta);
     const advancedMs = this.runState.simulation.advance(realMs);
+    this.updatePeachForm();
     this.updateTerrainCulling();
     this.updateProjectiles();
     this.updateEnemies(advancedMs);

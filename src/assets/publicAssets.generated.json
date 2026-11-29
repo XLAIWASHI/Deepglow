@@ -3,6 +3,7 @@
   "files": [
     "assets/audio/music/music_cave_ambient.wav",
     "assets/audio/music/music_ocean_ambient.wav",
+    "assets/audio/music/music_peach_form.mp3",
     "assets/audio/sfx/sfx_boss_death.wav",
     "assets/audio/sfx/sfx_explosion.wav",
     "assets/audio/sfx/sfx_fire.wav",
