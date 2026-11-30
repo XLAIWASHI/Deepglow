@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { MOBILE_MOVE_KEY, readMobileMove } from './mobileInput';
 
 export interface MoveVector {
   x: number;
@@ -30,9 +31,10 @@ export function normalizeMoveVector(
   return { x, y };
 }
 
-/** 只读 WASD 持续按下状态；不在这里处理数值或动画。 */
+/** 只读 WASD 持续按下状态或移动端摇杆向量；不在这里处理数值或动画。 */
 export class InputMap {
   private readonly keys: WasdKeys;
+  private readonly registry: Phaser.Data.DataManager;
 
   constructor(scene: Phaser.Scene) {
     const keyboard = scene.input.keyboard;
@@ -43,9 +45,13 @@ export class InputMap {
       up: 'W',
       down: 'S',
     }) as WasdKeys;
+    this.registry = scene.registry;
   }
 
   read(): MoveVector {
+    // 触控摇杆优先；摇杆回中后仍可回退键盘（桌面 ?touch=1 调试时两者都可用）。
+    const mobile = readMobileMove(this.registry.get(MOBILE_MOVE_KEY));
+    if (mobile) return mobile;
     return normalizeMoveVector(
       this.keys.left.isDown,
       this.keys.right.isDown,

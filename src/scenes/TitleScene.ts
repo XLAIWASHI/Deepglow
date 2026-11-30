@@ -5,6 +5,7 @@ import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../game/scaling';
 import { FULLSCREEN_KEY_LABEL, toggleFullscreen } from '../game/fullscreen';
 import { CAVE_COLORS, CAVE_TEXT, caveTextStyle } from '../game/ui/caveTheme';
 import { addCrystal, addRockPanel, applyTextGlow, keycapTexture, rockPanelTexture, SKIN_PAD } from '../ui/caveSkin';
+import { isTouchMode } from '../systems/input/mobileInput';
 import { GAME_SCENE_KEY } from './GameScene';
 import { UI_SCENE_KEY } from './UIScene';
 
@@ -72,6 +73,7 @@ export class TitleScene extends Phaser.Scene {
   private readonly runState: RunState;
   private readonly inputCleanups: Array<() => void> = [];
   private transitioning = false;
+  private touchMode = false;
   private audio?: AudioDirector;
 
   constructor(runState: RunState) {
@@ -84,6 +86,7 @@ export class TitleScene extends Phaser.Scene {
     this.events.off(Phaser.Scenes.Events.DESTROY, this.clearInputListeners, this);
     this.clearInputListeners();
     this.transitioning = false;
+    this.touchMode = isTouchMode();
     this.runState.flow.returnToTitle();
     this.audio = new AudioDirector(this);
     this.audio.setPaused(false);
@@ -97,16 +100,16 @@ export class TitleScene extends Phaser.Scene {
     this.createMenuButton({
       y: 220,
       title: '开始冒险',
-      hint: '新的随机第一层 · Enter / L',
-      keyLabel: 'L',
+      hint: this.touchMode ? '新的随机第一层' : '新的随机第一层 · Enter / L',
+      keyLabel: this.touchMode ? '▶' : 'L',
       primary: true,
       onStart: () => this.startMode('layer_one'),
     });
     this.createMenuButton({
       y: 308,
       title: '独立教学',
-      hint: '固定练习关，完成后回到标题 · T',
-      keyLabel: 'T',
+      hint: this.touchMode ? '固定练习关，完成后回到标题' : '固定练习关，完成后回到标题 · T',
+      keyLabel: this.touchMode ? '▶' : 'T',
       primary: false,
       onStart: () => this.startMode('tutorial'),
     });
@@ -160,14 +163,14 @@ export class TitleScene extends Phaser.Scene {
     band.fillRect(186, 66, 652, 88);
 
     applyTextGlow(
-      this.add.text(512, 91, '地下世界', { ...caveTextStyle('title', CAVE_TEXT.glowCore), fontSize: '46px', strokeThickness: 6 }),
+      this.add.text(512, 91, '荧光深境', { ...caveTextStyle('title', CAVE_TEXT.glowCore), fontSize: '46px', strokeThickness: 6 }),
       CAVE_TEXT.glow,
       12,
     )
       .setOrigin(0.5)
       .setDepth(4);
     this.add
-      .text(512, 136, '像素探索冒险 · DEMO', { ...caveTextStyle('small', CAVE_TEXT.secondary), letterSpacing: 2 })
+      .text(512, 136, '像素探索冒险 · 第一层完整可玩版本', { ...caveTextStyle('small', CAVE_TEXT.secondary), letterSpacing: 2 })
       .setOrigin(0.5)
       .setDepth(4);
 
@@ -181,7 +184,14 @@ export class TitleScene extends Phaser.Scene {
     divider.fillRect(511, 155, 2, 10);
 
     this.add
-      .text(512, 491, `WASD 移动 · 鼠标攻击 · 右键使用 · E 交互 · ${FULLSCREEN_KEY_LABEL} 全屏`, caveTextStyle('tiny', CAVE_TEXT.secondary))
+      .text(
+        512,
+        491,
+        this.touchMode
+          ? '左侧摇杆移动 · 右半屏点按/拖动攻击 · 按钮使用道具'
+          : `WASD 移动 · 鼠标攻击 · 右键使用 · E 交互 · ${FULLSCREEN_KEY_LABEL} 全屏`,
+        caveTextStyle('tiny', CAVE_TEXT.secondary),
+      )
       .setOrigin(0.5)
       .setDepth(4);
     this.add
@@ -242,9 +252,13 @@ export class TitleScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     const refresh = (): void => {
       label.setText(
-        this.scale.isFullscreen
-          ? `按 ${FULLSCREEN_KEY_LABEL} 退出全屏 · 点此切换`
-          : `按 ${FULLSCREEN_KEY_LABEL} 全屏 · 点此切换`,
+        this.touchMode
+          ? this.scale.isFullscreen
+            ? '点此退出全屏'
+            : '点此全屏'
+          : this.scale.isFullscreen
+            ? `按 ${FULLSCREEN_KEY_LABEL} 退出全屏 · 点此切换`
+            : `按 ${FULLSCREEN_KEY_LABEL} 全屏 · 点此切换`,
       );
     };
     refresh();

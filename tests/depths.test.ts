@@ -18,6 +18,7 @@ import {
   SANDBOX_OBJECT_DEPTH,
   SPORE_DEPTH,
   THROW_DEPTH,
+  TOUCH_ATTACK_AIM_DEPTH,
   UI_DEPTH,
   WALL_SHADOW_DEPTH,
   WATER_SURFACE_DEPTH,
@@ -34,7 +35,7 @@ import { AIM_VISUALS } from '../src/systems/interaction/gadgetConfig';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('世界层级（GameScene）', () => {
-  it('数值与 1.1 现状一致（1.2 新增 水面 0.5、光影 LIGHT_MAP 30 / LIGHT_GLOW 31 / SPORE 32，其余不变）', () => {
+  it('数值与 1.1 现状一致（1.2 新增水面/光影/孢子，1.5 新增触控攻击方向线 38，其余不变）', () => {
     // 1.2 第 6 步起 depths 还导出了 ySortDepth 函数，这里只比数值常量。
     const world = Object.fromEntries(Object.entries(depths).filter(([name, value]) => name !== 'UI_DEPTH' && typeof value === 'number'));
     expect(world).toEqual({
@@ -79,6 +80,7 @@ describe('世界层级（GameScene）', () => {
       LIGHT_MAP_DEPTH: 30,
       LIGHT_GLOW_DEPTH: 31,
       SPORE_DEPTH: 32,
+      TOUCH_ATTACK_AIM_DEPTH: 38,
       AIM_INDICATOR_DEPTH: 39,
       INTERACT_MARKER_DEPTH: 40,
     });
@@ -101,6 +103,7 @@ describe('世界层级（GameScene）', () => {
       ['光照贴图', LIGHT_MAP_DEPTH],
       ['核心光晕', LIGHT_GLOW_DEPTH],
       ['孢子', SPORE_DEPTH],
+      ['触控攻击方向线', TOUCH_ATTACK_AIM_DEPTH],
       ['两段式指示层', AIM_INDICATOR_DEPTH],
       ['E 提示', INTERACT_MARKER_DEPTH],
     ] as const;
@@ -124,7 +127,7 @@ describe('世界层级（GameScene）', () => {
 });
 
 describe('UI 层级（UIScene）', () => {
-  it('数值与 1.1 现状一致（1.2 D 轻量新增 minimap 28 / hudBackdrop 29 / hudOverlay 34，大地图新增 mapOverlay 46 / mapPanel 47，其余不变）', () => {
+  it('数值与 1.1 现状一致（1.2 D 轻量新增 minimap 28 / hudBackdrop 29 / hudOverlay 34、mapOverlay 46 / mapPanel 47；1.5 新增 mobileControls 42，其余不变）', () => {
     expect(UI_DEPTH).toEqual({
       tutorialPanel: 18,
       inventoryOverlay: 20,
@@ -142,6 +145,7 @@ describe('UI 层级（UIScene）', () => {
       hudOverlay: 34,
       bossBar: 40,
       bossBarText: 41,
+      mobileControls: 42,
       mapOverlay: 46,
       mapPanel: 47,
       pauseOverlay: 50,
@@ -156,7 +160,7 @@ describe('UI 层级（UIScene）', () => {
     });
   });
 
-  it('关键顺序：教学 < 背包 < HUD < E 文字 < Boss 条 < 大地图 < 暂停 < 死亡 < 结算 < 长按 R', () => {
+  it('关键顺序：教学 < 背包 < HUD < E 文字 < Boss 条 < 触控控件 < 大地图 < 暂停 < 死亡 < 结算 < 长按 R', () => {
     const order = [
       UI_DEPTH.tutorialPanel,
       UI_DEPTH.inventoryOverlay,
@@ -164,6 +168,7 @@ describe('UI 层级（UIScene）', () => {
       UI_DEPTH.hudGraphics,
       UI_DEPTH.interactPrompt,
       UI_DEPTH.bossBar,
+      UI_DEPTH.mobileControls,
       UI_DEPTH.mapOverlay,
       UI_DEPTH.mapPanel,
       UI_DEPTH.pauseOverlay,

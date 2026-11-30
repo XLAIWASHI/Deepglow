@@ -47,6 +47,7 @@ describe('I11 独立教学：步骤、完成条件与出口', () => {
     for (const step of TUTORIAL_STEPS) {
       expect(step.title.length).toBeGreaterThan(0);
       expect(step.instruction.length).toBeGreaterThan(0);
+      expect(step.mobileInstruction.length).toBeGreaterThan(0);
     }
   });
 

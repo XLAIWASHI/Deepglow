@@ -62,6 +62,15 @@ import {
   type MinimapTerrain,
 } from '../game/ui/minimap';
 import { GAME_SCENE_KEY } from './GameScene';
+import { MobileControls } from '../ui/mobileControls';
+import {
+  MOBILE_INTERACT_EVENT,
+  MOBILE_ITEM_EVENT,
+  MOBILE_MOVE_KEY,
+  clearMobileUiPointers,
+  isTouchMode,
+  markMobileUiPointer,
+} from '../systems/input/mobileInput';
 
 export const UI_SCENE_KEY = 'UIScene';
 const TITLE_SCENE_KEY = 'TitleScene';
@@ -266,11 +275,18 @@ export class UIScene extends Phaser.Scene {
   private mapCanvasSeq = 0;
   /** 背包打开时隐藏的上方 HUD（状态板、点数板、提示行；背包面板占满上方，快捷栏保留以便 1-6 放入）。 */
   private topHudObjects: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text | Phaser.GameObjects.Graphics> = [];
+  /** 移动端：只在触控模式创建；PC 键鼠布局与点击行为保持不变。 */
+  private touchMode = false;
+  private mobileControls: MobileControls | null = null;
+  private hotbarZones: Phaser.GameObjects.Zone[] = [];
+  private weaponZone: Phaser.GameObjects.Zone | null = null;
+  private listRowZones: Phaser.GameObjects.Zone[] = [];
 
   private deathOverlay!: Phaser.GameObjects.Rectangle;
   private deathPanel!: Phaser.GameObjects.Image;
   private deathTitle!: Phaser.GameObjects.Text;
   private deathHint!: Phaser.GameObjects.Text;
+  private deathBack!: Phaser.GameObjects.Text;
   private deathGraphics!: Phaser.GameObjects.Graphics;
   private deathOpen = false;
   private restartHolding = false;
@@ -302,6 +318,7 @@ export class UIScene extends Phaser.Scene {
   private listGraphics!: Phaser.GameObjects.Graphics;
   private panelTitle!: Phaser.GameObjects.Text;
   private panelHint!: Phaser.GameObjects.Text;
+  private inventoryClose: Phaser.GameObjects.Text | null = null;
   private panelStatus!: Phaser.GameObjects.Text;
   private inventoryEmpty!: Phaser.GameObjects.Text;
   private craftTitle!: Phaser.GameObjects.Text;
@@ -341,6 +358,12 @@ export class UIScene extends Phaser.Scene {
     this.deathDecor = [];
     this.panelDecor = [];
     this.topHudObjects = [];
+    this.touchMode = isTouchMode();
+    this.mobileControls = null;
+    this.hotbarZones = [];
+    this.weaponZone = null;
+    this.listRowZones = [];
+    this.inventoryClose = null;
     this.minimapTerrain = null;
     this.minimapTerrainRef = null;
     this.minimapExplore = null;
@@ -402,6 +425,8 @@ export class UIScene extends Phaser.Scene {
     this.createKeys();
     this.createWheelInput();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanupInput, this);
+    this.registry.set(MOBILE_MOVE_KEY, { x: 0, y: 0 });
+    this.createMobileControls();
     this.refreshHud();
     this.refreshHealthHud();
     this.registry.set('ui.active', true);
@@ -433,6 +458,7 @@ export class UIScene extends Phaser.Scene {
     this.refreshInteractPrompt();
     this.refreshHudIfChanged();
     this.refreshMinimap();
+    this.updateMobileControls();
 
     if (!this.runState.health.alive) {
       this.closeInventoryWithoutResume();
@@ -648,11 +674,18 @@ export class UIScene extends Phaser.Scene {
       .setVisible(false);
     // 完整按键说明移到暂停菜单；HUD 只留一行入口提示（B 布局：画面干净）。
     const hint = this.add
-      .text(HUD_LAYOUT.hint.x, HUD_LAYOUT.hint.y, `Tab 背包 · M 地图 · Esc 暂停（按键说明） · ${FULLSCREEN_KEY_LABEL} 全屏`, {
-        ...caveTextStyle('tiny', CAVE_TEXT.muted),
-        stroke: CAVE_TEXT.outline,
-        strokeThickness: 2,
-      })
+      .text(
+        HUD_LAYOUT.hint.x,
+        HUD_LAYOUT.hint.y,
+        this.touchMode
+          ? '左摇杆移动 · 右侧点按/拖动攻击'
+          : `Tab 背包 · M 地图 · Esc 暂停（按键说明） · ${FULLSCREEN_KEY_LABEL} 全屏`,
+        {
+          ...caveTextStyle('tiny', CAVE_TEXT.muted),
+          stroke: CAVE_TEXT.outline,
+          strokeThickness: 2,
+        },
+      )
       .setDepth(UI_DEPTH.hudLabel);
     this.topHudObjects.push(
       this.statusPanel,
@@ -663,6 +696,82 @@ export class UIScene extends Phaser.Scene {
       this.objectiveText,
       hint,
     );
+
+    if (this.touchMode) {
+      for (let index = 0; index < geometry.slots.length; index += 1) {
+        const rect = geometry.slots[index]!;
+        const zone = this.add
+          .zone(rect.x, rect.y, rect.width, rect.height)
+          .setOrigin(0)
+          .setDepth(UI_DEPTH.hudOverlay)
+          .setInteractive({ useHandCursor: false });
+        zone.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+          markMobileUiPointer(this.registry, pointer.id);
+          this.handleHotbarTap(index);
+        });
+        this.hotbarZones.push(zone);
+      }
+      this.weaponZone = this.add
+        .zone(weapon.x, weapon.y, weapon.width, weapon.height)
+        .setOrigin(0)
+        .setDepth(UI_DEPTH.hudOverlay)
+        .setInteractive({ useHandCursor: false });
+      this.weaponZone.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+        markMobileUiPointer(this.registry, pointer.id);
+        if (this.pauseOpen || this.deathOpen || this.settlementOpen || this.mapOpen || this.inventoryOpen) return;
+        this.runState.inventory.toggleWeapon();
+        this.refreshHud();
+      });
+    }
+  }
+
+  private createMobileControls(): void {
+    if (!this.touchMode) return;
+    this.mobileControls = new MobileControls(this, {
+      onItem: (pointer) => this.game.events.emit(MOBILE_ITEM_EVENT, pointer),
+      onInteract: () => this.game.events.emit(MOBILE_INTERACT_EVENT),
+      onInventory: () => this.toggleInventory(),
+      onWeapon: () => {
+        this.runState.inventory.toggleWeapon();
+        this.refreshHud();
+      },
+      onCycleSlot: (direction) => {
+        this.runState.inventory.cycleSlot(direction);
+        this.refreshHud();
+      },
+      onMap: () => this.openMap(),
+      onPause: () => this.openPauseMenu(),
+    });
+  }
+
+  private updateMobileControls(): void {
+    if (!this.mobileControls) return;
+    const aim = this.registry.get('scene.aim') as { active?: unknown } | null | undefined;
+    const itemId = this.runState.inventory.slots[this.runState.inventory.selectedSlotIndex] ?? null;
+    const definition = itemId ? ITEM_CATALOG.get(itemId) : undefined;
+    const visible =
+      !this.inventoryOpen &&
+      !this.mapOpen &&
+      !this.pauseOpen &&
+      !this.deathOpen &&
+      !this.settlementOpen &&
+      this.runState.health.alive &&
+      this.runState.flow.mode !== 'settlement';
+    this.mobileControls.update({
+      visible,
+      aimActive: aim?.active === true,
+      itemName: definition?.name ?? null,
+      itemCount: itemId ? this.runState.inventory.quantityOf(itemId) : 0,
+    });
+  }
+
+  private handleHotbarTap(slotIndex: number): void {
+    if (this.pauseOpen || this.deathOpen || this.settlementOpen || this.mapOpen) return;
+    if (this.inventoryOpen) {
+      this.assignSelectedItem(slotIndex);
+      return;
+    }
+    if (this.runState.inventory.selectSlot(slotIndex)) this.refreshHud();
   }
 
   /**
@@ -747,6 +856,13 @@ export class UIScene extends Phaser.Scene {
         strokeThickness: 2,
       })
       .setOrigin(0.5);
+    if (this.touchMode) {
+      // 触控没有 M/Esc：点地图外或底部提示关闭。
+      this.mapOverlay.setInteractive({ useHandCursor: false });
+      this.mapOverlay.on(Phaser.Input.Events.POINTER_DOWN, () => this.closeMap());
+      this.mapSummary.setInteractive({ useHandCursor: false });
+      this.mapSummary.on(Phaser.Input.Events.POINTER_DOWN, () => this.closeMap());
+    }
     this.mapContainer.add([
       panel,
       crystalLeft,
@@ -824,7 +940,7 @@ export class UIScene extends Phaser.Scene {
     back.strokeRect(mapX - 2, mapY - 2, frameWidth, frameHeight);
     this.drawFullMapMarkers(mapX, mapY, scale);
     const percent = Math.round((explore.revealedCount / (w * h)) * 100);
-    summary.setText(`已探索 ${percent}% · M / Esc 关闭`);
+    summary.setText(this.touchMode ? `已探索 ${percent}% · 点此关闭地图` : `已探索 ${percent}% · M / Esc 关闭`);
   }
 
   private ensureMapCanvas(width: number, height: number): Phaser.Textures.CanvasTexture | null {
@@ -1219,10 +1335,28 @@ export class UIScene extends Phaser.Scene {
       .setVisible(false);
     applyTextGlow(this.deathTitle, CAVE_TEXT.danger, 8);
     this.deathHint = this.add
-      .text(centerX, centerY + 22, '长按 R 重新开始', { ...caveTextStyle('body', CAVE_TEXT.primary), fontSize: '15px' })
+      .text(
+        centerX,
+        centerY + 22,
+        this.touchMode ? '点此重新开始' : '长按 R 重新开始',
+        { ...caveTextStyle('body', CAVE_TEXT.primary), fontSize: '15px' },
+      )
       .setOrigin(0.5)
       .setDepth(UI_DEPTH.deathContent)
       .setVisible(false);
+    if (this.touchMode) {
+      this.deathHint.setInteractive({ useHandCursor: false }).on(Phaser.Input.Events.POINTER_DOWN, () => this.restartRun());
+    }
+    this.deathBack = this.add
+      .text(centerX, centerY + 68, '返回标题', { ...caveTextStyle('small', CAVE_TEXT.secondary), fontSize: '13px' })
+      .setOrigin(0.5)
+      .setDepth(UI_DEPTH.deathContent)
+      .setVisible(false);
+    if (this.touchMode) {
+      this.deathBack
+        .setInteractive({ useHandCursor: false })
+        .on(Phaser.Input.Events.POINTER_DOWN, () => this.returnToTitle());
+    }
     this.deathGraphics = this.add.graphics().setDepth(UI_DEPTH.deathContent).setVisible(false);
   }
 
@@ -1234,6 +1368,7 @@ export class UIScene extends Phaser.Scene {
     for (const decor of this.deathDecor) decor.setVisible(true);
     this.deathTitle.setVisible(true);
     this.deathHint.setVisible(true);
+    this.deathBack.setVisible(this.touchMode);
     this.deathGraphics.setVisible(true);
     this.registry.set(DEMO_UI_KEYS.deathOpen, true);
     this.drawDeathHold();
@@ -1246,6 +1381,7 @@ export class UIScene extends Phaser.Scene {
     for (const decor of this.deathDecor) decor.setVisible(false);
     this.deathTitle.setVisible(false);
     this.deathHint.setVisible(false);
+    this.deathBack.setVisible(false);
     this.deathGraphics.setVisible(false);
     this.resetRestartHold();
     this.registry.set(DEMO_UI_KEYS.deathOpen, false);
@@ -1333,22 +1469,33 @@ export class UIScene extends Phaser.Scene {
         .text(
           cx,
           cy + 84,
-          [
-            'WASD 移动 · 左键攻击 · Q 切换武器 · 1-6/滚轮 选格',
-            '右键预备道具，再按右键使用 · Esc 取消预备',
-            'E 拾取/交互（最近目标） · Tab 背包：C 选配方 · Enter 制作 · H 回血',
-            `长按 R 重新开始 · ${FULLSCREEN_KEY_LABEL} 全屏`,
-          ].join('\n'),
+          (this.touchMode
+            ? [
+                '左摇杆移动 · 右半屏点按/拖动瞄准，松手攻击',
+                '「道具」进入预备，在右半屏瞄准后松手使用 · 再点「道具」取消',
+                '「交互」拾取/交互（最近目标） · 「背包」点道具行再点快捷格',
+                '「武器」切换 · ◀ ▶ 选快捷格 · 「地图」「暂停」',
+              ]
+            : [
+                'WASD 移动 · 左键攻击 · Q 切换武器 · 1-6/滚轮 选格',
+                '右键预备道具，再按右键使用 · Esc 取消预备',
+                'E 拾取/交互（最近目标） · Tab 背包：C 选配方 · Enter 制作 · H 回血',
+                `长按 R 重新开始 · ${FULLSCREEN_KEY_LABEL} 全屏`,
+              ]
+          ).join('\n'),
           { ...caveTextStyle('tiny', CAVE_TEXT.secondary), align: 'center', lineSpacing: 4 },
         )
         .setOrigin(0.5, 0),
     ]);
     // 1.2：暂停/结算的纵向坐标相对画面中心，换分辨率不用逐个找。
-    this.createMenuButton(this.pauseContainer, cy - 82, '继续（Esc）', () => this.resumeFromPause(), true);
+    this.createMenuButton(this.pauseContainer, cy - 82, this.touchMode ? '继续' : '继续（Esc）', () => this.resumeFromPause(), true);
     this.createMenuButton(this.pauseContainer, cy - 36, '重新开始', () => this.restartRun());
     this.createMenuButton(this.pauseContainer, cy + 10, '返回标题', () => this.returnToTitle());
-    this.createMenuButton(this.pauseContainer, cy + 56, `全屏 / 退出全屏（${FULLSCREEN_KEY_LABEL}）`, () =>
-      toggleFullscreen(this.scale),
+    this.createMenuButton(
+      this.pauseContainer,
+      cy + 56,
+      this.touchMode ? '全屏 / 退出全屏' : `全屏 / 退出全屏（${FULLSCREEN_KEY_LABEL}）`,
+      () => toggleFullscreen(this.scale),
     );
   }
 
@@ -1434,8 +1581,16 @@ export class UIScene extends Phaser.Scene {
     this.settlementStats = this.add.text(cx, cy - 34, '', textStyle).setOrigin(0.5);
     this.settlementTime = this.add.text(cx, cy + 15, '', textStyle).setOrigin(0.5);
     this.settlementHint = this.add
-      .text(cx, cy + 90, 'Enter 返回标题', { ...caveTextStyle('heading', CAVE_TEXT.gold), fontSize: '18px' })
+      .text(cx, cy + 90, this.touchMode ? '点击返回标题' : 'Enter 返回标题', {
+        ...caveTextStyle('heading', CAVE_TEXT.gold),
+        fontSize: '18px',
+      })
       .setOrigin(0.5);
+    if (this.touchMode) {
+      this.settlementHint
+        .setInteractive({ useHandCursor: false })
+        .on(Phaser.Input.Events.POINTER_DOWN, () => this.returnToTitle());
+    }
     this.settlementContainer.add([
       this.settlementTitle,
       this.settlementBoss,
@@ -1466,8 +1621,8 @@ export class UIScene extends Phaser.Scene {
 
   private createTutorialHint(): void {
     const x = (LOGICAL_WIDTH - TUTORIAL_WIDTH) / 2;
-    // 与快捷栏岩架保持 1.1 的 26px 间距。
-    const y = SLOT_TOP - HOTBAR.shelfPadY - 18 - TUTORIAL_HEIGHT;
+    // PC 与快捷栏岩架保持 1.1 的 26px 间距；触控模式放到上方，避开左摇杆与右侧按钮。
+    const y = this.touchMode ? 96 : SLOT_TOP - HOTBAR.shelfPadY - 18 - TUTORIAL_HEIGHT;
     const background = addRockPanel(this, 0, 0, TUTORIAL_WIDTH, TUTORIAL_HEIGHT, { moss: true });
     this.tutorialText = this.add.text(20, 12, '', {
       ...caveTextStyle('body', CAVE_TEXT.primary),
@@ -1485,7 +1640,9 @@ export class UIScene extends Phaser.Scene {
     const controls = this.add.text(
       20,
       TUTORIAL_HEIGHT - 20,
-      '完成全部步骤后到出口按 E 回标题 · Esc 暂停菜单可「返回标题」提前离开',
+      this.touchMode
+        ? '完成全部步骤后到出口点「交互」回标题 · 「暂停」菜单可提前离开'
+        : '完成全部步骤后到出口按 E 回标题 · Esc 暂停菜单可「返回标题」提前离开',
       caveTextStyle('tiny', CAVE_TEXT.secondary),
     );
     this.tutorialContainer = this.add
@@ -1600,9 +1757,31 @@ export class UIScene extends Phaser.Scene {
       .setVisible(false);
     applyTextGlow(this.panelTitle, CAVE_TEXT.glow, 6);
     this.panelHint = this.add
-      .text(PANEL_X + 20, PANEL_Y + 42, '↑/↓/滚轮 道具 · 1-6 放入/替换 · C 配方 · Enter 制作 · H 回血 · Tab/Esc 关闭', caveTextStyle('tiny', CAVE_TEXT.secondary))
+      .text(
+        PANEL_X + 20,
+        PANEL_Y + 42,
+        this.touchMode
+          ? '点道具行选择 · 点底部快捷格放入/替换 · 点配方制作 · 点回血按钮 · 点右上 × 关闭'
+          : '↑/↓/滚轮 道具 · 1-6 放入/替换 · C 配方 · Enter 制作 · H 回血 · Tab/Esc 关闭',
+        caveTextStyle('tiny', CAVE_TEXT.secondary),
+      )
       .setDepth(UI_DEPTH.inventoryText)
       .setVisible(false);
+    if (this.touchMode) {
+      this.inventoryClose = this.add
+        .text(PANEL_X + PANEL_WIDTH - 20, PANEL_Y + 16, '×', {
+          ...caveTextStyle('heading', CAVE_TEXT.glow),
+          fontSize: '22px',
+        })
+        .setOrigin(0.5)
+        .setDepth(UI_DEPTH.inventoryFront)
+        .setInteractive({ useHandCursor: false })
+        .setVisible(false);
+      this.inventoryClose.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+        markMobileUiPointer(this.registry, pointer.id);
+        this.closeInventory();
+      });
+    }
     this.panelStatus = this.add
       .text(PANEL_X + 20, PANEL_Y + PANEL_HEIGHT - 28, '', caveTextStyle('small', CAVE_TEXT.secondary))
       .setDepth(UI_DEPTH.inventoryFront)
@@ -1621,7 +1800,12 @@ export class UIScene extends Phaser.Scene {
       .setDepth(UI_DEPTH.inventoryFront)
       .setVisible(false);
     this.craftHint = this.add
-      .text(CRAFT_X, HEAL_BUTTON_TOP + HEAL_BUTTON_HEIGHT + 6, 'C 循环选择 · Enter / 点击制作', caveTextStyle('tiny', CAVE_TEXT.secondary))
+      .text(
+        CRAFT_X,
+        HEAL_BUTTON_TOP + HEAL_BUTTON_HEIGHT + 6,
+        this.touchMode ? '点配方直接制作' : 'C 循环选择 · Enter / 点击制作',
+        caveTextStyle('tiny', CAVE_TEXT.secondary),
+      )
       .setDepth(UI_DEPTH.inventoryFront)
       .setVisible(false);
 
@@ -1655,6 +1839,23 @@ export class UIScene extends Phaser.Scene {
           .setDepth(UI_DEPTH.inventoryText)
           .setVisible(false),
       );
+      if (this.touchMode) {
+        const zone = this.add
+          .zone(LIST_ROW_LEFT, rowY, LIST_ROW_WIDTH, LIST_ROW_HEIGHT)
+          .setOrigin(0)
+          .setDepth(UI_DEPTH.inventoryText)
+          .setInteractive({ useHandCursor: false })
+          .setVisible(false);
+        zone.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
+          markMobileUiPointer(this.registry, pointer.id);
+          if (!this.inventoryOpen) return;
+          const owned = this.listEntries();
+          if (!owned[index]) return;
+          this.inventoryListIndex = index;
+          this.refreshInventoryPanel();
+        });
+        this.listRowZones.push(zone);
+      }
     }
 
     for (let index = 0; index < DEMO_PROGRESSION_CONFIG.recipes.length; index += 1) {
@@ -1729,6 +1930,10 @@ export class UIScene extends Phaser.Scene {
   private readonly cleanupInput = (): void => {
     const canvas = this.game.canvas;
     canvas.removeEventListener('wheel', this.handleWheel);
+    this.mobileControls?.destroy();
+    this.mobileControls = null;
+    this.registry.set(MOBILE_MOVE_KEY, { x: 0, y: 0 });
+    clearMobileUiPointers(this.registry);
     this.destroyMapCanvas();
     const keyboard = this.input.keyboard;
     if (!keyboard) return;
@@ -1949,6 +2154,7 @@ export class UIScene extends Phaser.Scene {
       name?.setVisible(visible);
       quantity?.setVisible(visible);
       assignment?.setVisible(visible);
+      this.listRowZones[index]?.setVisible(visible);
       if (!ownedItem) continue;
 
       if (visible && index === this.inventoryListIndex) {
@@ -2013,7 +2219,11 @@ export class UIScene extends Phaser.Scene {
     this.healButton.setFillStyle(usable ? 0x13261d : CAVE_COLORS.rockDeep, 1);
     this.healButton.setStrokeStyle(1, usable ? CAVE_COLORS.mossLight : CAVE_COLORS.rockLight, 1);
     this.healText
-      .setText(`使用回血药剂（H）+${HEALING_CONFIG.healHp}HP · 持有 ${owned}`)
+      .setText(
+        this.touchMode
+          ? `点此使用回血药剂 +${HEALING_CONFIG.healHp}HP · 持有 ${owned}`
+          : `使用回血药剂（H）+${HEALING_CONFIG.healHp}HP · 持有 ${owned}`,
+      )
       .setColor(usable ? CAVE_TEXT.success : CAVE_TEXT.muted);
   }
 
@@ -2074,7 +2284,9 @@ export class UIScene extends Phaser.Scene {
     this.wheelAccumulator = 0;
     this.setInventoryVisible(true);
     this.panelStatus.setColor(CAVE_TEXT.secondary);
-    this.panelStatus.setText('选择道具后按 1-6 放入或替换快捷格');
+    this.panelStatus.setText(
+      this.touchMode ? '点道具行选择，再点底部快捷格放入或替换' : '选择道具后按 1-6 放入或替换快捷格',
+    );
     this.refreshInventoryPanel();
     this.refreshCraftingPanel();
     // 先写 inventoryOpen 再暂停：GameScene 的 PAUSE 回调据此把取消预备的原因记为 inventory（I17）。
@@ -2112,6 +2324,7 @@ export class UIScene extends Phaser.Scene {
     this.listGraphics.setVisible(visible);
     this.panelTitle.setVisible(visible);
     this.panelHint.setVisible(visible);
+    this.inventoryClose?.setVisible(visible);
     this.panelStatus.setVisible(visible);
     this.craftTitle.setVisible(visible);
     this.craftPoints.setVisible(visible);
@@ -2119,6 +2332,7 @@ export class UIScene extends Phaser.Scene {
     for (const view of this.recipeViews) view.container.setVisible(visible);
     if (visible) return;
     this.inventoryEmpty.setVisible(false);
+    for (const zone of this.listRowZones) zone.setVisible(false);
     for (const icon of this.listIcons) icon.setVisible(false);
     for (const name of this.listNames) name.setVisible(false);
     for (const quantity of this.listQuantities) quantity.setVisible(false);

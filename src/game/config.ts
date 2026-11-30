@@ -18,6 +18,8 @@ export function createGameConfig(
     pixelArt: true,
     render: { antialias: false, roundPixels: true },
     disableContextMenu: true,
+    // 移动端需要同时按住摇杆＋在右半屏瞄准，默认 1 个触点不够。
+    input: { activePointers: 3 },
     scale: {
       mode: Phaser.Scale.NONE,
       zoom,

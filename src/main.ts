@@ -3,6 +3,7 @@ import { createGameConfig } from './game/config';
 import { isDebugEnabled } from './game/debug';
 import { displayZoomFor } from './game/scaling';
 import { installFullscreenHotkey } from './game/fullscreen';
+import { installMobileViewportGuard } from './game/mobileViewport';
 import { RunState } from './game/RunState';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
@@ -65,6 +66,7 @@ function installAudioUnlock(game: Phaser.Game): void {
 }
 
 export function bootstrap(): Bootstrap {
+  installMobileViewportGuard();
   const runState = new RunState();
   const game = new Phaser.Game(
     createGameConfig([

@@ -65,6 +65,8 @@ export interface TutorialStepDefinition {
   readonly id: TutorialStepId;
   readonly title: string;
   readonly instruction: string;
+  /** 1.5 触控设备专用说明；PC 仍显示 instruction。 */
+  readonly mobileInstruction: string;
   readonly condition: StepCondition;
 }
 
@@ -101,54 +103,63 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     id: 'move',
     title: '移动',
     instruction: 'WASD 移动：走向右边的训练靶。',
+    mobileInstruction: '左摇杆移动：走向右边的训练靶。',
     condition: { type: 'distance', minPx: TUTORIAL_CONFIG.moveDistancePx },
   },
   {
     id: 'pistol',
     title: '手枪',
     instruction: '鼠标对准训练靶，按左键用手枪开枪，命中一次。',
+    mobileInstruction: '右半屏点按或拖动对准训练靶，松手用手枪开枪，命中一次。',
     condition: { type: 'count', key: 'pistolHits' },
   },
   {
     id: 'knife',
     title: '刀',
     instruction: '按 Q 换成刀，贴近训练靶按左键挥砍，命中一次。',
+    mobileInstruction: '点「武器」按钮换成刀，贴近训练靶后点按右半屏挥砍，命中一次。',
     condition: { type: 'count', key: 'knifeHits' },
   },
   {
     id: 'backpack',
     title: '背包与快捷格',
     instruction: '按 Tab 打开背包（世界暂停）：可查看库存、制作回血药剂，用 1–6 把道具换入快捷格。再按 Tab 或 Esc 关闭。',
+    mobileInstruction: '点「背包」按钮打开背包（世界暂停）：点道具行选择，再点底部快捷格放入或替换；点右上 × 关闭。',
     condition: { type: 'count', key: 'backpackCloses' },
   },
   {
     id: 'fire_vine',
     title: '两段式右键 · 火瓶点燃植物',
     instruction: '用 1–6 或滚轮选中火瓶；右键进入预备（世界变慢、出现指示线），再按右键把火瓶扔向藤蔓点燃它。Esc 取消预备不扣数。',
+    mobileInstruction: '点快捷格或 ◀/▶ 选中火瓶，再点「道具」按钮进入预备；在右半屏点按/拖动选落点，松手扔向藤蔓点燃它；再点按钮可取消，不扣数。',
     condition: { type: 'flag', key: 'vineIgnited' },
   },
   {
     id: 'ice_water',
     title: '冰瓶冻水',
     instruction: '选中冰瓶，两段式右键扔进右边的深水池，把水面冻住。',
+    mobileInstruction: '选中冰瓶，点「道具」按钮进入预备，在右半屏点按/拖动选落点，松手扔进右边的深水池，把水面冻住。',
     condition: { type: 'flag', key: 'waterFrozen' },
   },
   {
     id: 'ball_spring',
     title: '球撞弹簧',
     instruction: '选中保龄球，两段式右键让它滚向弹簧，被弹簧弹起。',
+    mobileInstruction: '选中保龄球，点「道具」按钮进入预备，在右半屏点按/拖动选落点，松手让它滚向弹簧，被弹簧弹起。',
     condition: { type: 'count', key: 'ballSpringLaunches' },
   },
   {
     id: 'pickup',
     title: '拾取',
     instruction: '走到停稳的保龄球旁按 E 回收（E 只操作离你最近的提示目标）。',
+    mobileInstruction: '走到停稳的保龄球旁，点「交互」按钮回收（只操作离你最近的提示目标）。',
     condition: { type: 'count', key: 'pickups' },
   },
   {
     id: 'exit',
     title: '完成教学',
     instruction: '出口已在右上角出现：走过去按 E 完成教学并返回标题。随时可在 Esc 暂停菜单「返回标题」提前离开。',
+    mobileInstruction: '出口已在右上角出现：走过去点「交互」按钮完成教学并返回标题。随时可在「暂停」菜单「返回标题」提前离开。',
     condition: { type: 'flag', key: 'exitEntered' },
   },
 ];

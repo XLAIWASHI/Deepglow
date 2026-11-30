@@ -2,9 +2,12 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <meta name="color-scheme" content="dark" />
-    <title>地下世界</title>
+    <title>荧光深境</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230a0d12'/%3E%3Crect x='4' y='4' width='8' height='8' fill='%238aa0bb'/%3E%3C/svg%3E"
@@ -16,12 +19,21 @@
         padding: 0;
         width: 100%;
         height: 100%;
+        height: 100dvh;
         background: #0a0d12;
         overflow: hidden;
+        overscroll-behavior: none;
+      }
+      body {
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
       }
       #app {
         width: 100%;
         height: 100%;
+        height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -30,6 +42,64 @@
       }
       #app > canvas {
         display: block;
+      }
+      /* 1.5 移动端：仅在触控设备安装；竖屏时盖住画布，横屏自动隐藏。 */
+      #rotate-guard {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        box-sizing: border-box;
+        padding: 24px calc(24px + env(safe-area-inset-left)) 24px calc(24px + env(safe-area-inset-right));
+        background: #070a0f;
+        color: #c9e6d8;
+        font-family: system-ui, -apple-system, 'Microsoft YaHei', sans-serif;
+        text-align: center;
+      }
+      #rotate-guard[hidden] {
+        display: none;
+      }
+      .rotate-phone {
+        width: 42px;
+        height: 72px;
+        border: 3px solid #63d6b0;
+        border-radius: 9px;
+        box-shadow: 0 0 18px rgba(99, 214, 176, 0.35);
+        transform: rotate(90deg);
+        animation: rotate-hint 2.4s ease-in-out infinite;
+      }
+      .rotate-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+      }
+      .rotate-hint {
+        margin: 0;
+        max-width: 32em;
+        color: #84a99b;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+      @keyframes rotate-hint {
+        0%,
+        30% {
+          transform: rotate(0deg);
+        }
+        60%,
+        100% {
+          transform: rotate(90deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rotate-phone {
+          animation: none;
+          transform: rotate(90deg);
+        }
       }
     </style>
   </head>

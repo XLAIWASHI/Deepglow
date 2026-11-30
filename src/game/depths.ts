@@ -97,6 +97,8 @@ export const LIGHT_GLOW_DEPTH = 31;
 export const SPORE_DEPTH = 32;
 /** 两段式右键指示层（AIM_VISUALS.depth），文字 +1。 */
 export const AIM_INDICATOR_DEPTH = 39;
+/** 移动端右半屏点按/拖动攻击的临时方向线：在道具指示线之下、世界实体之上。 */
+export const TOUCH_ATTACK_AIM_DEPTH = 38;
 /** E 交互提示键帽，文字 +1。 */
 export const INTERACT_MARKER_DEPTH = 40;
 
@@ -123,6 +125,8 @@ export const UI_DEPTH = {
   hudOverlay: 34,
   bossBar: 40,
   bossBarText: 41,
+  /** 移动端摇杆与功能按钮：在 HUD/Boss 条之上、地图/暂停/死亡/结算之下。 */
+  mobileControls: 42,
   /** 1.2 大地图（M）：全屏压暗＋岩板地图，在 HUD/Boss 条之上、暂停/死亡/结算之下。 */
   mapOverlay: 46,
   mapPanel: 47,

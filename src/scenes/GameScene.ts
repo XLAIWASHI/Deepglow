@@ -38,6 +38,7 @@ import {
   SANDBOX_OBJECT_DEPTH,
   SHATTER_EFFECT_DEPTH,
   THROW_DEPTH,
+  TOUCH_ATTACK_AIM_DEPTH,
   ySortDepth,
 } from '../game/depths';
 import { ITEM_CATALOG, WEAPON_CATALOG } from '../game/inventory/defaultInventory';
@@ -75,7 +76,14 @@ import {
   type AimCancelReason,
   type AimLock,
 } from '../game/interaction/aimPreparation';
-import { cameraBoundsFor, CHARACTER_SCALE, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
+import { cameraBoundsFor, CHARACTER_SCALE, LOGICAL_WIDTH, TILE_SIZE, tileIndexOf, WORLD_CAMERA_ZOOM } from '../game/scaling';
+import {
+  MOBILE_INTERACT_EVENT,
+  MOBILE_ITEM_EVENT,
+  clearMobileUiPointers,
+  consumeMobileUiPointer,
+  isTouchMode,
+} from '../systems/input/mobileInput';
 import {
   AttackCooldown,
   HitOnce,
@@ -643,6 +651,11 @@ export class GameScene extends Phaser.Scene {
   private aimGraphics?: Phaser.GameObjects.Graphics;
   private aimLabel?: Phaser.GameObjects.Text;
   private aimKey = '';
+  /** 移动端：右半屏触点；道具预备时固定使用该触点，避免摇杆抢占 activePointer。 */
+  private touchMode = false;
+  private touchAttackPointer: Phaser.Input.Pointer | null = null;
+  private touchAimPointer: Phaser.Input.Pointer | null = null;
+  private touchAttackGraphics?: Phaser.GameObjects.Graphics;
   /** I18：投射器接触去重/冷却。 */
   private readonly launcherGate = new LauncherContactGate();
   private launcherGraphics?: Phaser.GameObjects.Graphics;
@@ -784,6 +797,10 @@ export class GameScene extends Phaser.Scene {
     this.aimGraphics = undefined;
     this.aimLabel = undefined;
     this.aimKey = '';
+    this.touchMode = isTouchMode();
+    this.touchAttackPointer = null;
+    this.touchAimPointer = null;
+    this.touchAttackGraphics = undefined;
     this.launcherGate.reset();
     this.launcherGraphics = undefined;
     this.playerPull = null;
@@ -877,6 +894,11 @@ export class GameScene extends Phaser.Scene {
     this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.applyItemDisplayHeights, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.handleSceneShutdown, this);
     this.game.events.on(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
+    this.game.events.on(MOBILE_ITEM_EVENT, this.handleMobileItemEvent, this);
+    this.game.events.on(MOBILE_INTERACT_EVENT, this.handleInteractKey, this);
+    this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.handlePointerUp, this);
+    this.input.on(Phaser.Input.Events.GAME_OUT, this.handleTouchGameOut, this);
     this.input.mouse?.disableContextMenu();
     this.createCombat(blockers, factory);
     this.enemyTelegraphs = this.add.graphics().setDepth(ENEMY_TELEGRAPH_DEPTH);
@@ -936,6 +958,7 @@ export class GameScene extends Phaser.Scene {
         ? new LightingLayer(this, caps, tilesV2.lights, LIGHTING_PROFILE_V2, tilesV2.wallLight, tilesV2.waterLight)
         : new LightingLayer(this, caps, glowLightsOf(terrainLayer.glowTiles))
       : undefined;
+    this.touchAttackGraphics = this.add.graphics().setDepth(TOUCH_ATTACK_AIM_DEPTH).setVisible(false);
     if (tilesV2) this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.applyYSortDepths, this);
     if (tilesV2) {
       this.wallTopFade = new WallTopFade(this, tilesV2.wallTopLayers, (x, y) => tilesV2.isCovered(x, y), caps.webgl);
@@ -3863,6 +3886,7 @@ export class GameScene extends Phaser.Scene {
     }
     const evaluation = holder.evaluation;
     if (result.kind !== 'executed' || !evaluation) return;
+    this.touchAimPointer = null;
     this.setSlowMotion(false);
     this.clearAimIndicator();
     const before = this.runState.inventory.quantityOf(result.lock.itemId);
@@ -3880,6 +3904,8 @@ export class GameScene extends Phaser.Scene {
   /** Esc、背包/暂停、死亡、重开、退出：取消预备、清理指示、恢复倍率；不扣数。 */
   private cancelAim(reason: AimCancelReason): void {
     const lock = this.aim.cancel(reason);
+    this.touchAimPointer = null;
+    this.clearTouchAttack();
     this.setSlowMotion(false);
     this.clearAimIndicator();
     if (!lock) return;
@@ -3908,7 +3934,8 @@ export class GameScene extends Phaser.Scene {
   private refreshAim(): void {
     const lock = this.aim.lock;
     if (!lock) return;
-    const evaluation = this.evaluateAim(lock, this.pointerWorld());
+    // 触控预备以右半屏按住的那根手指为准；多指时 activePointer 可能被摇杆抢走。
+    const evaluation = this.evaluateAim(lock, this.pointerWorld(this.touchAimPointer ?? this.input.activePointer));
     this.drawAim(evaluation);
     const key = JSON.stringify([
       lock.itemId,
@@ -5305,10 +5332,17 @@ export class GameScene extends Phaser.Scene {
     this.tilesV2?.destroy();
     this.tilesV2 = undefined;
     this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerDown, this);
+    this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.handlePointerUp, this);
+    this.input.off(Phaser.Input.Events.GAME_OUT, this.handleTouchGameOut, this);
     this.input.keyboard?.off('keydown-E', this.handleInteractKey, this);
     this.game.events.off(AIM_CANCEL_EVENT, this.handleAimCancelEvent, this);
+    this.game.events.off(MOBILE_ITEM_EVENT, this.handleMobileItemEvent, this);
+    this.game.events.off(MOBILE_INTERACT_EVENT, this.handleInteractKey, this);
+    clearMobileUiPointers(this.registry);
     // 重开/退出/回标题：取消预备、清理指示线、恢复倍率（cancelAim 内含 setSlowMotion(false)）。
     this.cancelAim('shutdown');
+    this.touchAttackGraphics = undefined;
     // 光影/水面对象随场景显示列表一起销毁；下一局 create 重新建立（水面数据贴图在这里移除）。
     this.lighting = undefined;
     this.waterSurface?.destroy();
@@ -5374,6 +5408,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (pointer.wasTouch) {
+      this.handleTouchDown(pointer);
+      return;
+    }
     if (pointer.button === 2) {
       // I17：第一次右键锁定并进入预备，第二次右键复查并执行；投射器不再右键调向/发射（I18）。
       if (this.registry.get('ui.inventoryOpen') === true) return;
@@ -5383,6 +5421,11 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (pointer.button !== 0) return;
+    this.tryPlayerAttackAt(pointer);
+  }
+
+  /** 鼠标左键／触控松手共用：检查界面、死亡、形态、冷却后按当前武器出手。 */
+  private tryPlayerAttackAt(pointer: Phaser.Input.Pointer): void {
     if (this.registry.get('ui.inventoryOpen') === true) return;
     if (this.scene.isPaused() || !this.runState.health.alive) return;
 
@@ -5394,7 +5437,9 @@ export class GameScene extends Phaser.Scene {
 
     const player = this.playerSprite;
     if (!player) return;
-    const aim = normalizeAimVector(pointer.worldX - player.x, pointer.worldY - player.y);
+    // 统一按当前世界相机换算：触控触点可能先被 UIScene 命中，pointer.worldX 不一定属于世界相机。
+    const at = this.pointerWorld(pointer);
+    const aim = normalizeAimVector(at.x - player.x, at.y - player.y);
     if (!aim) return;
 
     const weaponId = this.runState.inventory.currentWeapon;
@@ -5406,10 +5451,98 @@ export class GameScene extends Phaser.Scene {
 
     this.attackSequence += 1;
     if (weapon.attack.mode === 'projectile') {
-      this.fireProjectile(weapon, aim, { x: pointer.worldX, y: pointer.worldY });
+      this.fireProjectile(weapon, aim, at);
     } else {
       this.swingMelee(weapon, aim);
     }
+  }
+
+  /** 右半屏按下：道具预备中只记录瞄准触点；否则开始「拖动瞄准、松手攻击」。 */
+  private handleTouchDown(pointer: Phaser.Input.Pointer): void {
+    // UI 控件的触点通常由 UIScene 吃掉、GameScene 收不到对应的 up；新一次世界按下先清掉旧登记，
+    // 避免同一个 Phaser 触点 ID 在后续攻击/确认时被误判为 UI 穿透。
+    consumeMobileUiPointer(this.registry, pointer.id);
+    if (pointer.x < LOGICAL_WIDTH / 2) return;
+    if (this.registry.get('ui.inventoryOpen') === true) return;
+    if (this.scene.isPaused() || !this.runState.health.alive) return;
+    if (this.aim.active) {
+      this.touchAimPointer = pointer;
+      this.refreshAim();
+      return;
+    }
+    if (this.touchAttackPointer !== null) return;
+    this.touchAttackPointer = pointer;
+    this.drawTouchAttackPreview();
+  }
+
+  /** 触控松手：道具预备确认一次；普通攻击在松手位置出手一次。 */
+  private handlePointerUp(pointer: Phaser.Input.Pointer): void {
+    // UI 按钮/快捷格的触点绝不穿透成世界攻击；登记在 pointerdown，松手时消费一次。
+    if (consumeMobileUiPointer(this.registry, pointer.id)) {
+      if (this.touchAttackPointer?.id === pointer.id) this.clearTouchAttack();
+      if (this.touchAimPointer?.id === pointer.id) this.touchAimPointer = null;
+      return;
+    }
+    if (this.touchAimPointer?.id === pointer.id) {
+      this.touchAimPointer = pointer;
+      if (this.aim.active) this.confirmAim(pointer);
+      if (!this.aim.active) this.touchAimPointer = null;
+      return;
+    }
+    if (this.touchAttackPointer?.id !== pointer.id) return;
+    this.touchAttackPointer = null;
+    this.clearTouchAttackPreview();
+    this.tryPlayerAttackAt(pointer);
+  }
+
+  private handleTouchGameOut(): void {
+    this.touchAttackPointer = null;
+    this.clearTouchAttackPreview();
+  }
+
+  private clearTouchAttack(): void {
+    this.touchAttackPointer = null;
+    this.clearTouchAttackPreview();
+  }
+
+  private clearTouchAttackPreview(): void {
+    this.touchAttackGraphics?.clear().setVisible(false);
+  }
+
+  /** 右半屏拖动时的轻量方向线；真正出手仍走与鼠标相同的射程/冷却/近战判定。 */
+  private drawTouchAttackPreview(): void {
+    const graphics = this.touchAttackGraphics;
+    const player = this.playerSprite;
+    const pointer = this.touchAttackPointer;
+    if (!graphics || !player || !pointer || this.transformed) {
+      graphics?.clear().setVisible(false);
+      return;
+    }
+    const end = this.pointerWorld(pointer);
+    if (!normalizeAimVector(end.x - player.x, end.y - player.y)) {
+      graphics.clear().setVisible(false);
+      return;
+    }
+    graphics.clear().setVisible(true);
+    graphics.lineStyle(2, 0xffffff, 0.42);
+    graphics.lineBetween(player.x, player.y, end.x, end.y);
+    graphics.lineStyle(1, 0xffffff, 0.75);
+    graphics.strokeCircle(end.x, end.y, 6);
+    graphics.fillStyle(0xffffff, 0.85);
+    graphics.fillCircle(end.x, end.y, 2);
+  }
+
+  /** UIScene「道具」按钮：进入/取消预备；已进入后由右半屏触点在松手时确认。 */
+  private handleMobileItemEvent(pointer?: Phaser.Input.Pointer): void {
+    if (!this.touchMode) return;
+    if (this.registry.get('ui.inventoryOpen') === true) return;
+    if (this.scene.isPaused() || !this.runState.health.alive) return;
+    if (this.aim.active) {
+      this.cancelAim('esc');
+      return;
+    }
+    // 不把「道具」按钮自身的触点当成瞄准点：等右半屏下一次按下再记录。
+    this.beginAim(pointer ?? this.input.activePointer);
   }
 
   private fireProjectile(weapon: WeaponDefinition, aim: Vector2, target: Vector2): void {
@@ -6509,19 +6642,20 @@ export class GameScene extends Phaser.Scene {
     if (key === this.tutorialKey) return;
     this.tutorialKey = key;
     const step = snapshot.step;
+    const instruction = step ? (this.touchMode ? step.mobileInstruction : step.instruction) : null;
     this.registry.set('scene.tutorial', {
       index: snapshot.index,
       total: snapshot.total,
       stepId: step?.id ?? null,
       title: step?.title ?? null,
-      instruction: step?.instruction ?? null,
+      instruction,
       completed: snapshot.completed,
       exitOpen: snapshot.exitOpen,
       done: snapshot.done,
     });
     this.registry.set(
       'scene.tutorialHint',
-      step ? `教学 ${snapshot.index + 1}/${snapshot.total} · ${step.title}\n${step.instruction}` : null,
+      step ? `教学 ${snapshot.index + 1}/${snapshot.total} · ${step.title}\n${instruction}` : null,
     );
     if (snapshot.index > 0) this.audio?.playSfx('pickup');
   }
@@ -6822,6 +6956,7 @@ export class GameScene extends Phaser.Scene {
 
     const controller = this.playerController;
     if (!controller || !this.runState.health.alive) {
+      this.clearTouchAttack();
       this.updateInteractions(advancedMs);
       this.syncCombatState();
       this.refreshInteractionPrompt();
@@ -6853,6 +6988,10 @@ export class GameScene extends Phaser.Scene {
     this.publishFieldItems();
     // I17：指示线/落点框按真实帧刷新（不随 35% 变慢）；I18：炮口方向占位线。
     this.refreshAim();
+    if (this.touchAttackPointer) {
+      if (this.touchAttackPointer.isDown) this.drawTouchAttackPreview();
+      else this.clearTouchAttack();
+    }
     this.drawLauncherDirections();
   }
 
