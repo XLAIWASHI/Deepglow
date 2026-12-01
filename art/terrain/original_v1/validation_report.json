@@ -1,0 +1,217 @@
+{
+  "tile_size_px": 16,
+  "files": {
+    "grass.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "8e7dceec9d574a9703f19e572d9054dc0ce4cf950127b9069662eb132202ddfd",
+      "ok": true
+    },
+    "dirt.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "7d15caa118ac5b9cd8c2967673e89042ccb15d0fbd70b9cc07122fc63173ac7a",
+      "ok": true
+    },
+    "sand.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "d5dc4d2d855e66746d1036fb88614dbc84739a0ece53a28c544f8698df663760",
+      "ok": true
+    },
+    "wall.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "5bc3aeae8cb6880016067fe7ed4560a18a4e2fddfecf087bbacb3e0753d740cb",
+      "ok": true
+    },
+    "wall_with_vines.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "4e02f8b49bd40fc1b2a661d5735b9f5b7140560418066f0a90c4dda9ddbda084",
+      "ok": true
+    },
+    "shallow_water.png": {
+      "size": [
+        64,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 4,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "f7e95d3403f881cc87c92797010788964cbd0d82adc9d873a9a2be72d81851f3",
+      "ok": true
+    },
+    "deep_water.png": {
+      "size": [
+        64,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 4,
+      "alpha_extrema": [
+        255,
+        255
+      ],
+      "sha256": "e4362104a47025bf29261151c131f226c7bc77b4c681165a93e91a64e63e09b4",
+      "ok": true
+    },
+    "vines.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        0,
+        255
+      ],
+      "sha256": "982db89f02b205308edcc7a061697cdf20088209d3062a10b255ca2e7422e941",
+      "ok": true
+    },
+    "glowing_seeds.png": {
+      "size": [
+        48,
+        16
+      ],
+      "mode": "RGBA",
+      "frames": 3,
+      "alpha_extrema": [
+        0,
+        255
+      ],
+      "sha256": "2038698552a98e9ab6e4bc071246ca02e59544c6995b3fd50fe4310bc1efcbcd",
+      "ok": true
+    },
+    "terrain_master_native.png": {
+      "size": [
+        128,
+        80
+      ],
+      "mode": "RGBA",
+      "sha256": "1e32d1ab6bdc306a9b2c9aa5ad8bf9992f5058bb425cb8f3dcf2c75343d8f00e",
+      "ok": true
+    },
+    "preview_8x.png": {
+      "size": [
+        1100,
+        870
+      ],
+      "mode": "RGB",
+      "sha256": "54d8f3e06a9ce683d8e3d7282ae94bce6ca0f48e9c9b5ab99dc2963061acd6ea",
+      "ok": true
+    },
+    "terrain_tiling_preview.png": {
+      "size": [
+        620,
+        1240
+      ],
+      "mode": "RGB",
+      "sha256": "b350ab186e66b73e7d7672ad9e40aa1e56c457ad8bb586dd82c5860795035fbb",
+      "ok": true
+    },
+    "mock_cave_preview.png": {
+      "size": [
+        1024,
+        576
+      ],
+      "mode": "RGB",
+      "sha256": "5594d024ab0ca9ed9e4dc73aed44602a7ad2cdfd284ab5dae886b224d7a2c85c",
+      "ok": true
+    }
+  },
+  "seams": {
+    "grass": [
+      true,
+      true,
+      true
+    ],
+    "dirt": [
+      true,
+      true,
+      true
+    ],
+    "sand": [
+      true,
+      true,
+      true
+    ],
+    "wall": [
+      true,
+      true,
+      true
+    ],
+    "shallow_water": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "deep_water": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "vines": [
+      true,
+      true,
+      true
+    ],
+    "glowing_seeds": [
+      true,
+      true,
+      true
+    ],
+    "wall_with_vines": [
+      true,
+      true,
+      true
+    ]
+  },
+  "ok": true
+}

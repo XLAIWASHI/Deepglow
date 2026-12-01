@@ -2,40 +2,6 @@
   "schema_version": 2,
   "entries": [
     {
-      "id": "player_idle",
-      "kind": "spritesheet",
-      "path": "assets/characters/player/player_idle.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 1
-      },
-      "sheet": {
-        "frame_count": 4,
-        "margin_px": 0,
-        "spacing_px": 0
-      },
-      "animations": [
-        {
-          "id": "idle",
-          "frames": [
-            0,
-            1,
-            2,
-            3
-          ],
-          "frame_rate": 8,
-          "repeat": -1
-        }
-      ],
-      "certainty": "confirmed",
-      "tbd_refs": [],
-      "notes": "素材清单 §2.4：下向待机 4 帧"
-    },
-    {
       "id": "player_hurt",
       "kind": "spritesheet",
       "path": "assets/characters/player/player_hurt.png",
@@ -69,9 +35,9 @@
       "notes": "素材清单 §2.4：受击 3 帧"
     },
     {
-      "id": "player_run",
+      "id": "player_idle",
       "kind": "spritesheet",
-      "path": "assets/characters/player/player_run.png",
+      "path": "assets/characters/player/player_idle.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -81,102 +47,26 @@
         "y": 1
       },
       "sheet": {
-        "frame_count": 24,
+        "frame_count": 4,
         "margin_px": 0,
         "spacing_px": 0
       },
       "animations": [
         {
-          "id": "run_down",
+          "id": "idle",
           "frames": [
             0,
             1,
             2,
-            3,
-            4,
-            5
+            3
           ],
-          "frame_rate": 14,
-          "repeat": -1
-        },
-        {
-          "id": "run_up",
-          "frames": [
-            6,
-            7,
-            8,
-            9,
-            10,
-            11
-          ],
-          "frame_rate": 14,
-          "repeat": -1
-        },
-        {
-          "id": "run_left",
-          "frames": [
-            12,
-            13,
-            14,
-            15,
-            16,
-            17
-          ],
-          "frame_rate": 14,
-          "repeat": -1
-        },
-        {
-          "id": "run_right",
-          "frames": [
-            18,
-            19,
-            20,
-            21,
-            22,
-            23
-          ],
-          "frame_rate": 14,
+          "frame_rate": 5,
           "repeat": -1
         }
       ],
       "certainty": "confirmed",
       "tbd_refs": [],
-      "notes": "素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right"
-    },
-    {
-      "id": "player_throw",
-      "kind": "spritesheet",
-      "path": "assets/characters/player/player_throw.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 1
-      },
-      "sheet": {
-        "frame_count": 5,
-        "margin_px": 0,
-        "spacing_px": 0
-      },
-      "animations": [
-        {
-          "id": "throw",
-          "frames": [
-            0,
-            1,
-            2,
-            3,
-            4
-          ],
-          "frame_rate": 12,
-          "repeat": 0
-        }
-      ],
-      "certainty": "confirmed",
-      "tbd_refs": [],
-      "notes": "素材清单 §2.4：投掷 5 帧"
+      "notes": "素材清单 §2.4：下向待机 4 帧"
     },
     {
       "id": "player_knife_attack",
@@ -206,7 +96,7 @@
             4,
             5
           ],
-          "frame_rate": 13,
+          "frame_rate": 12,
           "repeat": 0
         }
       ],
@@ -250,6 +140,202 @@
       "notes": "素材清单 §2.4：手枪攻击 5 帧"
     },
     {
+      "id": "player_pistol_attack_directional",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_pistol_attack_directional.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 15,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "pistol_attack_up",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_left",
+          "frames": [
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_right",
+          "frames": [
+            10,
+            11,
+            12,
+            13,
+            14
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定"
+    },
+    {
+      "id": "player_knife_attack_directional",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_knife_attack_directional.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 18,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "knife_attack_up",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_left",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_right",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由上/左/右站姿生成方向攻击序列，保留身体朝向并加入抬手、举枪/举刀与后坐动作；枪口特效、弹丸和刀光按瞄准方向播放，不改变攻击判定"
+    },
+    {
+      "id": "player_run",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_run.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "run_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 11,
+          "repeat": -1
+        },
+        {
+          "id": "run_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 11,
+          "repeat": -1
+        },
+        {
+          "id": "run_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 11,
+          "repeat": -1
+        },
+        {
+          "id": "run_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 11,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：四向跑步 24 帧，行序 down/up/left/right"
+    },
+    {
       "id": "player_stand",
       "kind": "spritesheet",
       "path": "assets/characters/player/player_stand.png",
@@ -268,7 +354,186 @@
       },
       "animations": [
         {
-          "id": "stand_up",
+          "id": "stand",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：上/左/右站姿各 1 帧"
+    },
+    {
+      "id": "player_throw",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_throw.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 5,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "throw",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "素材清单 §2.4：投掷 5 帧"
+    },
+    {
+      "id": "player_yellow_peach_idle",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_idle.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 6,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 6,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "用户最新黄色六帧图：正面待机 6 帧"
+    },
+    {
+      "id": "player_yellow_peach_run",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_run.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "run_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "run_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "run_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "run_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "用户最新黄色六帧图：四向共用 6 帧，右侧为水平镜像；源图无侧向专属帧"
+    },
+    {
+      "id": "player_yellow_peach_stand",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_stand.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "stand_down",
           "frames": [
             0
           ],
@@ -276,7 +541,7 @@
           "repeat": 0
         },
         {
-          "id": "stand_left",
+          "id": "stand_up",
           "frames": [
             1
           ],
@@ -284,9 +549,17 @@
           "repeat": 0
         },
         {
-          "id": "stand_right",
+          "id": "stand_left",
           "frames": [
             2
+          ],
+          "frame_rate": 1,
+          "repeat": 0
+        },
+        {
+          "id": "stand_right",
+          "frames": [
+            3
           ],
           "frame_rate": 1,
           "repeat": 0
@@ -294,7 +567,157 @@
       ],
       "certainty": "confirmed",
       "tbd_refs": [],
-      "notes": "素材清单 §2.4：上/左/右站姿各 1 帧"
+      "notes": "用户最新黄色六帧图：正面站姿，右侧为水平镜像；源图无侧向专属帧"
+    },
+    {
+      "id": "player_yellow_peach_pistol_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_pistol_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "pistol_attack_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "pistol_attack_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付黄桃四向站姿与真实手枪素材程序合成的四向攻击动作；保留黄桃身体，攻击判定不变"
+    },
+    {
+      "id": "player_yellow_peach_knife_attack",
+      "kind": "spritesheet",
+      "path": "assets/characters/player/player_yellow_peach_knife_attack.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 24,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "knife_attack_down",
+          "frames": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_up",
+          "frames": [
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_left",
+          "frames": [
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        },
+        {
+          "id": "knife_attack_right",
+          "frames": [
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "tbd_refs": [],
+      "notes": "由已交付黄桃四向站姿与真实刀具素材程序合成的四向攻击动作；保留黄桃身体，攻击判定不变"
     }
   ]
 }

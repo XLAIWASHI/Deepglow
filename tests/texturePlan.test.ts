@@ -40,9 +40,9 @@ describe('texturePlan 帧规格', () => {
   });
 
   it('单帧 image 按 frame_size 生成一张纹理', () => {
-    const spec = planTexture('terrain', entryOf(TERRAIN_SOURCE, 'terrain_cave_wall'));
+    const spec = planTexture('terrain', entryOf(TERRAIN_SOURCE, 'terrain_ice_overlay'));
     expect(spec).toMatchObject({
-      key: 'terrain_cave_wall',
+      key: 'terrain_ice_overlay',
       kind: 'image',
       width: 16,
       height: 16,
@@ -77,7 +77,7 @@ describe('texturePlan 帧规格', () => {
     );
     expect(specs).toHaveLength(visualEntries.length);
     expect(new Set(specs.map((spec) => spec.key)).size).toBe(specs.length);
-    expect(ASSET_FILES.some((file) => file.entries.some((entry) => entry.kind === 'audio'))).toBe(
+    expect(ASSET_FILES.some((file) => file.entries.some((entry) => entry.kind === 'font'))).toBe(
       false,
     );
   });

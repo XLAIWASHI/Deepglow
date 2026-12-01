@@ -3,8 +3,8 @@
   "entries": [
     {
       "id": "boss_ancient_skeleton",
-      "kind": "image",
-      "path": "assets/boss/ancient_skeleton.png",
+      "kind": "spritesheet",
+      "path": "assets/boss/boss_ancient_skeleton.png",
       "frame_size": {
         "width": 96,
         "height": 96
@@ -13,12 +13,110 @@
         "x": 0.5,
         "y": 1
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02",
-        "P19"
+      "sheet": {
+        "frame_count": 38,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "idle",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 6,
+          "repeat": -1
+        },
+        {
+          "id": "walk",
+          "frames": [
+            4,
+            5,
+            6,
+            7
+          ],
+          "frame_rate": 10,
+          "repeat": -1
+        },
+        {
+          "id": "fist_slam",
+          "frames": [
+            8,
+            9,
+            10,
+            11,
+            12,
+            13
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "arm_sweep",
+          "frames": [
+            14,
+            15,
+            16,
+            17,
+            18
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "spike_summon",
+          "frames": [
+            19,
+            20,
+            21,
+            22,
+            23,
+            24
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "hurt",
+          "frames": [
+            25
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "phase_transition",
+          "frames": [
+            26,
+            27,
+            28,
+            29
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        },
+        {
+          "id": "death",
+          "frames": [
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
       ],
-      "notes": "Boss 单帧 image 为最小下界；阶段/招式表现与排布待定（D02、P19）"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     }
   ]
 }

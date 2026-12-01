@@ -16,20 +16,31 @@
         "projectile_hit",
         "range_end"
       ],
-      "source": {},
+      "source": {
+        "all_tags": [
+          "fragile"
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "release_payload",
+          "calculator_id": "payload_budget"
+        },
+        {
+          "type": "destroy"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D10",
+        "D24",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r02_ignite_fuel",
@@ -45,20 +56,51 @@
         "collision",
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "heat_source",
+          "heat_carrier"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "flammable",
+          "oiled"
+        ],
+        "attributes": [
+          {
+            "path": "elemental.flammability",
+            "op": "gt",
+            "value": 0
+          },
+          {
+            "path": "elemental.fuel",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "not_states": [
+          "burning",
+          "frozen"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_state",
+          "state_id": "burning",
+          "calculator_id": "ignite_check"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D10",
+        "D24",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认+油料补充建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+油料补充建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r03_freeze_target",
@@ -73,20 +115,37 @@
       "on": [
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "cold_source"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "living",
+          "water",
+          "water_source"
+        ],
+        "not_states": [
+          "frozen"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_state",
+          "state_id": "frozen",
+          "calculator_id": "freeze_budget"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12",
+        "P17"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r04_wet_suppresses_fire",
@@ -101,20 +160,38 @@
       "on": [
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "water_source"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "flammable",
+          "living",
+          "water_source"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "extinguish",
+          "calculator_id": "consumed_steam_budget"
+        },
+        {
+          "type": "apply_status",
+          "state_id": "wet",
+          "calculator_id": "consumed_steam_budget"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r05_hot_water_steam",
@@ -129,20 +206,33 @@
       "on": [
         "element_tick"
       ],
-      "source": {},
+      "source": {
+        "any_tags": [
+          "water_source"
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "consume_water_and_heat",
+          "calculator_id": "consumed_steam_budget"
+        },
+        {
+          "type": "spawn_area",
+          "calculator_id": "steam_budget",
+          "area": "steam",
+          "duration_ms": 5000
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认；阈值建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认；阈值建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r06_freeze_water",
@@ -157,20 +247,34 @@
       "on": [
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "cold_source"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "water",
+          "water_source",
+          "wet"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_state",
+          "state_id": "frozen",
+          "calculator_id": "freeze_budget"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认+水洼建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+水洼建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r07_melt_ice",
@@ -185,20 +289,34 @@
       "on": [
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "heat_source",
+          "heat_carrier"
+        ]
+      },
+      "target": {
+        "states": [
+          {
+            "channel": "thermal",
+            "is": "frozen"
+          }
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_attribute",
+          "calculator_id": "melt_budget"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12"
       ],
-      "notes": "确定性原文：确认+保护建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+保护建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r08_cold_area_slow",
@@ -214,20 +332,38 @@
         "area_tick",
         "entered_area"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "cold_source",
+          "cold_zone"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "living"
+        ],
+        "not_states": [
+          "frozen"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_status",
+          "state_id": "slowed",
+          "calculator_id": "slow_factor"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "interval_ms": 500
+      },
+      "dedup": "area_target_interval",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12",
+        "P17"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r09_wind_transport_heat",
@@ -243,20 +379,36 @@
         "area_tick",
         "force_applied"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "wind_source"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "heat_source",
+          "heat_carrier",
+          "flammable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "wind_heat_transfer"
+        },
+        {
+          "type": "change_attribute",
+          "calculator_id": "wind_heat_transfer"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r10_disperse_flame",
@@ -273,20 +425,35 @@
         "melee_hit",
         "projectile_hit"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "impact_source",
+          "wind_source",
+          "rolling_object"
+        ]
+      },
+      "target": {
+        "states": [
+          {
+            "channel": "thermal",
+            "is": "burning"
+          }
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "extinguish",
+          "calculator_id": "flame_disperse"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r11_impulse_and_collision",
@@ -302,20 +469,38 @@
         "collision",
         "force_applied"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "wind_source",
+          "repulsion_source",
+          "impact_source",
+          "rolling_object"
+        ]
+      },
+      "target": {
+        "all_capabilities": [
+          "pushable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "effective_impulse"
+        },
+        {
+          "type": "damage",
+          "calculator_id": "collision_damage"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "contact_pair_cooldown",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r12_coat_oil",
@@ -330,20 +515,27 @@
       "on": [
         "payload_release"
       ],
-      "source": {},
+      "source": {
+        "any_tags": [
+          "oil_source"
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_attribute",
+          "calculator_id": "oil_spread"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P01",
+        "P11"
       ],
-      "notes": "确定性原文：建议补充 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：建议补充 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r13_surface_friction",
@@ -358,20 +550,33 @@
       "on": [
         "contact_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "ice",
+          "oil"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "player",
+          "living",
+          "rolling_object"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_attribute",
+          "calculator_id": "friction_multiplier"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "contact_pair_cooldown",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12"
       ],
-      "notes": "确定性原文：确认冰面/油建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认冰面/油建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r14_activate_detonatable",
@@ -388,20 +593,35 @@
         "melee_hit",
         "projectile_hit"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "impact_source",
+          "heat_source"
+        ]
+      },
+      "target": {
+        "all_tags": [
+          "detonatable"
+        ],
+        "not_states": [
+          "triggered",
+          "broken"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "activate",
+          "calculator_id": "detonate_check"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P07"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r15_impact_trigger",
@@ -417,20 +637,40 @@
         "collision",
         "landed"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "impact_source",
+          "rolling_object"
+        ]
+      },
+      "target": {
+        "all_tags": [
+          "detonatable"
+        ],
+        "states": [
+          {
+            "channel": "lifecycle",
+            "is": "armed"
+          }
+        ],
+        "not_states": [
+          "triggered"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "activate",
+          "calculator_id": "impact_impulse"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P07"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r16_blast_area",
@@ -445,20 +685,47 @@
       "on": [
         "state_changed"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "explosive"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "damageable",
+          "flammable",
+          "pushable",
+          "detonatable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "spawn_area",
+          "calculator_id": "blast_falloff",
+          "area": "blast"
+        },
+        {
+          "type": "damage",
+          "calculator_id": "blast_falloff"
+        },
+        {
+          "type": "apply_impulse",
+          "calculator_id": "radial_impulse"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "max_targets": 32,
+        "max_chain": 32,
+        "max_radius_px": 96
+      },
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P07",
+        "P11"
       ],
-      "notes": "确定性原文：确认+上限建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+上限建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r17_attract_responsive",
@@ -473,20 +740,39 @@
       "on": [
         "area_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "attraction_source"
+        ]
+      },
+      "target": {
+        "attributes": [
+          {
+            "path": "physical.magnetic_response",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "not_states": [
+          "locked"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "attract_force"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "interval_ms": 500
+      },
+      "dedup": "area_target_interval",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P13"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r18_magnet_capture",
@@ -502,20 +788,38 @@
         "collision",
         "near_center"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "attraction_source"
+        ]
+      },
+      "target": {
+        "attributes": [
+          {
+            "path": "physical.magnetic_response",
+            "op": "gt",
+            "value": 0
+          }
+        ],
+        "not_states": [
+          "locked"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_state",
+          "state_id": "locked",
+          "calculator_id": "capture_resolve"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P13"
       ],
-      "notes": "确定性原文：建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r19_spring_launch",
@@ -530,20 +834,32 @@
       "on": [
         "collision"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "all_tags": [
+          "spring"
+        ]
+      },
+      "target": {
+        "all_capabilities": [
+          "springable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "launch",
+          "calculator_id": "spring_launch"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "contact_pair_cooldown",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D10",
+        "D24",
+        "P05",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r20_resolve_landing",
@@ -558,20 +874,30 @@
       "on": [
         "landed"
       ],
-      "source": {},
+      "source": {
+        "states": [
+          {
+            "channel": "motion",
+            "is": "airborne"
+          }
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "landing_impulse"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D10",
+        "D24",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r21_repulsion_trigger",
@@ -587,20 +913,29 @@
         "collision",
         "timer_expired"
       ],
-      "source": {},
+      "source": {
+        "any_tags": [
+          "repulsion_source"
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "radial_impulse"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "max_targets": 32,
+        "max_radius_px": 96
+      },
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P13"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r22_tether_pull",
@@ -616,20 +951,28 @@
         "projectile_hit",
         "tether_tick"
       ],
-      "source": {},
+      "source": {
+        "any_tags": [
+          "tether_source"
+        ]
+      },
       "target": {},
       "effects": [
         {
-          "type": "tbd"
+          "type": "apply_impulse",
+          "calculator_id": "tether_resolve"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "max_damage": 0
+      },
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P05"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r23_launch_payload",
@@ -645,21 +988,30 @@
         "fire",
         "load"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "launcher"
+        ]
+      },
+      "target": {
+        "all_capabilities": [
+          "launchable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "launch",
+          "calculator_id": "launch_velocity"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "tbd",
       "tbd_refs": [
-        "D10",
+        "D25",
         "P06"
       ],
-      "notes": "确定性原文：确认；装载键待定 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认；装载键待定 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r24_rotate_by_attack",
@@ -675,20 +1027,30 @@
         "melee_hit",
         "projectile_hit"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "impact_source"
+        ]
+      },
+      "target": {
+        "all_capabilities": [
+          "rotatable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_attribute",
+          "calculator_id": "attack_rotation"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P06"
       ],
-      "notes": "确定性原文：确认+方向建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+方向建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r25_unique_special_drop",
@@ -703,7 +1065,11 @@
       "on": [
         "enemy_death"
       ],
-      "source": {},
+      "source": {
+        "any_tags": [
+          "once_per_run"
+        ]
+      },
       "target": {},
       "effects": [
         {
@@ -714,9 +1080,11 @@
       "dedup": "tbd",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D10",
+        "D25",
+        "P10"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | R25 通用规则分支仍为 D10 骨架；桃金生成与黄桃掉落由生成器/奖励数据链路执行（每局 5 只）"
     },
     {
       "id": "r26_form_override",
@@ -731,20 +1099,31 @@
       "on": [
         "consume"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "form_source"
+        ]
+      },
+      "target": {
+        "all_tags": [
+          "player"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_state",
+          "state_id": "transformed",
+          "calculator_id": "form_override"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P10"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r27_weapon_attack",
@@ -760,20 +1139,34 @@
         "melee_hit",
         "projectile_hit"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "weapon"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "damageable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "damage",
+          "calculator_id": "weapon_damage"
+        },
+        {
+          "type": "apply_impulse",
+          "calculator_id": "impact_impulse"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "confirmed",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12"
       ],
-      "notes": "确定性原文：确认 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r28_carry_heat",
@@ -789,20 +1182,34 @@
         "collision",
         "element_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "heat_source",
+          "heat_carrier"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "heat_carrier"
+        ],
+        "not_states": [
+          "frozen"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "change_attribute",
+          "calculator_id": "surface_heat_transfer"
         }
       ],
       "limits": {},
-      "dedup": "tbd",
+      "dedup": "event_target_rule",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P11"
       ],
-      "notes": "确定性原文：确认+机制建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认+机制建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     },
     {
       "id": "r29_steam_damage",
@@ -817,20 +1224,37 @@
       "on": [
         "area_tick"
       ],
-      "source": {},
-      "target": {},
+      "source": {
+        "any_tags": [
+          "steam_source"
+        ]
+      },
+      "target": {
+        "any_tags": [
+          "damageable"
+        ]
+      },
       "effects": [
         {
-          "type": "tbd"
+          "type": "damage",
+          "calculator_id": "steam_damage"
+        },
+        {
+          "type": "apply_status",
+          "state_id": "scalded",
+          "calculator_id": "steam_damage"
         }
       ],
-      "limits": {},
-      "dedup": "tbd",
+      "limits": {
+        "interval_ms": 500
+      },
+      "dedup": "area_target_interval",
       "certainty": "suggested",
       "tbd_refs": [
-        "D10"
+        "D25",
+        "P12"
       ],
-      "notes": "确定性原文：确认；间隔建议 | effects/dedup/selectors/limits 本轮只做骨架，待 D10 映射为可执行规则"
+      "notes": "确定性原文：确认；间隔建议 | 第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口"
     }
   ]
 }

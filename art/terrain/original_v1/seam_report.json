@@ -1,0 +1,49 @@
+{
+  "grass": [
+    true,
+    true,
+    true
+  ],
+  "dirt": [
+    true,
+    true,
+    true
+  ],
+  "sand": [
+    true,
+    true,
+    true
+  ],
+  "wall": [
+    true,
+    true,
+    true
+  ],
+  "shallow_water": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "deep_water": [
+    true,
+    true,
+    true,
+    true
+  ],
+  "vines": [
+    true,
+    true,
+    true
+  ],
+  "glowing_seeds": [
+    true,
+    true,
+    true
+  ],
+  "wall_with_vines": [
+    true,
+    true,
+    true
+  ]
+}

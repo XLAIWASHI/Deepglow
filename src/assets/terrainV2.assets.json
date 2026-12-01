@@ -1,0 +1,89 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "terrain_v2_ground",
+      "kind": "spritesheet",
+      "path": "assets/terrain/v2/terrain_v2_ground.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 272,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "瓦片 v2 地面：苔地底层 8 帧＋8 种叠层材质双网格（16 列×17 行，帧号=行×16+列）。用户 2026-11-27 21:31 批准的原创程序绘制素材，生成脚本 temp/画面讨论/瓦片_v2/draw_tiles_v2.py（种子 20261128）",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_v2_wall",
+      "kind": "spritesheet",
+      "path": "assets/terrain/v2/terrain_v2_wall.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 48,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "瓦片 v2 深蓝灰岩墙：墙顶 16 块双网格＋变体 0–26、正面 32–37、墙脚阴影 40–43（16 列×3 行）。同上批准与生成脚本",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_v2_decal",
+      "kind": "spritesheet",
+      "path": "assets/terrain/v2/terrain_v2_decal.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 32,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "瓦片 v2 点缀 32 帧（8 列×4 行）。同上批准与生成脚本",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_v2_sprites",
+      "kind": "spritesheet",
+      "path": "assets/terrain/v2/terrain_v2_sprites.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 1
+      },
+      "sheet": {
+        "frame_count": 18,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "瓦片 v2 装饰精灵 18 个（6 列×3 行，每格 32×32；运行时按实际尺寸切分登记，见 src/systems/map/tilesV2.ts DECOR_SPRITES）。同上批准与生成脚本",
+      "tbd_refs": []
+    }
+  ]
+}

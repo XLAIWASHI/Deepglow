@@ -14,14 +14,15 @@
         "push_resistance": 0,
         "static_resistance": 0,
         "magnetic_response": 0,
-        "anchored": false,
+        "anchored": true,
         "impact_threshold": 0
       },
       "elemental": {
         "heat_capacity": 1,
-        "flammability": 0,
+        "flammability": 0.6,
         "heat_retention": 0,
-        "wind_exposure": 0
+        "wind_exposure": 0,
+        "fuel": 6
       },
       "initial_state": {
         "temperature": 0,
@@ -46,10 +47,11 @@
       "certainty": "tbd",
       "tbd_refs": [
         "D09",
+        "D23",
         "P11",
         "P12"
       ],
-      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
+      "notes": "对象骨架：材质/尺寸按素材清单；藤蔓可燃性/锚定与弹簧组件参数为 D23 沙盒占位（P11、P12）"
     },
     {
       "id": "glow_mushroom",
@@ -196,11 +198,18 @@
       "certainty": "tbd",
       "tbd_refs": [
         "D09",
+        "D23",
         "P11",
         "P12"
       ],
-      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
-      "component_id": "spring_launcher"
+      "notes": "对象骨架：材质/尺寸按素材清单；藤蔓可燃性/锚定与弹簧组件参数为 D23 沙盒占位（P11、P12）",
+      "component_id": "spring_launcher",
+      "component_params": {
+        "spring_impulse": 420,
+        "vertical_velocity": 120,
+        "gravity": 240,
+        "retrigger_ms": 500
+      }
     },
     {
       "id": "grapple_anchor",
@@ -404,57 +413,6 @@
         "P12"
       ],
       "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）"
-    },
-    {
-      "id": "supply_station",
-      "name": "补给点",
-      "category": "mechanism",
-      "material": "stone",
-      "asset_id": "object_supply_station",
-      "physical": {
-        "mass": 1,
-        "friction": 0,
-        "restitution": 0,
-        "push_resistance": 0,
-        "static_resistance": 0,
-        "magnetic_response": 0,
-        "anchored": true,
-        "impact_threshold": 0
-      },
-      "elemental": {
-        "heat_capacity": 1,
-        "flammability": 0,
-        "heat_retention": 0,
-        "wind_exposure": 0
-      },
-      "initial_state": {
-        "temperature": 0,
-        "wetness": 0,
-        "oil_amount": 0,
-        "surface_heat": 0
-      },
-      "collision": {
-        "shape": "rect",
-        "width": 32,
-        "height": 32,
-        "center_offset_x": 0,
-        "center_offset_y": 0
-      },
-      "tags": [
-        "mechanism",
-        "supply"
-      ],
-      "capabilities": {},
-      "resistance": {},
-      "related_rules": [],
-      "certainty": "tbd",
-      "tbd_refs": [
-        "D09",
-        "P11",
-        "P12"
-      ],
-      "notes": "对象骨架：材质/尺寸按素材清单，路径为建议待 D09；数值 1/0 为工程占位（P11、P12）",
-      "component_id": "supply_station"
     },
     {
       "id": "layer_gate",

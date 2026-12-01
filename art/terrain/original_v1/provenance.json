@@ -1,0 +1,33 @@
+{
+  "title": "原创明亮生态像素地形候选 v1",
+  "created": "2026-11-25",
+  "original": true,
+  "reference_policy": "mood only; no copied tiles, characters, UI, logos, or lighting assets",
+  "tile_size_px": 16,
+  "lighting": "upper-left warm highlight, lower-right shadow, cyan-green ecological accents",
+  "groups": {
+    "grass": 3,
+    "dirt": 3,
+    "sand": 3,
+    "wall": 3,
+    "shallow_water": 4,
+    "deep_water": 4,
+    "vines": 3,
+    "glowing_seeds": 3
+  },
+  "outputs": [
+    "deep_water.png",
+    "dirt.png",
+    "glowing_seeds.png",
+    "grass.png",
+    "mock_cave_preview.png",
+    "preview_8x.png",
+    "sand.png",
+    "shallow_water.png",
+    "terrain_master_native.png",
+    "terrain_tiling_preview.png",
+    "vines.png",
+    "wall.png",
+    "wall_with_vines.png"
+  ]
+}

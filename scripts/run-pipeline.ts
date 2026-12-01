@@ -26,4 +26,4 @@ function runExporter(): void {
 
 runExporter();
 const result = runDataBuild();
-console.log(`data pipeline ok: ${result.files} files, docs/验收追踪.md, tests/fixtures/rulesMatrix.generated.ts`);
+console.log(`data pipeline ok: ${result.files} files（交付包 assets 保留 ${result.preserved} 个）, docs/验收追踪.md, tests/fixtures/rulesMatrix.generated.ts`);

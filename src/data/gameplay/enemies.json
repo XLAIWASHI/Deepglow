@@ -6,9 +6,9 @@
       "name": "发光甲虫",
       "asset_id": "enemy_glow_beetle",
       "stats": {
-        "hp": 1,
-        "speed": 0,
-        "touch_damage": 0
+        "hp": 30,
+        "speed": 52,
+        "touch_damage": 3
       },
       "physical": {
         "mass": 1,
@@ -47,23 +47,30 @@
       "resistance": {},
       "behavior": {
         "strategy_id": "chase_melee",
-        "params": {}
+        "params": {
+          "aggro_range_px": 240,
+          "contact_interval_ms": 800,
+          "repath_interval_ms": 450
+        }
       },
       "related_rules": [],
       "certainty": "tbd",
       "tbd_refs": [
-        "P12"
+        "D41",
+        "D42",
+        "P12",
+        "P19"
       ],
-      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。洞穴敌人；俯冲/飞行行为与数值未定案（P12）"
+      "notes": "D41/D42 工程占位：hp 30 / 速度 52 / 接触伤害 3 / 索敌 240px / 接触间隔 800ms / 寻路缓存 450ms，不是设计定案，正式数值待 P12/P19。洞穴敌人；俯冲/飞行行为与数值未定案（P12/P19）"
     },
     {
       "id": "green_slime",
       "name": "绿色史莱姆",
       "asset_id": "enemy_green_slime",
       "stats": {
-        "hp": 1,
-        "speed": 0,
-        "touch_damage": 0
+        "hp": 24,
+        "speed": 38,
+        "touch_damage": 2
       },
       "physical": {
         "mass": 1,
@@ -101,24 +108,31 @@
       "resistance": {},
       "behavior": {
         "strategy_id": "slime_hop",
-        "params": {}
+        "params": {
+          "aggro_range_px": 200,
+          "contact_interval_ms": 800,
+          "repath_interval_ms": 450
+        }
       },
       "related_rules": [],
       "certainty": "tbd",
       "tbd_refs": [
+        "D41",
+        "D42",
         "P12",
-        "P17"
+        "P17",
+        "P19"
       ],
-      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。跳跃行为细节待确认（P17）；数值工程占位（P12）"
+      "notes": "D41/D42 工程占位：hp 24 / 速度 38 / 接触伤害 2 / 索敌 200px / 接触间隔 800ms / 寻路缓存 450ms，不是设计定案，正式数值待 P12/P19。跳跃行为细节待确认（P17）；数值工程占位（P12/P19）"
     },
     {
       "id": "burrowing_worm",
       "name": "地下蠕虫",
       "asset_id": "enemy_burrowing_worm",
       "stats": {
-        "hp": 1,
-        "speed": 0,
-        "touch_damage": 0
+        "hp": 36,
+        "speed": 44,
+        "touch_damage": 3
       },
       "physical": {
         "mass": 1,
@@ -157,23 +171,30 @@
       "resistance": {},
       "behavior": {
         "strategy_id": "worm_crawl",
-        "params": {}
+        "params": {
+          "aggro_range_px": 220,
+          "contact_interval_ms": 800,
+          "repath_interval_ms": 450
+        }
       },
       "related_rules": [],
       "certainty": "tbd",
       "tbd_refs": [
-        "P12"
+        "D41",
+        "D42",
+        "P12",
+        "P19"
       ],
-      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。钻地/出土行为与数值未定案（P12）"
+      "notes": "D41/D42 工程占位：hp 36 / 速度 44 / 接触伤害 3 / 索敌 220px / 接触间隔 800ms / 寻路缓存 450ms，不是设计定案，正式数值待 P12/P19。钻地/出土行为与数值未定案（P12/P19）"
     },
     {
       "id": "peach_slime",
       "name": "桃金史莱姆",
       "asset_id": "enemy_peach_slime",
       "stats": {
-        "hp": 1,
-        "speed": 0,
-        "touch_damage": 0
+        "hp": 70,
+        "speed": 42,
+        "touch_damage": 4
       },
       "physical": {
         "mass": 1,
@@ -212,15 +233,22 @@
       "resistance": {},
       "behavior": {
         "strategy_id": "slime_hop",
-        "params": {}
+        "params": {
+          "aggro_range_px": 240,
+          "contact_interval_ms": 800,
+          "repath_interval_ms": 450
+        }
       },
       "related_rules": [],
       "certainty": "tbd",
       "tbd_refs": [
+        "D41",
+        "D42",
         "P12",
-        "P18"
+        "P18",
+        "P19"
       ],
-      "notes": "骨架：hp/速度/伤害为工程占位 1/0/0，不是设计表数值。第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18",
+      "notes": "D41/D42 工程占位：hp 70 / 速度 42 / 接触伤害 4 / 索敌 240px / 接触间隔 800ms / 寻路缓存 450ms，不是设计定案，正式数值待 P12/P19。第一层每局 5 只特殊怪，每只必掉黄桃；出现与战斗细节待 P18/P19",
       "drop_id": "yellow_peach_special_drop",
       "unique_per_run": true
     }

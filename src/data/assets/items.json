@@ -4,7 +4,7 @@
     {
       "id": "fire_bottle_world",
       "kind": "image",
-      "path": "assets/items/world/fire_bottle.png",
+      "path": "assets/items/world/fire_bottle_world.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -13,174 +13,14 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
-      "id": "ice_bottle_world",
+      "id": "fire_bottle_icon",
       "kind": "image",
-      "path": "assets/items/world/ice_bottle.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "wind_bottle_world",
-      "kind": "image",
-      "path": "assets/items/world/wind_bottle.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "oil_flask_world",
-      "kind": "image",
-      "path": "assets/items/world/oil_flask.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "water_bottle_world",
-      "kind": "image",
-      "path": "assets/items/world/water_bottle.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "bomb_world",
-      "kind": "image",
-      "path": "assets/items/world/bomb.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "magnet_world",
-      "kind": "image",
-      "path": "assets/items/world/magnet.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "spring_shroom_world",
-      "kind": "image",
-      "path": "assets/items/world/spring_shroom.png",
-      "frame_size": {
-        "width": 32,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "bowling_ball_world",
-      "kind": "image",
-      "path": "assets/items/world/bowling_ball.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "grapple_hook_world",
-      "kind": "image",
-      "path": "assets/items/world/grapple_hook.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "repulsion_ball_world",
-      "kind": "image",
-      "path": "assets/items/world/repulsion_ball.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "item_launcher_base",
-      "kind": "image",
-      "path": "assets/items/world/item_launcher_base.png",
+      "path": "assets/items/icons/fire_bottle_icon.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -189,9 +29,169 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：投射器底座 32×32；与炮筒分开交付"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bomb_world",
+      "kind": "image",
+      "path": "assets/items/world/bomb_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bomb_icon",
+      "kind": "image",
+      "path": "assets/items/icons/bomb_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bowling_ball_world",
+      "kind": "image",
+      "path": "assets/items/world/bowling_ball_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bowling_ball_icon",
+      "kind": "image",
+      "path": "assets/items/icons/bowling_ball_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "grapple_hook_world",
+      "kind": "image",
+      "path": "assets/items/world/grapple_hook_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "grapple_hook_icon",
+      "kind": "image",
+      "path": "assets/items/icons/grapple_hook_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "ice_bottle_world",
+      "kind": "image",
+      "path": "assets/items/world/ice_bottle_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "ice_bottle_icon",
+      "kind": "image",
+      "path": "assets/items/icons/ice_bottle_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "item_launcher_world",
+      "kind": "image",
+      "path": "assets/items/world/item_launcher_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "item_launcher_icon",
+      "kind": "image",
+      "path": "assets/items/icons/item_launcher_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "item_launcher_barrel",
@@ -205,46 +205,30 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：投射器炮筒 24×16，程序旋转"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
-      "id": "yellow_peach_world",
+      "id": "item_launcher_base",
       "kind": "image",
-      "path": "assets/items/world/yellow_peach.png",
+      "path": "assets/items/world/item_launcher_base.png",
       "frame_size": {
-        "width": 16,
-        "height": 16
+        "width": 32,
+        "height": 32
       },
       "anchor": {
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：世界图；文件尚未交付"
-    },
-    {
-      "id": "pistol_world",
-      "kind": "image",
-      "path": "assets/items/world/pistol.png",
-      "frame_size": {
-        "width": 16,
-        "height": 16
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：武器世界图；文件尚未交付"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "knife_world",
       "kind": "image",
-      "path": "assets/items/world/knife.png",
+      "path": "assets/items/world/knife_world.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -253,238 +237,14 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：武器世界图；文件尚未交付"
-    },
-    {
-      "id": "fire_bottle_icon",
-      "kind": "image",
-      "path": "assets/items/icons/fire_bottle.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "ice_bottle_icon",
-      "kind": "image",
-      "path": "assets/items/icons/ice_bottle.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "wind_bottle_icon",
-      "kind": "image",
-      "path": "assets/items/icons/wind_bottle.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "oil_flask_icon",
-      "kind": "image",
-      "path": "assets/items/icons/oil_flask.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "water_bottle_icon",
-      "kind": "image",
-      "path": "assets/items/icons/water_bottle.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "bomb_icon",
-      "kind": "image",
-      "path": "assets/items/icons/bomb.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "magnet_icon",
-      "kind": "image",
-      "path": "assets/items/icons/magnet.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "spring_shroom_icon",
-      "kind": "image",
-      "path": "assets/items/icons/spring_shroom.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "bowling_ball_icon",
-      "kind": "image",
-      "path": "assets/items/icons/bowling_ball.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "grapple_hook_icon",
-      "kind": "image",
-      "path": "assets/items/icons/grapple_hook.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "repulsion_ball_icon",
-      "kind": "image",
-      "path": "assets/items/icons/repulsion_ball.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "item_launcher_icon",
-      "kind": "image",
-      "path": "assets/items/icons/item_launcher.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "yellow_peach_icon",
-      "kind": "image",
-      "path": "assets/items/icons/yellow_peach.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
-    },
-    {
-      "id": "pistol_icon",
-      "kind": "image",
-      "path": "assets/items/icons/pistol.png",
-      "frame_size": {
-        "width": 32,
-        "height": 32
-      },
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "knife_icon",
       "kind": "image",
-      "path": "assets/items/icons/knife.png",
+      "path": "assets/items/icons/knife_icon.png",
       "frame_size": {
         "width": 32,
         "height": 32
@@ -493,9 +253,361 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [],
-      "notes": "素材清单 §3：快捷图标 32×32；文件尚未交付"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "magnet_world",
+      "kind": "image",
+      "path": "assets/items/world/magnet_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "magnet_icon",
+      "kind": "image",
+      "path": "assets/items/icons/magnet_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "oil_flask_world",
+      "kind": "image",
+      "path": "assets/items/world/oil_flask_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "oil_flask_icon",
+      "kind": "image",
+      "path": "assets/items/icons/oil_flask_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "pistol_world",
+      "kind": "image",
+      "path": "assets/items/world/pistol_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "pistol_icon",
+      "kind": "image",
+      "path": "assets/items/icons/pistol_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "repulsion_ball_world",
+      "kind": "image",
+      "path": "assets/items/world/repulsion_ball_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "repulsion_ball_icon",
+      "kind": "image",
+      "path": "assets/items/icons/repulsion_ball_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_crystal_shard",
+      "kind": "image",
+      "path": "assets/items/resources/resource_crystal_shard.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_glow_dust",
+      "kind": "image",
+      "path": "assets/items/resources/resource_glow_dust.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_slime_gel",
+      "kind": "image",
+      "path": "assets/items/resources/resource_slime_gel.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_spore",
+      "kind": "image",
+      "path": "assets/items/resources/resource_spore.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_worm_gland",
+      "kind": "image",
+      "path": "assets/items/resources/resource_worm_gland.png",
+      "frame_size": {
+        "width": 8,
+        "height": 8
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "spring_shroom_world",
+      "kind": "image",
+      "path": "assets/items/world/spring_shroom_world.png",
+      "frame_size": {
+        "width": 32,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "spring_shroom_icon",
+      "kind": "image",
+      "path": "assets/items/icons/spring_shroom_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "water_bottle_world",
+      "kind": "image",
+      "path": "assets/items/world/water_bottle_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "water_bottle_icon",
+      "kind": "image",
+      "path": "assets/items/icons/water_bottle_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "wind_bottle_world",
+      "kind": "image",
+      "path": "assets/items/world/wind_bottle_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "wind_bottle_icon",
+      "kind": "image",
+      "path": "assets/items/icons/wind_bottle_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "yellow_peach_world",
+      "kind": "image",
+      "path": "assets/items/world/yellow_peach_world.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "yellow_peach_icon",
+      "kind": "image",
+      "path": "assets/items/icons/yellow_peach_icon.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "resource_shell",
+      "kind": "image",
+      "path": "assets/items/resources/resource_shell.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     }
   ]
 }

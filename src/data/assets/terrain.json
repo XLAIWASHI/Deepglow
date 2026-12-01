@@ -3,8 +3,8 @@
   "entries": [
     {
       "id": "terrain_cave_ground",
-      "kind": "image",
-      "path": "assets/terrain/cave/ground.png",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_cave_ground.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -13,16 +13,19 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
-      ],
-      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "terrain_cave_wall",
-      "kind": "image",
-      "path": "assets/terrain/cave/wall.png",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_cave_wall.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -31,16 +34,19 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
-      ],
-      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "terrain_cave_deep_water",
-      "kind": "image",
-      "path": "assets/terrain/cave/deep_water.png",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_cave_water.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -49,16 +55,142 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "water",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 5,
+          "repeat": -1
+        }
       ],
-      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_deep_water",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_deep_water.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "water",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 5,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_island_ground",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_island_ground.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_shallow_water",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_shallow_water.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "water",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 5,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_wall",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_wall.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
     },
     {
       "id": "terrain_cave_shallow_water",
-      "kind": "image",
-      "path": "assets/terrain/cave/shallow_water.png",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_shallow_water.png",
       "frame_size": {
         "width": 16,
         "height": 16
@@ -67,11 +199,182 @@
         "x": 0.5,
         "y": 0.5
       },
-      "certainty": "suggested",
-      "tbd_refs": [
-        "D02"
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "water",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 5,
+          "repeat": -1
+        }
       ],
-      "notes": "地形单帧 image 最小下界；边角/覆盖 tile 套待定（D02）"
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_cave_shore",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_cave_shore.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 9,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_cave_wall_edges",
+      "kind": "spritesheet",
+      "path": "assets/terrain/cave/terrain_cave_wall_edges.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 9,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_shore",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_shore.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 9,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ocean_wall_edges",
+      "kind": "spritesheet",
+      "path": "assets/terrain/ocean/terrain_ocean_wall_edges.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 9,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_ice_overlay",
+      "kind": "image",
+      "path": "assets/terrain/shared/terrain_ice_overlay.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_oil_overlay",
+      "kind": "image",
+      "path": "assets/terrain/shared/terrain_oil_overlay.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_puddle_overlay",
+      "kind": "image",
+      "path": "assets/terrain/shared/terrain_puddle_overlay.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "terrain_fluorescent_zone",
+      "kind": "spritesheet",
+      "path": "assets/terrain/user/fluorescent_zone.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 40,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "certainty": "confirmed",
+      "notes": "用户交付《幽暗荧光地带》8×5 瓦片表；34–39 为透明空格，仅使用 0–33（D41）",
+      "tbd_refs": [
+        "D41"
+      ]
     }
   ]
 }

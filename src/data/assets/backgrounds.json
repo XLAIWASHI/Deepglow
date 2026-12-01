@@ -1,0 +1,101 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "bg_boss_ancient_tomb",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_boss_ancient_tomb.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bg_cave_far",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_cave_far.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bg_cave_mid",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_cave_mid.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bg_ocean_far",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_ocean_far.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bg_ocean_mid",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_ocean_mid.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    },
+    {
+      "id": "bg_title",
+      "kind": "image",
+      "path": "assets/backgrounds/bg_title.png",
+      "frame_size": {
+        "width": 1024,
+        "height": 576
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "certainty": "confirmed",
+      "notes": "",
+      "tbd_refs": []
+    }
+  ]
+}

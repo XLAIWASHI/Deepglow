@@ -1,5 +1,12 @@
 import type { Certainty } from '../types/common';
-import type { Capabilities, ItemCategory, Physical, UseMode } from '../types/gameplay';
+import type {
+  Capabilities,
+  ItemCategory,
+  ItemPayload,
+  Physical,
+  UseMode,
+} from '../types/gameplay';
+import { ITEM_PAYLOAD_KEYS } from '../types/gameplay';
 import type { RuleEvent, StateChannel } from '../types/interaction';
 
 export const TBD_KEYWORDS = ['待确认', '待定', '未定'] as const;
@@ -278,6 +285,99 @@ function toNumber(cell: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+const PAYLOAD_FIELD_ALIASES = {
+  heat: 'heat',
+  fuel: 'fuel',
+  cold: 'cold',
+  water_dose: 'water_dose',
+  oil_dose: 'oil_dose',
+  impulse: 'impulse',
+  blast_impulse: 'blast_impulse',
+  spring_impulse: 'spring_impulse',
+  tether_force: 'tether_force',
+  radial_impulse: 'radial_impulse',
+  launch_speed: 'launch_speed',
+  radius: 'radius_px',
+  length: 'length_px',
+  life: 'duration_ms',
+} as const satisfies Record<string, (typeof ITEM_PAYLOAD_KEYS)[number]>;
+
+const PAYLOAD_IGNORED_KEYS = new Set(['form_override']);
+const PAYLOAD_TOKEN = /^([a-z_]+)(<=|=)([0-9]+(?:\.[0-9]+)?)(px|s|ms)?$/;
+
+export interface PayloadParseResult {
+  payload?: ItemPayload;
+  issues: MappingIssue[];
+}
+
+/** 只解析结构化列；notes/散文不进入这里，未知 token 明确报错。 */
+export function parsePayloadText(rawText: string, id: string): PayloadParseResult {
+  const issues: MappingIssue[] = [];
+  const values = new Map<(typeof ITEM_PAYLOAD_KEYS)[number], number | boolean>();
+  for (const fragment of rawText.split(/[;；]/)) {
+    const token = fragment.trim();
+    if (token.length === 0) continue;
+    if (token === 'attraction') {
+      values.set('attraction', true);
+      continue;
+    }
+    const match = PAYLOAD_TOKEN.exec(token);
+    if (!match) {
+      const key = token.split('=')[0]?.trim() ?? '';
+      if (PAYLOAD_IGNORED_KEYS.has(key)) continue;
+      issues.push({ level: 'error', id, message: `无法解析结构化载荷：${token}` });
+      continue;
+    }
+    const key = match[1] ?? '';
+    const op = match[2] ?? '';
+    const value = Number(match[3]);
+    const unit = match[4];
+    if (key === 'surface_heat' && op === '<=') {
+      if (values.has('surface_heat_max')) {
+        issues.push({ level: 'error', id, message: '载荷字段重复：surface_heat_max' });
+      }
+      values.set('surface_heat_max', value);
+      continue;
+    }
+    if (PAYLOAD_IGNORED_KEYS.has(key)) continue;
+    const field = PAYLOAD_FIELD_ALIASES[key as keyof typeof PAYLOAD_FIELD_ALIASES];
+    if (!field) {
+      issues.push({ level: 'error', id, message: `未登记的载荷字段：${key}` });
+      continue;
+    }
+    let normalized = value;
+    if (field === 'radius_px' || field === 'length_px') {
+      if (unit !== 'px') {
+        issues.push({ level: 'error', id, message: `${key} 必须带 px 单位：${token}` });
+        continue;
+      }
+    } else if (field === 'duration_ms') {
+      if (unit === 's') normalized = value * 1000;
+      else if (unit !== 'ms') {
+        issues.push({ level: 'error', id, message: `${key} 必须带 s/ms 单位：${token}` });
+        continue;
+      }
+    } else if (unit !== undefined) {
+      issues.push({ level: 'error', id, message: `${key} 不应带单位：${token}` });
+      continue;
+    }
+    if (values.has(field)) {
+      issues.push({ level: 'error', id, message: `载荷字段重复：${field}` });
+      continue;
+    }
+    values.set(field, normalized);
+  }
+
+  if (values.size === 0) return { issues };
+  const payload: Partial<ItemPayload> = {};
+  for (const field of ITEM_PAYLOAD_KEYS) {
+    if (values.has(field)) {
+      (payload as Record<string, number | boolean>)[field] = values.get(field) as number | boolean;
+    }
+  }
+  return { payload: payload as ItemPayload, issues };
+}
+
 export interface ItemRowInput {
   id: string;
   useText: string;
@@ -300,6 +400,7 @@ export interface MappedItemRow extends MappedItemCore {
   certainty: Certainty;
   tbd_refs: string[];
   use_mode: UseMode;
+  payload?: ItemPayload;
   elemental: Record<string, number>;
   initial_state: Record<string, number>;
   /** 道具总表第 7 列原文，逐字保留，永不解析。 */
@@ -567,11 +668,15 @@ export function mapItemRow(input: ItemRowInput): MappedItemRow {
     issues.push({ level: 'error', id: input.id, message: 'certainty=tbd 但没有任何 tbd_refs' });
   }
 
+  const payloadParsed = parsePayloadText(input.payloadHintText ?? '', input.id);
+  issues.push(...payloadParsed.issues);
+
   return {
     id: input.id,
     certainty: certaintyParsed.certainty,
     tbd_refs,
     use_mode: useMode,
+    ...(payloadParsed.payload === undefined ? {} : { payload: payloadParsed.payload }),
     tags: dedupeSorted(tokens.sourceTagTokens, designTags),
     capabilities,
     physical,
@@ -813,7 +918,7 @@ export interface MappedFieldProvenance {
 
 /** source 只允许单个精确 token；解释文字一律放 note，避免测试正则被自由文本击穿。 */
 export const MAPPED_FIELD_SOURCE_PATTERN =
-  /^(字段映射#r\d+|(?:道具总表|物理属性|元素与能力)#列\d+|待确认项#P\d{2}|属性字典#[a-z0-9_]+|设计文档§(?:设计大纲|交互系统设计|ASSET_CONFIG_SCHEMA|实施计划审查意见))$/;
+  /^(字段映射#r\d+|(?:道具总表|物理属性|元素与能力)#列\d+|元素与能力#使用释放载荷_建议|待确认项#P\d{2}|属性字典#[a-z0-9_]+|设计文档§(?:设计大纲|交互系统设计|ASSET_CONFIG_SCHEMA|实施计划审查意见))$/;
 
 /**
  * 本模块映射结果的合法输出字段全集；单测用它挡住任何未经设计表授权的新字段。
@@ -901,6 +1006,27 @@ export const MAPPED_FIELD_WHITELIST: readonly MappedFieldProvenance[] = [
     note: '聚合列11 原文 + 列6 + 列5/13 中文片段 + 物理属性列14 + 元素与能力列7/8；只存档不解析',
   },
   { path: 'design_state_payload', source: '道具总表#列6', note: '逐字保留；禁止拆成 state_id' },
+  {
+    path: 'payload',
+    source: '元素与能力#使用释放载荷_建议',
+    note: '结构化 key=value；notes/散文禁止解析；缺省不下发',
+  },
+  { path: 'payload.heat', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.fuel', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.cold', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.water_dose', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.oil_dose', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.impulse', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.blast_impulse', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.spring_impulse', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.tether_force', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.radial_impulse', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.launch_speed', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.surface_heat_max', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.radius_px', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.length_px', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.duration_ms', source: '元素与能力#使用释放载荷_建议' },
+  { path: 'payload.attraction', source: '元素与能力#使用释放载荷_建议' },
   {
     path: 'attack.mode',
     source: '道具总表#列3',

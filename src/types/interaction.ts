@@ -104,6 +104,8 @@ export interface RuleSelector {
   none_tags?: string[];
   all_capabilities?: string[];
   states?: StateCondition[];
+  /** 状态 ID 黑名单；用于“未处于 burning/frozen”等条件（D24）。 */
+  not_states?: string[];
   attributes?: AttributeCondition[];
 }
 
@@ -119,6 +121,7 @@ export const EFFECT_TYPES = [
   'launch',
   'extinguish',
   'consume_water_and_heat',
+  'release_payload',
   'tbd',
 ] as const;
 export type EffectType = (typeof EFFECT_TYPES)[number];

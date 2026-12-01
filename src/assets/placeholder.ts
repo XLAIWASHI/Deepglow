@@ -24,6 +24,8 @@ const GROUP_COLORS: Readonly<Record<AssetsFileName, PlaceholderColors>> = {
   effects: { fill: 0xa86330, border: 0xd3925e },
   audio: { fill: 0x444444, border: 0x777777 },
   fonts: { fill: 0x444444, border: 0x777777 },
+  backgrounds: { fill: 0x2a2a3a, border: 0x4a4a5a },
+  ui: { fill: 0x3a3a4a, border: 0x5a5a6a },
 };
 
 export function placeholderColorsFor(spec: PlaceholderTextureSpec): PlaceholderColors {

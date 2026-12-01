@@ -1,0 +1,230 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "id": "effect_fire_loop_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_fire_loop_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "fire_loop",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 8,
+          "repeat": -1
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑火焰；24px 帧，实际焰体 18px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_fire_burst_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_fire_burst_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "fire_burst",
+          "frames": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "frame_rate": 10,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑火焰爆发；24px 帧，实际爆发 18px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_muzzle_flash_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_muzzle_flash_v2.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "muzzle_flash",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 18,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑枪焰；16px 帧，实际焰体约 13px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_slash_arc_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_slash_arc_v2.png",
+      "frame_size": {
+        "width": 32,
+        "height": 32
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "slash_arc",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 14,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑刀光；32px 帧，实际弧线约 28px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_impact_spark_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_impact_spark_v2.png",
+      "frame_size": {
+        "width": 16,
+        "height": 16
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 3,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "impact_spark",
+          "frames": [
+            0,
+            1,
+            2
+          ],
+          "frame_rate": 16,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑命中火花；16px 帧，实际火花约 13px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_steam_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_steam_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "steam",
+          "frames": [0, 1, 2, 3],
+          "frame_rate": 10,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑蒸汽；24px 帧，实际云团最大 18px，末帧缩淡，保留旧素材用于回滚。",
+      "tbd_refs": []
+    },
+    {
+      "id": "effect_explosion_v2",
+      "kind": "spritesheet",
+      "path": "assets/effects/v2/effect_explosion_v2.png",
+      "frame_size": {
+        "width": 24,
+        "height": 24
+      },
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "sheet": {
+        "frame_count": 4,
+        "margin_px": 0,
+        "spacing_px": 0
+      },
+      "animations": [
+        {
+          "id": "explosion",
+          "frames": [0, 1, 2, 3],
+          "frame_rate": 12,
+          "repeat": 0
+        }
+      ],
+      "certainty": "confirmed",
+      "notes": "V2 紧凑爆炸；24px 帧，实际爆发最大 20px，保留旧素材用于回滚。",
+      "tbd_refs": []
+    }
+  ]
+}
