@@ -452,7 +452,7 @@ const RULE_RUNTIME_SPECS: Readonly<Record<string, RuleRuntimeSpec>> = {
     intervalMs: 500,
     tbdRefs: ['D25', 'P12'],
   },
-  /** 延期待做：第一层特殊怪生成与本局唯一掉落尚未实现，不伪造执行分支。 */
+  /** 通用规则执行器仍不含 R25 分支；特殊掉落由生成器与奖励数据链路执行。 */
   R25: {
     source: { any_tags: ['once_per_run'] },
     target: {},
@@ -585,7 +585,7 @@ function buildRules(dump: DesignDump, ruleIdByDesign: Map<string, string>): Entr
         `确定性原文：${requireText(row, '确定性', `规则 ${designId}`)}`,
         executable
           ? '第 9 节映射为可执行规则；未覆盖分支与数值仍待 D25/P 收口'
-          : 'R25 延期待做：依赖第一层特殊怪生成与本局唯一掉落流程（P10）；effects/dedup/selectors/limits 仍为 D10 骨架',
+          : 'R25 通用规则分支仍为 D10 骨架；桃金生成与黄桃掉落由生成器/奖励数据链路执行（每局 5 只）',
       ),
     });
   }
@@ -1337,7 +1337,7 @@ function buildEnemies(): Entry[] {
       drop_id: 'yellow_peach_special_drop',
       unique: true,
       refs: ['D41', 'D42', 'P12', 'P18', 'P19'],
-      note: '第一层每局唯一特殊怪，掉落黄桃；出现与战斗细节待 P18/P19',
+      note: '第一层每局 5 只特殊怪，每只必掉黄桃；出现与战斗细节待 P18/P19',
     },
   ];
   return specs.map((spec) => {
@@ -1550,11 +1550,11 @@ function buildRewards(ruleIdByDesign: Map<string, string>): Entry[] {
       items: [{ item_id: 'yellow_peach', count: 1 }],
       cost: [],
       guaranteed: true,
-      max_per_run: 1,
+      max_per_run: 5,
       related_rule_id: ruleIdByDesign.get('R25'),
       certainty: 'tbd',
       tbd_refs: ['P02', 'P18'],
-      notes: '第一层特殊怪每局唯一掉落；具体出现/保护策略待 P18',
+      notes: '第一层每局 5 只桃金史莱姆，每只各掉一份（合计 5）',
     },
   ];
 }

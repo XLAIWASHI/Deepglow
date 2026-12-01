@@ -417,8 +417,20 @@ describe('I31 数据迁移：补充定义、生成器与运行时一致', () => 
 
   it('补充定义在 validate 中按道具规则校验：复用图标被放行，篡改或与 JSON 不一致会报错', () => {
     const { bundle } = loadDataBundle();
+    const items = bundle.gameplay.items as { schema_version: number; entries: Rec[] };
+    // 迁移后 JSON 已含补充条目，校验器只做一致性比对；这里还原迁移前状态来验证道具规则本身。
+    const preMigration = {
+      ...bundle,
+      gameplay: {
+        ...bundle.gameplay,
+        items: {
+          ...items,
+          entries: items.entries.filter((entry) => entry['id'] !== HEALING_ITEM_ID),
+        },
+      },
+    };
     const tampered = SUPPLEMENTARY_ITEM_DEFINITIONS.map((entry) => ({ ...entry, icon_asset_id: 'healing_tonic_icon' }));
-    const tamperedReport = new Validator(bundle, {
+    const tamperedReport = new Validator(preMigration, {
       strictAssets: false,
       assetExists,
       supplementaryItems: tampered,
@@ -426,7 +438,6 @@ describe('I31 数据迁移：补充定义、生成器与运行时一致', () => 
     expect(tamperedReport.errors.some((issue) => issue.file === SUPPLEMENTARY_ITEMS_LABEL && issue.path.includes('icon_asset_id'))).toBe(true);
 
     // 模拟「JSON 已含同 ID 但内容漂移」：要求逐字段一致。
-    const items = bundle.gameplay.items as { schema_version: number; entries: Rec[] };
     const drifted = {
       ...bundle,
       gameplay: {

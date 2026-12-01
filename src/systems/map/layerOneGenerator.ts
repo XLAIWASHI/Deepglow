@@ -143,8 +143,8 @@ export interface LayerOneMapResult {
   readonly exit: TilePoint;
   /** Boss 落点：Boss 腔内离中心最近、能放下 Boss 碰撞体的格。 */
   readonly bossSpawn: TilePoint;
-  /** I24：每局唯一的桃金史莱姆（种子决定的可达支路末端）；不计入 `encounters`。 */
-  readonly specialEncounter: SpecialEncounter | null;
+  /** 每局 5 只桃金史莱姆（优先种子决定的可达支路末端）；不计入 `encounters`。 */
+  readonly specialEncounters: readonly SpecialEncounter[];
   /** I28：按面积/生态主题生成的交互物；同时写入 level.object_placements（instance_id 前缀 `prop_`）。 */
   readonly props: readonly PropPlacement[];
   /** 节点里生长出的腔体（含包围盒与贴到的边带），供校验器统计与自然地貌消费。 */
@@ -176,7 +176,7 @@ export interface LayerOneMapResult {
   readonly counts: ReturnType<TileCellGrid['counts']>;
 }
 
-/** `special`：该支路末端被每局唯一的桃金史莱姆占用（I24），不再放普通内容。 */
+/** `special`：该支路末端被桃金史莱姆占用（每局 5 只），不再放普通内容。 */
 export type BranchTipContentKind = 'resource' | 'encounter' | 'decor' | 'special';
 
 export interface SpecialEncounter extends EncounterDefinition {
@@ -591,7 +591,7 @@ function placementRules(config: LayerOneMapConfig) {
 type PlacementRules = ReturnType<typeof placementRules>;
 
 /**
- * 内容落位（检查点 4a）：所有内容共用一张占用图，按「出生空位 → Boss 落点 → 出口 → 桃金 → 支路末端内容 →
+ * 内容落位（检查点 4a）：所有内容共用一张占用图，按「出生空位 → Boss 落点 → 出口 → 桃金（5 只）→ 支路末端内容 →
  * 遭遇 → 交互物 → 资源 → 装饰」的顺序落位；每类按体型方块检查可走/可达，敌人额外避开出生安全腔（I40），
  * 异类方块互不相交（I28）。各类仍用各自的派生随机流，因此同 seed 完全复现。
  */
@@ -633,7 +633,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
   );
   const bossArenaLauncher = pickBossArenaLauncher(config, candidate, query, bossSpawn, mixSeeds(seed, BOSS_ARENA_PICK_SALT + 1));
 
-  const specialEncounter = placeSpecialEncounter(config, candidate, query, occupancy, rules, mixSeeds(seed, SPECIAL_PICK_SALT));
+  const specialEncounters = placeSpecialEncounters(config, candidate, query, occupancy, rules, mixSeeds(seed, SPECIAL_PICK_SALT));
   // 支路末端内容点：每条支路强制绑定一个资源/遭遇/装饰点（V1.0 §3.5「死路必须有内容」）；桃金占用的末端标 special。
   const tipContents = placeTipContents(
     config,
@@ -642,7 +642,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     occupancy,
     rules,
     mixSeeds(seed, TIP_CONTENT_PICK_SALT),
-    specialEncounter,
+    specialEncounters,
   );
   // M11：遭遇房间先吸纳一部分敌人预算（占用 ContentOccupancy），散落单只遭遇只分剩余预算，且封顶 scatteredEncounters。
   const encounterRooms = pickEncounterRooms(
@@ -767,7 +767,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     encounters: [
       ...encounters,
       ...tipEncounters,
-      ...(specialEncounter ? [encounterDefinitionOf(specialEncounter)] : []),
+      ...specialEncounters.map(encounterDefinitionOf),
     ],
     supply_points: [],
     random_points: [],
@@ -816,7 +816,7 @@ function finalize(config: LayerOneMapConfig, seed: number, candidate: Candidate,
     resourcePoints: [...resourcePoints, ...tipResources],
     exit,
     bossSpawn,
-    specialEncounter,
+    specialEncounters,
     props,
     caves: candidate.caves,
     failures: candidate.failures,
@@ -1677,53 +1677,81 @@ function allocateByArea(nodes: readonly LayerOneNodeResult[], total: number): Ma
 }
 
 /**
- * I24：桃金史莱姆每局一只，在「能放下敌人体型、在出生安全腔外」的支路末端里按种子抽一个。
- * 回退布局没有支路时，取 hub/minor 探索腔中从出生点步行距离最远的可放格（工程值，登记于问题清单 §6）。
+ * 每局 `specialEnemy.count` 只桃金：先在「能放下敌人体型、在出生安全腔外」的支路末端里按种子无放回抽取；
+ * 支路不足时（含回退布局）再取 hub/minor 探索腔中从出生点步行距离最远的可放格。
+ * 数量与位置都只由配置和种子决定，同 seed 完全复现。
  */
-function placeSpecialEncounter(
+function placeSpecialEncounters(
   config: LayerOneMapConfig,
   candidate: Candidate,
   query: PlacementQuery,
   occupancy: ContentOccupancy,
   rules: PlacementRules,
   rngSeed: number,
-): SpecialEncounter | null {
+): SpecialEncounter[] {
+  const target = Math.max(0, Math.floor(config.specialEnemy.count));
   const rng = new SeededRng(rngSeed);
-  const base = {
-    encounter_id: config.specialEnemy.encounterId,
+  const specials: SpecialEncounter[] = [];
+  const baseFor = (index: number): Pick<SpecialEncounter, 'encounter_id' | 'enemy_ids' | 'repeatable'> => ({
+    encounter_id: `${config.specialEnemy.encounterId}_${index + 1}`,
     enemy_ids: [config.specialEnemy.enemyId],
     repeatable: false,
-  };
-  const options: Array<{ tipIndex: number; point: TilePoint }> = [];
-  candidate.branchTips.forEach((tip, tipIndex) => {
-    const point = pickTipContentPoint(query, occupancy, tip, config.branches.tipContentRadiusTiles, rules.enemy);
-    if (point) options.push({ tipIndex, point });
   });
-  const chosen = rng.pick(options);
-  if (chosen) {
-    place(occupancy, chosen.point, rules.enemy);
-    return { ...base, x_tiles: chosen.point.xTiles, y_tiles: chosen.point.yTiles, placement: 'branch_tip', tipIndex: chosen.tipIndex };
+  const tipOrder = candidate.branchTips.map((_, tipIndex) => tipIndex);
+  for (let i = tipOrder.length - 1; i > 0; i -= 1) {
+    const j = rng.intBelow(i + 1);
+    const temp = tipOrder[i];
+    const swap = tipOrder[j];
+    if (temp === undefined || swap === undefined) continue;
+    tipOrder[i] = swap;
+    tipOrder[j] = temp;
   }
+  for (const tipIndex of tipOrder) {
+    if (specials.length >= target) break;
+    const tip = candidate.branchTips[tipIndex];
+    if (!tip) continue;
+    const point = pickTipContentPoint(query, occupancy, tip, config.branches.tipContentRadiusTiles, rules.enemy);
+    if (!point) continue;
+    place(occupancy, point, rules.enemy);
+    specials.push({
+      ...baseFor(specials.length),
+      x_tiles: point.xTiles,
+      y_tiles: point.yTiles,
+      placement: 'branch_tip',
+      tipIndex,
+    });
+  }
+  if (specials.length >= target) return specials;
 
   const walk = distToWater(candidate.grid, [candidate.spawn]);
-  let best: TilePoint | null = null;
-  let bestDistance = -1;
+  const fallback: Array<{ point: TilePoint; distance: number }> = [];
   for (const node of candidate.nodes) {
     if (node.role !== 'hub' && node.role !== 'minor') continue;
     for (let y = node.interior.yTiles; y < node.interior.yTiles + node.interior.heightTiles; y += 1) {
       for (let x = node.interior.xTiles; x < node.interior.xTiles + node.interior.widthTiles; x += 1) {
         const distance = walk.distanceAt(x, y);
-        if (distance <= bestDistance) continue;
-        const cell = { xTiles: x, yTiles: y };
-        if (!canPlace(query, occupancy, cell, rules.enemy)) continue;
-        best = cell;
-        bestDistance = distance;
+        if (distance < 0) continue;
+        const point = { xTiles: x, yTiles: y };
+        if (!canPlace(query, occupancy, point, rules.enemy)) continue;
+        fallback.push({ point, distance });
       }
     }
   }
-  if (!best) return null;
-  place(occupancy, best, rules.enemy);
-  return { ...base, x_tiles: best.xTiles, y_tiles: best.yTiles, placement: 'farthest_reachable', tipIndex: null };
+  fallback.sort((a, b) =>
+    b.distance - a.distance || a.point.yTiles - b.point.yTiles || a.point.xTiles - b.point.xTiles);
+  for (const entry of fallback) {
+    if (specials.length >= target) break;
+    if (!canPlace(query, occupancy, entry.point, rules.enemy)) continue;
+    place(occupancy, entry.point, rules.enemy);
+    specials.push({
+      ...baseFor(specials.length),
+      x_tiles: entry.point.xTiles,
+      y_tiles: entry.point.yTiles,
+      placement: 'farthest_reachable',
+      tipIndex: null,
+    });
+  }
+  return specials;
 }
 
 /**
@@ -1737,17 +1765,23 @@ function placeTipContents(
   occupancy: ContentOccupancy,
   rules: PlacementRules,
   rngSeed: number,
-  special: SpecialEncounter | null,
+  specials: readonly SpecialEncounter[],
 ): BranchTipContent[] {
   const rng = new SeededRng(rngSeed);
   const contents: BranchTipContent[] = [];
   const kinds: BranchTipContentKind[] = ['resource', 'encounter', 'decor'];
   const ruleFor = (kind: BranchTipContentKind): PlacementRule =>
     kind === 'encounter' ? rules.enemy : kind === 'decor' ? rules.decor : rules.resource;
+  const specialByTip = new Map(
+    specials
+      .filter((special) => special.tipIndex !== null)
+      .map((special) => [special.tipIndex, special] as const),
+  );
   for (let index = 0; index < candidate.branchTips.length; index += 1) {
     const tip = candidate.branchTips[index];
     if (!tip) continue;
-    if (special && special.tipIndex === index) {
+    const special = specialByTip.get(index);
+    if (special) {
       contents.push({ tipIndex: index, point: { xTiles: special.x_tiles, yTiles: special.y_tiles }, kind: 'special' });
       continue;
     }

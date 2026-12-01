@@ -20,7 +20,7 @@ export const DEMO_PROGRESSION_CONFIG = {
 
 /**
  * 可通过 claimReward 领取的奖励 ID。
- * 当前仅接入既有黄桃一次性掉落；普通道具掉落走 economyConfig.DROP_CONFIG，不占用一次性奖励记录。
+ * 当前仅接入黄桃特殊掉落（每局 5 只桃金各一次）；普通道具掉落走 economyConfig.DROP_CONFIG，不占用奖励领取记录。
  */
 export const DEMO_REWARD_IDS = ['yellow_peach_special_drop'] as const;
 

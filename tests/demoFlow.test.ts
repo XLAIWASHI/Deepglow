@@ -205,7 +205,7 @@ describe('D41 RunProgress', () => {
     expect(Object.keys(progress.snapshot())).not.toContain('supplyOpened');
   });
 
-  it('奖励只可领取一次，未知与空 ID 均拒绝', () => {
+  it('默认奖励每局只可领取一次，未知与空 ID 均拒绝', () => {
     const progress = new RunProgress();
     const rewardId = DEMO_REWARD_IDS[0]!;
     expect(progress.claimReward('unknown_reward')).toBe(false);
@@ -214,6 +214,20 @@ describe('D41 RunProgress', () => {
     expect(progress.claimReward(rewardId)).toBe(false);
     expect([...progress.claimedRewards]).toEqual([rewardId]);
     expect(progress.points).toBe(0);
+  });
+
+  it('奖励按 maxPerRun 计数：桃金每局 5 次各领一份，第 6 次与非法上限都拒绝', () => {
+    const progress = new RunProgress();
+    const rewardId = DEMO_REWARD_IDS[0]!;
+    for (let index = 0; index < 5; index += 1) {
+      expect(progress.claimReward(rewardId, 5)).toBe(true);
+    }
+    expect(progress.claimReward(rewardId, 5)).toBe(false);
+    expect([...progress.claimedRewards]).toEqual([rewardId]);
+    expect(progress.claimReward(rewardId, 0)).toBe(false);
+    expect(progress.claimReward(rewardId, 1.5)).toBe(false);
+    progress.reset();
+    expect(progress.claimReward(rewardId, 5)).toBe(true);
   });
 
   it('claimedRewards 的只读视图不能改写内部集合', () => {

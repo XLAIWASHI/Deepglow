@@ -24,7 +24,7 @@ export const NORMAL_ITEM_IDS = [
   'item_launcher',
 ] as const;
 
-/** 规则（§3.3/§7）：黄桃只来自唯一特殊怪，不进普通随机池、不可制作。 */
+/** 规则（§3.3/§7）：黄桃只来自桃金史莱姆（每局 5 只各一份），不进普通随机池、不可制作。 */
 export const SPECIAL_ITEM_IDS = ['yellow_peach'] as const;
 
 export interface LoadoutItem {

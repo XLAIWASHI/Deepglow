@@ -365,10 +365,13 @@ export interface InteractableConfig {
   readonly themePools: Readonly<Record<'dark_rock' | 'luminous_fungus' | 'underground_water' | 'default', readonly WeightedObjectSpec[]>>;
 }
 
-/** I24：桃金史莱姆每局一只，落在种子决定的可达支路末端（设计 1.1 §7）。 */
+/** 桃金史莱姆每局多只，优先落在种子决定的可达支路末端（设计 1.6 §7）。 */
 export interface SpecialEnemyConfig {
   readonly enemyId: string;
+  /** 遭遇 ID 前缀；实际 ID 为 `${encounterId}_1` … `${encounterId}_N`。 */
   readonly encounterId: string;
+  /** 每局生成数量；每只都必掉自己的特殊奖励。 */
+  readonly count: number;
 }
 
 /** 团块状腔体（大/中/小）的生长参数。 */
@@ -746,6 +749,7 @@ export const FIRST_LAYER_MAP_CONFIG: LayerOneMapConfig = {
   specialEnemy: {
     enemyId: 'peach_slime',
     encounterId: 'enc_peach_special',
+    count: 5,
   },
   maxAttempts: 24,
   defaultSeed: 20261123,
@@ -796,6 +800,7 @@ export function validateLayerOneMapConfig(config: LayerOneMapConfig): void {
   if (config.specialEnemy.enemyId.trim() === '' || config.specialEnemy.encounterId.trim() === '') {
     throw new LayerOneMapConfigError('specialEnemy 缺少 enemyId/encounterId');
   }
+  requirePositiveInt(config.specialEnemy.count, 'specialEnemy.count');
   validateCaveGrowth(config.caveGrowth);
 }
 

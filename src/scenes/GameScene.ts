@@ -1148,15 +1148,14 @@ export class GameScene extends Phaser.Scene {
   ): void {
     const layerOne = this.activeMap?.layerOne;
     if (!layerOne) return;
-    // I24：桃金史莱姆每局一只，由生成器放在种子决定的可达支路末端（不再放第一个 hub 中心）。
-    const encounters = layerOne.specialEncounter
-      ? [...layerOne.encounters, layerOne.specialEncounter]
-      : layerOne.encounters;
+    // 桃金史莱姆每局 5 只，由生成器优先放在种子决定的可达支路末端。
+    const encounters = [...layerOne.encounters, ...layerOne.specialEncounters];
     for (const encounter of encounters) {
       for (const enemyId of encounter.enemy_ids) {
         const formalId = enemyId as FormalEnemyId;
         const definition = requireEnemy(formalId);
-        const renderDefinition = formalId === 'peach_slime' ? requireEnemy('green_slime') : definition;
+        // 桃金没有交付 PNG：BootScene 用绿史莱姆真实图逐像素重着色成桃粉纹理，帧布局与绿史莱姆一致。
+        const renderDefinition = definition;
         const config: EnemyPlaceholderConfig = {
           id: formalId,
           maxHp: definition.stats.hp,
@@ -1177,8 +1176,7 @@ export class GameScene extends Phaser.Scene {
           x: (encounter.x_tiles + 0.5) * TILE_SIZE,
           y: (encounter.y_tiles + 0.5) * TILE_SIZE,
           maxHp: definition.stats.hp,
-          label: formalId === 'peach_slime' ? '桃金史莱姆' : definition.name,
-          baseTint: formalId === 'peach_slime' ? 0xffc35a : undefined,
+          label: definition.name,
           body: {
             left: bodyRaw.left * CHARACTER_SCALE,
             top: bodyRaw.top * CHARACTER_SCALE,
@@ -1230,7 +1228,6 @@ export class GameScene extends Phaser.Scene {
       body: bossBodyRaw,
       animations: { idle: 'idle', move: 'walk', hurt: 'hurt', death: 'death' },
       depth: BOSS_DEPTH,
-      immovable: true,
       onChange,
     });
     const combatConfig = bossCombatConfigFromDefinition(bossDefinition);
@@ -1250,7 +1247,7 @@ export class GameScene extends Phaser.Scene {
       recoveryStrafeSign: 1,
     };
     this.physics.add.collider(bossTarget.sprite, blockers);
-    (bossTarget.sprite.body as Phaser.Physics.Arcade.Body).moves = true;
+    // 不能标记 immovable：静态墙体也是 immovable，Arcade 会跳过两者分离，恢复期/击退移动就会穿墙。
     this.physics.add.overlap(player, bossTarget.sprite, () => {
       if (!this.boss?.target.alive) return;
       if (this.worldNow >= this.statusOf(bossTarget.id).frozenUntilMs) {
@@ -1927,16 +1924,14 @@ export class GameScene extends Phaser.Scene {
       bossGate: layerOne.bossGate,
       exit: layerOne.exit,
       bossSpawn: layerOne.bossSpawn,
-      specialEncounter: layerOne.specialEncounter
-        ? {
-            id: layerOne.specialEncounter.encounter_id,
-            enemyIds: layerOne.specialEncounter.enemy_ids,
-            x: layerOne.specialEncounter.x_tiles,
-            y: layerOne.specialEncounter.y_tiles,
-            placement: layerOne.specialEncounter.placement,
-            tipIndex: layerOne.specialEncounter.tipIndex,
-          }
-        : null,
+      specialEncounters: layerOne.specialEncounters.map((special) => ({
+        id: special.encounter_id,
+        enemyIds: special.enemy_ids,
+        x: special.x_tiles,
+        y: special.y_tiles,
+        placement: special.placement,
+        tipIndex: special.tipIndex,
+      })),
       props: layerOne.props.map((prop) => ({ id: prop.instanceId, objectId: prop.objectId, ...prop.point, theme: prop.theme })),
       encounters: layerOne.encounters.length,
       resourcePoints: layerOne.resourcePoints.length,
@@ -5969,11 +5964,11 @@ export class GameScene extends Phaser.Scene {
       if (healed.healed > 0) this.showPickupText(`+${Math.round(healed.healed)} HP`, { x: target.x, y: target.y - 12 }, '#8ef0b0');
     }
     this.audio?.playSfx('enemy_kill');
-    // I14：普通敌人击杀按种子化奖励表掉落普通道具；桃金走唯一黄桃掉落，Boss 只给点数与出口。
+    // I14：普通敌人击杀按种子化奖励表掉落普通道具；桃金走自己的黄桃掉落，Boss 只给点数与出口。
     if (DROP_CONFIG.killEnemyIds.includes(enemy.config.id)) this.spawnLoot('kill', { x: target.x, y: target.y });
-    // I24 / R25：唯一特殊掉落按数据链路（enemy.drop_id → 必掉、每局 1 次的奖励 → R25）结算；一局只能领一次。
+    // R25（设计 1.6 §7）：桃金每只必掉黄桃；数据链路 enemy.drop_id → 奖励（必掉、每局 max_per_run=5）→ R25。
     const special = SPECIAL_DROPS.get(enemy.config.id);
-    if (special && this.runState.progress.claimReward(special.rewardId)) {
+    if (special && this.runState.progress.claimReward(special.rewardId, special.maxPerRun)) {
       const item = ITEM_CATALOG.get(special.itemId);
       const spawned: string[] = [];
       for (let index = 0; item && index < special.count; index += 1) {
@@ -6759,7 +6754,7 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       if (enemy.wasIceFrozen && isIceBlockEnemy(enemy.config.id as FormalEnemyId)) {
-        enemy.target.setOverlayTint(null); // 解冻那一帧恢复 baseTint（桃金 tint 等），之后不再每帧调用。
+        enemy.target.setOverlayTint(null); // 解冻那一帧恢复 baseTint（通用染色），之后不再每帧调用。
       }
       enemy.wasIceFrozen = false;
       const slowed = now < status.slowedUntilMs;

@@ -185,15 +185,15 @@ describe('I29 开发标记只在显式 ?debug=1 绘制', () => {
   });
 });
 
-describe('I24 唯一特殊掉落（R25）', () => {
-  it('当前数据：只有桃金史莱姆有唯一特殊掉落，必掉 1 个黄桃、每局 1 次、规则为 R25，且没有配置问题', () => {
+describe('I24 特殊掉落（R25）', () => {
+  it('当前数据：只有桃金史莱姆有特殊掉落，每只必掉 1 个黄桃、每局最多 5 次、规则为 R25，且没有配置问题', () => {
     expect(SPECIAL_DROP_ISSUES).toEqual([]);
     expect([...SPECIAL_DROPS.keys()]).toEqual(['peach_slime']);
     expect(SPECIAL_DROPS.get('peach_slime')).toMatchObject({
       rewardId: 'yellow_peach_special_drop',
       itemId: 'yellow_peach',
       count: 1,
-      maxPerRun: 1,
+      maxPerRun: 5,
       ruleId: 'r25_unique_special_drop',
     });
     // 桃金不走普通随机掉落表，黄桃也不进普通掉落池。
@@ -201,15 +201,18 @@ describe('I24 唯一特殊掉落（R25）', () => {
     expect(Object.keys(DROP_CONFIG.weights)).not.toContain('yellow_peach');
   });
 
-  it('奖励写成三种材料、非必掉、每局多次或规则不是 R25 时都拒绝执行并报原因', () => {
+  it('每局次数必须是正整数：接受 5，拒绝三种材料、非必掉、0/负数/小数与规则不是 R25', () => {
     const rules = [{ id: 'r25', design_rule_id: 'R25' }, { id: 'r26', design_rule_id: 'R26' }];
     const enemy = [{ id: 'peach_slime', drop_id: 'drop' }];
     const ok = { id: 'drop', kind: 'encounter_drop', guaranteed: true, max_per_run: 1, related_rule_id: 'r25', items: [{ item_id: 'yellow_peach', count: 1 }] };
     expect(resolveSpecialDrops(enemy, [ok], rules).drops.size).toBe(1);
+    expect(resolveSpecialDrops(enemy, [{ ...ok, max_per_run: 5 }], rules).drops.get('peach_slime')?.maxPerRun).toBe(5);
     const cases = [
       { ...ok, items: [{ item_id: 'a', count: 1 }, { item_id: 'b', count: 1 }, { item_id: 'c', count: 1 }] },
       { ...ok, guaranteed: false },
-      { ...ok, max_per_run: 3 },
+      { ...ok, max_per_run: 0 },
+      { ...ok, max_per_run: -2 },
+      { ...ok, max_per_run: 1.5 },
       { ...ok, related_rule_id: 'r26' },
       { ...ok, kind: 'supply_exchange' },
     ];

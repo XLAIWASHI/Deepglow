@@ -3,9 +3,9 @@ import rewardsData from '../../data/gameplay/rewards.json';
 import rulesData from '../../data/interaction/rules.json';
 
 /**
- * I24（检查点 4a）：唯一特殊掉落的归属统一到数据链路——敌人 `drop_id` → 奖励（`encounter_drop`、必掉、
- * `max_per_run` = 1、恰好一种物品）→ `related_rule_id` 指向设计规则 R25。
- * 设计 1.1 §7：R25 只对应「桃金死亡必掉黄桃、一局只能领一次」这一条唯一特殊掉落，不再是三材料召唤。
+ * I24（检查点 4a）：特殊掉落的归属统一到数据链路——敌人 `drop_id` → 奖励（`encounter_drop`、必掉、
+ * 正整数 `max_per_run`、恰好一种物品）→ `related_rule_id` 指向设计规则 R25。
+ * 设计 1.6 §7：R25 对应「桃金史莱姆死亡必掉黄桃」，每局 5 只、每只各领一次（`max_per_run` = 5）。
  * 不满足上述约束的奖励不会被当成特殊掉落执行（宁可不掉，也不按旧口径多掉）。
  */
 
@@ -71,8 +71,9 @@ export function resolveSpecialDrops(
       fail('特殊掉落必须是必掉');
       continue;
     }
-    if (reward.max_per_run !== 1) {
-      fail(`max_per_run 必须为 1，实际 ${String(reward.max_per_run)}`);
+    const maxPerRun = reward.max_per_run;
+    if (typeof maxPerRun !== 'number' || !Number.isInteger(maxPerRun) || maxPerRun < 1) {
+      fail(`max_per_run 必须是正整数，实际 ${String(maxPerRun)}`);
       continue;
     }
     const items = reward.items ?? [];
@@ -91,7 +92,7 @@ export function resolveSpecialDrops(
       rewardId,
       itemId: item.item_id,
       count: item.count,
-      maxPerRun: 1,
+      maxPerRun,
       ruleId: rule.id,
     });
   }
@@ -104,6 +105,6 @@ const RESOLVED = resolveSpecialDrops(
   (rulesData as unknown as { entries: RuleLike[] }).entries,
 );
 
-/** 运行时按敌人 ID 查唯一特殊掉落；一局一次由 RunProgress.claimReward(rewardId) 保证。 */
+/** 运行时按敌人 ID 查特殊掉落；每局领取次数由 RunProgress.claimReward(rewardId, maxPerRun) 保证。 */
 export const SPECIAL_DROPS: ReadonlyMap<string, SpecialDrop> = RESOLVED.drops;
 export const SPECIAL_DROP_ISSUES: readonly SpecialDropIssue[] = RESOLVED.issues;

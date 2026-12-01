@@ -41,10 +41,12 @@ export class BootScene extends Phaser.Scene {
       planned: result.plannedTextures,
       real: result.realTextures,
       generated: result.generatedTextures,
+      derived: result.derivedTextures,
       failed: result.failedTextures,
     });
     this.registry.set('placeholder.plannedTextures', result.plannedTextures);
     this.registry.set('placeholder.generatedTextures', result.generatedTextures);
+    this.registry.set('placeholder.derivedTextures', result.derivedTextures);
     this.registry.set('placeholder.plannedAnimations', result.plannedAnimations);
     this.registry.set('placeholder.registeredAnimations', result.registeredAnimations);
     this.scene.start(TITLE_SCENE_KEY);

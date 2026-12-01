@@ -310,7 +310,7 @@ export class CombatTarget {
   }
 
   /** M7：覆盖性 tint（如冰块）用 setTintFill 整体替换像素色（乘法 tint 在高饱和原色精灵上几乎看不出变化），
-   * 结束时安全恢复到 baseTint（桃金 tint 等），不是裸 clearTint。 */
+   * 结束时安全恢复到 baseTint（通用染色），不是裸 clearTint。 */
   setOverlayTint(color: number | null): void {
     if (color === null) this.restoreTint();
     else this.sprite.setTintFill(color);

@@ -66,11 +66,11 @@ describe('Demo 节奏路线', () => {
     for (const { result, route } of CASES) {
       const targets = route.allContent.legs.map((leg) => leg.pointId);
       expect(new Set(targets).size).toBe(targets.length);
-      expect(result.specialEncounter).not.toBeNull();
+      expect(result.specialEncounters).toHaveLength(5);
       expect(targets.slice(0, -2)).toEqual(expect.arrayContaining([
         ...resourceIds(result),
         ...result.encounters.map((encounter) => encounter.encounter_id),
-        result.specialEncounter?.encounter_id ?? 'missing_special',
+        ...result.specialEncounters.map((encounter) => encounter.encounter_id),
       ]));
       expect(targets.slice(-2)).toEqual(['boss', 'exit']);
       expect(route.allContent.summary.totalPixelDistance).toBe(
@@ -87,6 +87,7 @@ describe('Demo 节奏路线', () => {
     const shuffled = {
       ...firstCase.result,
       encounters: [...firstCase.result.encounters].reverse(),
+      specialEncounters: [...firstCase.result.specialEncounters].reverse(),
       resourcePoints: [...firstCase.result.resourcePoints].reverse(),
     };
     expect(planDemoRoutes(shuffled, firstCase.terrain)).toEqual(first);

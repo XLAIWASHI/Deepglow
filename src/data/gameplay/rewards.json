@@ -2,19 +2,6 @@
   "schema_version": 2,
   "entries": [
     {
-      "id": "supply_exchange_generic",
-      "name": "通用补给兑换",
-      "kind": "supply_exchange",
-      "items": [],
-      "cost": [],
-      "guaranteed": true,
-      "certainty": "tbd",
-      "tbd_refs": [
-        "P02"
-      ],
-      "notes": "补给点兑换已确认；库存数量、可兑换项目与花费待 P02，本轮保持空 items/cost"
-    },
-    {
       "id": "yellow_peach_special_drop",
       "name": "黄桃特殊掉落",
       "kind": "encounter_drop",
@@ -26,14 +13,14 @@
       ],
       "cost": [],
       "guaranteed": true,
-      "max_per_run": 1,
+      "max_per_run": 5,
       "related_rule_id": "r25_unique_special_drop",
       "certainty": "tbd",
       "tbd_refs": [
         "P02",
         "P18"
       ],
-      "notes": "第一层特殊怪每局唯一掉落；具体出现/保护策略待 P18"
+      "notes": "第一层每局 5 只桃金史莱姆，每只各掉一份（合计 5）"
     }
   ]
 }

@@ -23,8 +23,8 @@ export interface DemoRouteMap {
   readonly exit: TilePoint;
   readonly nodes: readonly { readonly role: string; readonly center: TilePoint }[];
   readonly encounters: readonly Pick<EncounterDefinition, 'encounter_id' | 'x_tiles' | 'y_tiles'>[];
-  /** I24：每局唯一的桃金遭遇；全内容路线必须覆盖它。 */
-  readonly specialEncounter?: Pick<EncounterDefinition, 'encounter_id' | 'x_tiles' | 'y_tiles'> | null;
+  /** 每局 5 只桃金遭遇；全内容路线必须全部覆盖。 */
+  readonly specialEncounters?: readonly Pick<EncounterDefinition, 'encounter_id' | 'x_tiles' | 'y_tiles'>[] | null;
   readonly resourcePoints: readonly TilePoint[];
   readonly level: Pick<LevelDefinition, 'goal' | 'tile_size'>;
 }
@@ -120,7 +120,7 @@ export function planDemoRoutes(
       stage: 'resource',
       ...point,
     })),
-    ...[...map.encounters, ...(map.specialEncounter ? [map.specialEncounter] : [])].map((encounter): DemoRoutePoint => ({
+    ...[...map.encounters, ...(map.specialEncounters ?? [])].map((encounter): DemoRoutePoint => ({
       id: encounter.encounter_id,
       stage: 'encounter',
       xTiles: encounter.x_tiles,

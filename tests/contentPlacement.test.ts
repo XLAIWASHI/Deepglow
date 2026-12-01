@@ -213,7 +213,9 @@ describe('内容落位纯逻辑：体型、可达、出生安全距离与跨类�
       ...CONFIG,
       interactables: { ...CONFIG.interactables, themePools: { ...CONFIG.interactables.themePools, default: [] } },
     })).toThrow(LayerOneMapConfigError);
-    expect(() => validateLayerOneMapConfig({ ...CONFIG, specialEnemy: { enemyId: '', encounterId: 'x' } })).toThrow(LayerOneMapConfigError);
+    expect(() => validateLayerOneMapConfig({ ...CONFIG, specialEnemy: { enemyId: '', encounterId: 'x', count: 5 } })).toThrow(LayerOneMapConfigError);
+    expect(() => validateLayerOneMapConfig({ ...CONFIG, specialEnemy: { enemyId: 'peach_slime', encounterId: 'x', count: 0 } })).toThrow(LayerOneMapConfigError);
+    expect(() => validateLayerOneMapConfig({ ...CONFIG, specialEnemy: { enemyId: 'peach_slime', encounterId: 'x', count: 1.5 } })).toThrow(LayerOneMapConfigError);
   });
 });
 
@@ -256,7 +258,7 @@ const RESULTS = SEEDS.map((seed) => generateLayerOneMap(CONFIG, seed));
 interface Placed { readonly kind: string; readonly point: TilePoint; readonly radius: number }
 
 function enemyPlacements(result: LayerOneMapResult): Array<{ id: string; point: TilePoint; encounterId: string }> {
-  const encounters = [...result.encounters, ...(result.specialEncounter ? [result.specialEncounter] : [])];
+  const encounters = [...result.encounters, ...result.specialEncounters];
   return encounters.map((encounter) => ({
     id: encounter.enemy_ids[0] ?? '',
     encounterId: encounter.encounter_id,
@@ -425,40 +427,45 @@ describe('正式第一层多 seed：交互物按面积与生态主题生成（I2
 });
 
 describe('正式第一层多 seed：桃金在支路末端（I24）与 Boss 后出口（I10）', () => {
-  it('每局恰好一只桃金，落在种子抽中的支路末端内容半径内，该末端标记为 special 且不再放普通内容', () => {
+  it('每局恰好 5 只桃金，各占不同支路末端内容半径，末端标记 special 且不再放普通内容', () => {
     const tipsUsed = new Set<number>();
     for (const result of RESULTS) {
-      const special = result.specialEncounter;
-      expect(special, String(result.seed)).not.toBeNull();
-      if (!special) continue;
-      expect(special.enemy_ids).toEqual([CONFIG.specialEnemy.enemyId]);
-      expect(special.encounter_id).toBe(CONFIG.specialEnemy.encounterId);
-      expect(special.placement).toBe('branch_tip');
-      const tipIndex = special.tipIndex ?? -1;
-      const tip = result.branchTips[tipIndex];
-      expect(tip).toBeDefined();
-      if (tip) {
-        expect(chebyshev(tip, { xTiles: special.x_tiles, yTiles: special.y_tiles })).toBeLessThanOrEqual(
-          CONFIG.branches.tipContentRadiusTiles,
-        );
+      const specials = result.specialEncounters;
+      expect(specials, String(result.seed)).toHaveLength(CONFIG.specialEnemy.count);
+      expect(new Set(specials.map((special) => special.encounter_id)).size).toBe(specials.length);
+      const tipsThisSeed = new Set<number>();
+      for (const special of specials) {
+        expect(special.enemy_ids).toEqual([CONFIG.specialEnemy.enemyId]);
+        expect(special.encounter_id.startsWith(`${CONFIG.specialEnemy.encounterId}_`)).toBe(true);
+        expect(special.placement).toBe('branch_tip');
+        const tipIndex = special.tipIndex ?? -1;
+        expect(tipsThisSeed.has(tipIndex)).toBe(false);
+        tipsThisSeed.add(tipIndex);
+        const tip = result.branchTips[tipIndex];
+        expect(tip).toBeDefined();
+        if (tip) {
+          expect(chebyshev(tip, { xTiles: special.x_tiles, yTiles: special.y_tiles })).toBeLessThanOrEqual(
+            CONFIG.branches.tipContentRadiusTiles,
+          );
+        }
+        const forTip = result.tipContents.filter((content) => content.tipIndex === tipIndex);
+        expect(forTip.map((content) => content.kind)).toEqual(['special']);
+        // 不计入普通遭遇，也不在第一个 hub 中心（旧实现位置）。
+        const firstHub = result.nodes.find((node) => node.role === 'hub');
+        expect(firstHub && firstHub.center.xTiles === special.x_tiles && firstHub.center.yTiles === special.y_tiles).toBe(false);
+        expect(result.level.encounters.filter((enc) => enc.encounter_id === special.encounter_id)).toHaveLength(1);
+        tipsUsed.add(tipIndex);
       }
-      const forTip = result.tipContents.filter((content) => content.tipIndex === tipIndex);
-      expect(forTip.map((content) => content.kind)).toEqual(['special']);
-      // 不计入普通遭遇，也不在第一个 hub 中心（旧实现位置）。
       expect(result.encounters.some((enc) => enc.enemy_ids.includes(CONFIG.specialEnemy.enemyId))).toBe(false);
-      const firstHub = result.nodes.find((node) => node.role === 'hub');
-      expect(firstHub && firstHub.center.xTiles === special.x_tiles && firstHub.center.yTiles === special.y_tiles).toBe(false);
-      expect(result.level.encounters.filter((enc) => enc.encounter_id === special.encounter_id)).toHaveLength(1);
-      tipsUsed.add(tipIndex);
     }
-    // 种子决定：多个 seed 不会总是同一个支路序号。
+    // 种子决定：多个 seed 不会总是同一组支路序号。
     expect(tipsUsed.size).toBeGreaterThan(1);
   });
 
   it('同 seed 桃金与出口位置完全复现', () => {
     const again = generateLayerOneMap(CONFIG, 42);
     const first = RESULTS[SEEDS.indexOf(42)]!;
-    expect(again.specialEncounter).toEqual(first.specialEncounter);
+    expect(again.specialEncounters).toEqual(first.specialEncounters);
     expect(again.exit).toEqual(first.exit);
     expect(again.props).toEqual(first.props);
   });
@@ -478,16 +485,19 @@ describe('正式第一层多 seed：桃金在支路末端（I24）与 Boss 后�
     }
   });
 
-  it('回退布局没有支路：桃金退到探索腔中步行最远的可放格，出口仍在 Boss 腔内', () => {
+  it('回退布局没有支路：5 只桃金退到探索腔中步行最远的可放格，出口仍在 Boss 腔内', () => {
     const fallback = generateLayerOneMap(CONFIG, 7, { maxAttempts: 0 });
     expect(fallback.usedFallback).toBe(true);
     expect(fallback.branchTips).toHaveLength(0);
-    expect(fallback.specialEncounter?.placement).toBe('farthest_reachable');
-    const special = fallback.specialEncounter;
-    if (special) {
-      const required = aggroOf(CONFIG.specialEnemy.enemyId) + radiusOf(CONFIG.specialEnemy.enemyId) + PLAYER_HALF_DIAGONAL;
+    expect(fallback.specialEncounters).toHaveLength(CONFIG.specialEnemy.count);
+    const required = aggroOf(CONFIG.specialEnemy.enemyId) + radiusOf(CONFIG.specialEnemy.enemyId) + PLAYER_HALF_DIAGONAL;
+    const occupied = new Set<string>();
+    for (const special of fallback.specialEncounters) {
+      expect(special.placement).toBe('farthest_reachable');
       expect(pxBetween({ xTiles: special.x_tiles, yTiles: special.y_tiles }, fallback.spawn)).toBeGreaterThan(required);
+      occupied.add(`${special.x_tiles},${special.y_tiles}`);
     }
+    expect(occupied.size).toBe(fallback.specialEncounters.length);
     const boss = fallback.nodes.find((node) => node.role === 'boss');
     expect(boss && within(boss.interior, fallback.exit)).toBe(true);
   });

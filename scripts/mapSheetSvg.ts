@@ -189,8 +189,8 @@ for (const seed of seeds) {
   dot(result.bossSpawn.xTiles, result.bossSpawn.yTiles, COLORS.boss, svgTile * 2);
   // I10：Boss 死后出口（Boss 腔内安全格）；I24：桃金（支路末端）；I28：交互物。
   dot(result.exit.xTiles, result.exit.yTiles, COLORS.exit, svgTile * 1.4);
-  if (result.specialEncounter) {
-    dot(result.specialEncounter.x_tiles, result.specialEncounter.y_tiles, COLORS.peach, svgTile * 1.6);
+  for (const special of result.specialEncounters) {
+    dot(special.x_tiles, special.y_tiles, COLORS.peach, svgTile * 1.6);
   }
   for (const prop of result.props) dot(prop.point.xTiles, prop.point.yTiles, COLORS.prop, svgTile);
   for (const point of result.resourcePoints) dot(point.xTiles, point.yTiles, COLORS.resource, svgTile);
@@ -221,7 +221,7 @@ for (const seed of seeds) {
       ` encounters ${result.encounters.length} decor ${result.level.object_placements.length} resource ${result.resourcePoints.length}\n` +
       `  branches ${result.branches.length} tips ${result.branchTips.length} tipContents ${result.tipContents.length}\n` +
       `  exit (${result.exit.xTiles},${result.exit.yTiles}) boss (${result.bossSpawn.xTiles},${result.bossSpawn.yTiles})` +
-      ` peach ${result.specialEncounter ? `(${result.specialEncounter.x_tiles},${result.specialEncounter.y_tiles}) ${result.specialEncounter.placement}` : 'none'}` +
+      ` peach ${result.specialEncounters.map((special) => `(${special.x_tiles},${special.y_tiles}) ${special.placement}`).join(' ') || 'none'}` +
       ` props ${result.props.map((prop) => prop.objectId).join('/')}\n` +
       `  hydrology: lakes ${result.hydrology.lakes.length} water ${(result.hydrology.waterRatio * 100).toFixed(1)}%` +
       ` waterways ${result.hydrology.waterways.length} bridges ${result.hydrology.bridges.length} icePoints ${result.hydrology.icePoints.length}\n` +

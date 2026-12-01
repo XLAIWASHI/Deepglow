@@ -17,6 +17,7 @@ import type { AssetFile, AssetsFileName } from '../types/assets';
 import { collectAnimationPlans, registerAnimations } from './animations';
 import { assetUrl } from './assetUrl';
 import publicAssetsRaw from './publicAssets.generated.json';
+import { installPeachSlimeRecolor } from './peachSlimeRecolor';
 import { generatePlaceholderTextures } from './placeholder';
 import { planTextures, type AssetSource } from './texturePlan';
 
@@ -202,6 +203,8 @@ export interface AssetInstallResult {
   plannedTextures: number;
   realTextures: number;
   generatedTextures: number;
+  /** 由真实素材在内存派生的纹理数（当前只有桃粉史莱姆）。 */
+  derivedTextures: number;
   failedTextures: number;
   plannedAnimations: number;
   registeredAnimations: number;
@@ -226,10 +229,14 @@ export function installPlaceholderAssets(
     (spec) => realKeys.has(spec.key) && scene.textures.exists(spec.key),
   ).length;
   const animationPlans = collectAnimationPlans(ASSET_SOURCES);
+  const generatedTextures = generatePlaceholderTextures(scene, texturePlans);
+  // 派生纹理必须在注册动画前替换占位，避免动画帧引用旧纹理。
+  const derivedTextures = installPeachSlimeRecolor(scene, realKeys) ? 1 : 0;
   return {
     plannedTextures: texturePlans.length,
     realTextures,
-    generatedTextures: generatePlaceholderTextures(scene, texturePlans),
+    generatedTextures,
+    derivedTextures,
     failedTextures: failedKeys.size,
     plannedAnimations: animationPlans.length,
     registeredAnimations: registerAnimations(scene, animationPlans),

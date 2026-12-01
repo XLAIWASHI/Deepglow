@@ -33,7 +33,8 @@ export class RunProgress {
 
   /** M1：道具/环境击杀与连锁加分判定，见 killCredit.ts。 */
   readonly killCredit = new KillCreditTracker();
-  private readonly claimedRewardIds = new Set<string>();
+  /** 奖励 ID → 本局已领取次数；上限由调用方按奖励数据的 max_per_run 传入。 */
+  private readonly claimedRewardCounts = new Map<string, number>();
   private craftedCounts: Record<string, number> = {};
 
   constructor() {
@@ -41,7 +42,7 @@ export class RunProgress {
   }
 
   get claimedRewards(): ReadonlySet<string> {
-    return new Set(this.claimedRewardIds);
+    return new Set(this.claimedRewardCounts.keys());
   }
 
   /** 键为配方 ID，值为成功制作次数；返回值是防御性副本。 */
@@ -55,7 +56,7 @@ export class RunProgress {
     this.resources = 0;
     this.bossDefeated = false;
     this.exitActive = false;
-    this.claimedRewardIds.clear();
+    this.claimedRewardCounts.clear();
     this.craftedCounts = {};
     this.killCredit.reset();
   }
@@ -84,9 +85,13 @@ export class RunProgress {
     return DEMO_PROGRESSION_CONFIG.resourcePoints;
   }
 
-  claimReward(rewardId: string): boolean {
-    if (!CLAIMABLE_REWARD_IDS.has(rewardId) || this.claimedRewardIds.has(rewardId)) return false;
-    this.claimedRewardIds.add(rewardId);
+  /** 每局最多领取 maxPerRun 次；默认 1 保持一次性奖励语义。 */
+  claimReward(rewardId: string, maxPerRun = 1): boolean {
+    if (!CLAIMABLE_REWARD_IDS.has(rewardId)) return false;
+    if (!Number.isInteger(maxPerRun) || maxPerRun < 1) return false;
+    const claimed = this.claimedRewardCounts.get(rewardId) ?? 0;
+    if (claimed >= maxPerRun) return false;
+    this.claimedRewardCounts.set(rewardId, claimed + 1);
     return true;
   }
 
@@ -130,7 +135,7 @@ export class RunProgress {
       resources: this.resources,
       bossDefeated: this.bossDefeated,
       exitActive: this.exitActive,
-      claimedRewards: [...this.claimedRewardIds],
+      claimedRewards: [...this.claimedRewardCounts.keys()],
       crafted: { ...this.craftedCounts },
     };
   }
